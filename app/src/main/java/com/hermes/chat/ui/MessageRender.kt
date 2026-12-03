@@ -1,0 +1,250 @@
+package com.hermes.chat.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.filled.SnippetFolder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.hermes.chat.Blk
+import com.hermes.chat.GatewayClient
+import com.hermes.chat.SpanStyle as S
+import com.hermes.chat.UiMsg
+import com.hermes.chat.parseMarkdown
+
+val LocalGatewayClient = staticCompositionLocalOf<GatewayClient?> { null }
+
+private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic")
+
+@Composable
+fun MessageView(msg: UiMsg) {
+    when (msg.role) {
+        "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.widthIn(max = 560.dp),
+            ) {
+                Text(
+                    msg.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        "commentary" -> Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        ) {
+            Text(
+                msg.text,
+                style = MaterialTheme.typography.bodySmall,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+
+        "tool" -> Row(
+            Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.SnippetFolder, null,
+                modifier = Modifier.size(14.dp),
+                tint = if (msg.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                msg.text,
+                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                color = if (msg.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+
+        else -> { // assistant
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                MessageBlocks(parseMarkdown(msg.text))
+                if (msg.state == "streaming") {
+                    Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
+                }
+                if (msg.state == "failed") {
+                    Text(
+                        "risposta interrotta",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBlocks(blocks: List<Blk>) {
+    val client = LocalGatewayClient.current
+    val uriHandler = LocalUriHandler.current
+    for (block in blocks) when (block) {
+        is Blk.Heading -> Text(
+            spansToAnnotated(block.spans),
+            style = when (block.level) {
+                1 -> MaterialTheme.typography.titleLarge
+                2 -> MaterialTheme.typography.titleMedium
+                else -> MaterialTheme.typography.titleSmall
+            },
+            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+        )
+
+        is Blk.Paragraph -> Text(
+            spansToAnnotated(block.spans),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(vertical = 3.dp),
+        )
+
+        is Blk.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp, vertical = 2.dp)) {
+            Text("• ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+        }
+
+        is Blk.CodeBlock -> CodeBlockView(block)
+
+        is Blk.Image -> AsyncImage(
+            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                .url(block.url)
+                .apply { client?.let { header("Authorization", it.authHeaderValue()) } }
+                .build(),
+            contentDescription = block.alt.ifBlank { "immagine" },
+            modifier = Modifier
+                .padding(vertical = 6.dp)
+                .widthIn(max = 320.dp)
+                .heightIn(max = 320.dp)
+                .clip(RoundedCornerShape(12.dp)),
+        )
+
+        is Blk.MediaRef -> MediaCard(rawPath = block.path)
+    }
+}
+
+@Composable
+private fun CodeBlockView(block: Blk.CodeBlock) {
+    val clipboard = LocalClipboardManager.current
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    block.lang ?: "code",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { clipboard.setText(AnnotatedString(block.body)) }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.ContentCopy, "copia", modifier = Modifier.size(15.dp))
+                }
+            }
+            Text(
+                block.body,
+                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaCard(rawPath: String) {
+    val client = LocalGatewayClient.current ?: return
+    val uriHandler = LocalUriHandler.current
+    val url = client.mediaUrl(rawPath)
+    val name = rawPath.substringAfterLast('/')
+    val ext = name.substringAfterLast('.', "").lowercase()
+    if (ext in IMAGE_EXT) {
+        AsyncImage(
+            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                .url(url)
+                .header("Authorization", client.authHeaderValue())
+                .crossfade(true)
+                .build(),
+            contentDescription = name,
+            modifier = Modifier
+                .padding(vertical = 6.dp)
+                .widthIn(max = 360.dp)
+                .heightIn(max = 480.dp)
+                .clip(RoundedCornerShape(12.dp)),
+        )
+    } else {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.SnippetFolder, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
+                    Text("apri", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString = buildAnnotatedString {
+    for (span in spans) {
+        val code = S.CODE in span.styles
+        if (code) {
+            withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = androidx.compose.ui.graphics.Color(0x22FFFFFF))) {
+                append(span.text)
+            }
+            continue
+        }
+        if (span.link != null) {
+            val link = LinkAnnotation.Url(span.link)
+            withStyle(link) { append(span.text) }
+            continue
+        }
+        var style = SpanStyle()
+        if (S.BOLD in span.styles) style = style.copy(fontWeight = FontWeight.Bold)
+        if (S.ITALIC in span.styles) style = style.copy(fontStyle = FontStyle.Italic)
+        if (style != SpanStyle()) withStyle(style) { append(span.text) } else append(span.text)
+    }
+}

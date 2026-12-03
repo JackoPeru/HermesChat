@@ -1,0 +1,160 @@
+package com.hermes.chat
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+import java.util.concurrent.TimeUnit
+
+class GatewayException(val code: Int, message: String) : Exception(message)
+
+/**
+ * Client HTTP verso il gateway Hermes (porta 8642). Contratto verificato su
+ * fixture live 2026-12-03. Auth Bearer su tutto tranne /v1/health.
+ * Il client SSE è separato (readTimeout = 0: i run lunghi possono durare minuti).
+ */
+class GatewayClient(config: AppConfig) {
+    private val base = config.baseUrl
+    private val token = config.token
+
+    private val api: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .build()
+
+    private val stream: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .build()
+
+    private fun url(path: String, query: Map<String, String> = emptyMap()) =
+        (base + path).toHttpUrl().newBuilder().apply {
+            query.forEach { (k, v) -> addQueryParameter(k, v) }
+        }.build()
+
+    private fun authed(builder: Request.Builder) =
+        builder.header("Authorization", "Bearer $token")
+
+    private fun execute(req: Request): String = api.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) throw GatewayException(resp.code, errorText(resp))
+        resp.body?.string().orEmpty()
+    }
+
+    private fun errorText(resp: Response): String = runCatching {
+        resp.body?.string()?.take(300)?.let { body ->
+            ApiJson.json.parseToJsonElement(body)
+                .let { it as? kotlinx.serialization.json.JsonObject }
+                ?.get("error")?.toString()?.take(180) ?: body
+        }
+    }.getOrDefault("HTTP ${resp.code}")
+
+    /** GET /v1/health — usata dal setup per validare la connessione. */
+    suspend fun health(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            api.newCall(Request.Builder().url(url("v1/health")).build()).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    suspend fun listSessions(limit: Int = 100, offset: Int = 0): List<SessionRow> = withContext(Dispatchers.IO) {
+        val body = execute(authed(Request.Builder().url(url("api/sessions", mapOf(
+            "limit" to limit.toString(), "offset" to offset.toString(),
+            "include_children" to "false",
+        )))).build())
+        ApiJson.json.decodeFromString(SessionsPage.serializer(), body).data
+    }
+
+    suspend fun createSession(title: String): SessionRow = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder()
+            .url(url("api/sessions"))
+            .post("""{"title":${jsonString(title)}}""".toRequestBody(JSON))
+            .build())
+        val parsed = ApiJson.json.decodeFromString(SessionCreateResponse.serializer(), execute(req))
+        parsed.session ?: throw GatewayException(0, "Il gateway non ha restituito la sessione creata")
+    }
+
+    suspend fun listMessages(sessionId: String, limit: Int = 500): List<MsgRow> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages",
+            mapOf("limit" to limit.toString()))).build())
+        ApiJson.json.decodeFromString(MessagesPage.serializer(), execute(req)).data
+    }
+
+    suspend fun stopRun(runId: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("v1/runs/$runId/stop")).post("{}".toRequestBody(JSON)).build())
+        execute(req)
+        Unit
+    }
+
+    /**
+     * POST /api/sessions/{id}/chat/stream con continue_on_disconnect=true: il run
+     * completa lato server anche se l'app si disconnette; riaprendo la sessione la
+     * storia dal server contiene la risposta completa.
+     */
+    fun chatStream(sessionId: String, message: String, onEvent: (StreamEvent) -> Unit, onClosed: (Throwable?) -> Unit): EventSource {
+        val payload = buildString {
+            append("{\"message\":")
+            append(jsonString(message))
+            append(",\"continue_on_disconnect\":true}")
+        }
+        val req = authed(Request.Builder()
+            .url(url("api/sessions/$sessionId/chat/stream"))
+            .header("Accept", "text/event-stream")
+            .post(payload.toRequestBody(JSON))
+            .build())
+        return EventSources.createFactory(stream).newEventSource(req, object : EventSourceListener() {
+            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                parseSseData(data)?.let(onEvent)
+            }
+
+            override fun onClosed(eventSource: EventSource) = onClosed(null)
+
+            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                val msg = if (response != null) "HTTP ${response.code}: ${errorText(response)}"
+                else t?.message ?: "connessione interrotta"
+                onClosed(GatewayException(response?.code ?: -1, msg))
+            }
+        })
+    }
+
+    /** URL assoluto per il media proxy del gateway. */
+    fun mediaUrl(rawPath: String): String {
+        val trimmed = rawPath.trim()
+        if (trimmed.startsWith("/v1/media/")) return base + trimmed.removePrefix("/")
+        if (trimmed.startsWith("http")) return trimmed
+        // MEDIA:/abs/path → /v1/media/<basename>?root=<dir> (risoluzione roots del gateway).
+        val path = trimmed.removePrefix("file://")
+        val slash = path.lastIndexOf('/')
+        val name = if (slash >= 0) path.substring(slash + 1) else path
+        val parent = if (slash > 0) path.substring(0, slash) else ""
+        if (name.isEmpty()) return base
+        val builder = url("v1/media/$name").newBuilder()
+        if (parent.isNotEmpty()) builder.addQueryParameter("root", parent)
+        return builder.toString()
+    }
+
+    /** Header per il caricamento immagini (Coil interceptor). */
+    fun authHeaderValue(): String = "Bearer $token"
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+
+        fun jsonString(s: String): String {
+            val sb = StringBuilder("\"")
+            for (c in s) when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c < ' ') sb.append("\\u%04x".format(c.code)) else sb.append(c)
+            }
+            return sb.append('"').toString()
+        }
+    }
+}

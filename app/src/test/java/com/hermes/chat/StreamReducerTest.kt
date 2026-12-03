@@ -1,0 +1,79 @@
+package com.hermes.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Il reducer deve chiudere il giro su una trace SSE REALE del gateway
+ * (catturata 2026-12-03 da /api/sessions/{id}/chat/stream, messaggio "PONG").
+ */
+class StreamReducerTest {
+
+    private fun loadStream(): List<Pair<String, String>> {
+        val raw = requireNotNull(javaClass.classLoader?.getResourceAsStream("stream_ping.sse"))
+            .reader().readText()
+        return raw.split("\n\n").mapNotNull { block ->
+            var event: String? = null
+            var data: String? = null
+            for (line in block.lineSequence()) {
+                if (line.startsWith("event: ")) event = line.removePrefix("event: ").trim()
+                if (line.startsWith("data: ")) data = line.removePrefix("data: ").trim()
+            }
+            if (event != null && data != null) event to data else null
+        }
+    }
+
+    @Test
+    fun `replay real ping stream yields complete PONG answer`() {
+        var state = ChatUiState()
+        val events = loadStream().mapNotNull { (_, data) -> parseSseData(data) }
+        assertTrue("nessun evento parsato", events.isNotEmpty())
+        for (ev in events) state = Reducer.apply(state, ev)
+
+        assertFalse("run deve chiudersi", state.running)
+        val assistant = state.items.last { it.role == "assistant" }
+        assertEquals("PONG", assistant.text)
+        assertEquals("done", assistant.state)
+        assertEquals("run_id catturato", "run_82eee5a8d154449e9e95031024919195", state.runId)
+    }
+
+    @Test
+    fun `tool events become rows and failures are marked`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.started", toolName = "terminal", preview = "ls -la"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.progress", preview = "3 file"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.failed"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "fatto", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "run.completed"))
+
+        val tool = state.items.first { it.role == "tool" }
+        assertEquals("terminal · ls -la · 3 file", tool.text)
+        assertEquals("failed", tool.state)
+        assertEquals("fatto", state.items.first { it.role == "assistant" }.text)
+    }
+
+    @Test
+    fun `commentary is kept separate from the answer`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "assistant.commentary", text = "sto cercando…"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "risposta", messageId = "m1"))
+        assertEquals(2, state.items.size)
+        assertEquals("sto cercando…", state.items[0].text)
+        assertEquals("risposta", state.items[1].text)
+    }
+
+    @Test
+    fun `interrupted run marks streaming message failed, keeps partial text`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "metà", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.completed", messageId = "m1", content = "metà", interrupted = true))
+        val msg = state.items.first { it.role == "assistant" }
+        assertEquals("failed", msg.state)
+        assertEquals("metà", msg.text)
+    }
+}

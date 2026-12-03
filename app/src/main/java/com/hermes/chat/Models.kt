@@ -1,0 +1,107 @@
+package com.hermes.chat
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * DTO del gateway Hermes (api_server.py). Forme reale catturata da fixture live
+ * (2026-12-03): lista sessioni {object,data,has_more}, messaggi
+ * {object,session_id,data,pagination}, SSE con `event:` + `data:` (payload duplicato
+ * al top level). ignoreUnknownKeys per robustezza su campi aggiunti lato server.
+ */
+object ApiJson {
+    val json = Json { ignoreUnknownKeys = true; isLenient = true }
+}
+
+@Serializable
+data class SessionRow(
+    val id: String,
+    val title: String? = null,
+    val preview: String? = null,
+    val source: String? = null,
+    val model: String? = null,
+    val message_count: Int = 0,
+    val pinned: Boolean = false,
+    val started_at: Double = 0.0,
+    val last_active: Double? = null,
+)
+
+@Serializable
+data class SessionsPage(val data: List<SessionRow> = emptyList(), val has_more: Boolean = false)
+
+@Serializable
+data class SessionCreateResponse(val session: SessionRow? = null)
+
+@Serializable
+data class MsgRow(
+    val id: Long = 0,
+    val role: String = "",
+    val content: JsonElement? = null,
+    val tool_name: String? = null,
+    val timestamp: Double = 0.0,
+)
+
+@Serializable
+data class MessagesPage(val data: List<MsgRow> = emptyList())
+
+/** Estrae testo da content plain o multimodale (array di parti {type:text}). */
+fun textOf(el: JsonElement?): String = when (el) {
+    null -> ""
+    is JsonPrimitive -> if (el.isString) el.content else el.content
+    is JsonArray -> el.mapNotNull { part ->
+        when {
+            part is JsonPrimitive && part.isString -> part.content
+            part is JsonObject -> part["text"]?.jsonPrimitive?.contentOrNullSafe()
+            else -> null
+        }
+    }.joinToString("\n")
+    is JsonObject -> el["text"]?.jsonPrimitive?.contentOrNullSafe() ?: ""
+    else -> ""
+}
+
+private fun kotlinx.serialization.json.JsonPrimitive?.contentOrNullSafe(): String? =
+    this?.takeIf { it.isString || it.content != "null" }?.content
+
+/**
+ * Evento SSE del stream chat. Il payload è duplicato al top level del `data:` JSON
+ * (verificato su fixture reale): leggiamo solo il top level.
+ */
+data class StreamEvent(
+    val type: String,
+    val delta: String? = null,
+    val text: String? = null,
+    val content: String? = null,
+    val messageId: String? = null,
+    val runId: String? = null,
+    val toolName: String? = null,
+    val preview: String? = null,
+    val interrupted: Boolean = false,
+)
+
+fun parseSseData(raw: String): StreamEvent? {
+    val obj = runCatching { ApiJson.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+    fun str(key: String): String? = obj[key]?.jsonPrimitive?.contentOrNullSafe()
+    return StreamEvent(
+        type = str("type") ?: return null,
+        delta = str("delta"),
+        text = str("text"),
+        content = str("content"),
+        messageId = str("message_id"),
+        runId = str("run_id") ?: str("request_id")?.takeIf { it != "None" },
+        toolName = str("tool_name") ?: str("name"),
+        preview = str("preview") ?: str("detail") ?: str("status"),
+        interrupted = obj["interrupted"]?.jsonPrimitive.booleanOrNull == true,
+    )
+}
+
+/** Il campo `id` dei messaggi history può essere numerico o stringa. */
+@Suppress("unused")
+private fun JsonObject.longId(): Long? = this["id"]?.jsonPrimitive?.longOrNull

@@ -1,0 +1,138 @@
+name: Build And Publish Release APK
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: hermeschat-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HERMESCHAT_KEYSTORE_PATH: ${{ github.workspace }}/keystore.jks
+      HERMESCHAT_KEYSTORE_PASSWORD: ${{ secrets.HERMESCHAT_KEYSTORE_PASSWORD }}
+      HERMESCHAT_KEY_ALIAS: ${{ secrets.HERMESCHAT_KEY_ALIAS }}
+      HERMESCHAT_KEY_PASSWORD: ${{ secrets.HERMESCHAT_KEY_PASSWORD }}
+    steps:
+      - name: Verify branch (mai pubblicare da branch/tag)
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Release consentita solo da main (ref: $GITHUB_REF)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute release version (versionCode = run number, come le altre app)
+        shell: bash
+        run: |
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "HERMESCHAT_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "HERMESCHAT_VERSION_NAME=0.1.0-gh$CODE" >> "$GITHUB_ENV"
+
+      - name: Decode keystore (fail-closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${HERMESCHAT_KEYSTORE_PASSWORD:-}" || { echo "::error::HERMESCHAT_KEYSTORE_PASSWORD mancante"; exit 1; }
+          test -n "${HERMESCHAT_KEY_ALIAS:-}" || { echo "::error::HERMESCHAT_KEY_ALIAS mancante"; exit 1; }
+          test -n "${HERMESCHAT_KEY_PASSWORD:-}" || { echo "::error::HERMESCHAT_KEY_PASSWORD mancante"; exit 1; }
+          test -n "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" || { echo "::error::HERMESCHAT_KEYSTORE_BASE64 mancante"; exit 1; }
+          echo "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" | base64 --decode > "$HERMESCHAT_KEYSTORE_PATH"
+          test -s "$HERMESCHAT_KEYSTORE_PATH" || { echo "::error::keystore vuoto"; exit 1; }
+
+      - name: Compute release notes (dal tag precedente)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..HEAD}"
+          RANGE="${RANGE:-HEAD}"
+          git log --format=%s $RANGE | grep -vE '^(Publish update|Update feed|Merge )' | head -12 > /tmp/notes.txt || true
+          test -s /tmp/notes.txt || echo "Miglioramenti e rifiniture." > /tmp/notes.txt
+
+      - name: Build debug APK (firma stabile, versionCode release)
+        run: |
+          ./gradlew assembleDebug --build-cache
+
+      - name: Prepare APK asset
+        shell: bash
+        run: cp app/build/outputs/apk/debug/app-debug.apk "HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
+
+      - name: Publish GitHub release (idempotente, sullo SHA buildato)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="hermeschat-${HERMESCHAT_VERSION_CODE}"
+          APK="HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "HermesChat ${HERMESCHAT_VERSION_NAME} (${HERMESCHAT_VERSION_CODE})" \
+              --notes-file /tmp/notes.txt \
+              --target "$GITHUB_SHA" \
+              --latest
+          fi
+
+      - name: Write and sign the same-repo update feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMESCHAT_UPDATE_SIGN_KEY_B64: ${{ secrets.HERMESCHAT_UPDATE_SIGN_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          TAG="hermeschat-${HERMESCHAT_VERSION_CODE}"
+          APK_NAME="HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
+          APK_SIZE="$(stat -c%s "${GITHUB_WORKSPACE}/${APK_NAME}")"
+          APK_SHA="$(sha256sum "${GITHUB_WORKSPACE}/${APK_NAME}" | cut -d' ' -f1)"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          git log --format=%s "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" \
+            | grep -vE '^(Publish update|Update feed|Merge )' | head -12 > /tmp/subjects.txt || true
+          python3 - > /tmp/notes.json <<'PYEOF'
+          import json
+          lines = [l.strip() for l in open("/tmp/subjects.txt") if l.strip()]
+          print(json.dumps(lines[:6] or ["Miglioramenti e rifiniture."], ensure_ascii=False))
+          PYEOF
+          NOTES_JSON="$(cat /tmp/notes.json)"
+          # Firma del manifest canonico (canale update): la pubblica è nel client
+          # (UpdateReleaseSigner), la privata vive SOLO nel secret qui sotto.
+          test -n "${HERMESCHAT_UPDATE_SIGN_KEY_B64:-}" || { echo "::error::HERMESCHAT_UPDATE_SIGN_KEY_B64 mancante"; exit 1; }
+          printf '%s' "$HERMESCHAT_UPDATE_SIGN_KEY_B64" | base64 --decode > /tmp/hermeschat-update-sign.key
+          SIG="$(printf 'hermeschat-update-v1\n%s\n%s\n%s\n%s\n%s' "$HERMESCHAT_VERSION_CODE" "$HERMESCHAT_VERSION_NAME" "$APK_URL" "$APK_SIZE" "$APK_SHA" \
+            | openssl dgst -sha256 -sign /tmp/hermeschat-update-sign.key | base64 -w0)"
+          mkdir -p "${GITHUB_WORKSPACE}/updates"
+          cat > "${GITHUB_WORKSPACE}/updates/latest.json" <<EOF
+          {
+            "versionCode": ${HERMESCHAT_VERSION_CODE},
+            "versionName": "${HERMESCHAT_VERSION_NAME}",
+            "tagName": "${TAG}",
+            "apkUrl": "${APK_URL}",
+            "assetSize": ${APK_SIZE},
+            "sha256": "${APK_SHA}",
+            "signature": "${SIG}",
+            "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "notes": ${NOTES_JSON}
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish update ${HERMESCHAT_VERSION_CODE}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

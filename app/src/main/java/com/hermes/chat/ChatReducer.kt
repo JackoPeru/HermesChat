@@ -1,0 +1,108 @@
+package com.hermes.chat
+
+/**
+ * Riduttore puro dello stato di chat (JVM, testabile): alimenta la UI a partire
+ * dagli eventi SSE verificati su fixture reale:
+ * run.started → message.started → assistant.delta* → assistant.completed →
+ * run.completed → done. Gli eventi tool.* diventano righe compatte separate.
+ */
+data class UiMsg(
+    val id: String,
+    val role: String, // user | assistant | commentary | tool
+    val text: String,
+    val state: String = "done", // streaming | done | failed
+    val ts: Double = 0.0,
+)
+
+data class ChatUiState(
+    val items: List<UiMsg> = emptyList(),
+    val running: Boolean = false,
+    val runId: String? = null,
+    val error: String? = null,
+)
+
+object Reducer {
+
+    /** Storia dal server → items UI. I tool-message restano fuori dalla MVP. */
+    fun seeded(msgs: List<MsgRow>): ChatUiState = ChatUiState(items = historyItems(msgs))
+
+    /** Mappa per-riga preservando il role reale del server. */
+    fun historyItems(msgs: List<MsgRow>): List<UiMsg> =
+        msgs.filter { it.role == "user" || it.role == "assistant" }
+            .map { row -> UiMsg(id = "hist-${row.id}", role = row.role, text = textOf(row.content), ts = row.timestamp) }
+            .filter { it.text.isNotBlank() }
+
+    fun appendUser(state: ChatUiState, text: String): ChatUiState =
+        state.copy(items = state.items + UiMsg(id = "local-user-${state.items.size}", role = "user", text = text), error = null)
+
+    fun apply(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
+        "run.started" -> state.copy(running = true, runId = ev.runId ?: state.runId, error = null)
+
+        "message.started" -> {
+            val id = ev.messageId ?: return state
+            if (state.items.any { it.id == id }) state
+            else state.copy(items = state.items + UiMsg(id = id, role = "assistant", text = "", state = "streaming"))
+        }
+
+        "assistant.delta" -> {
+            val delta = ev.delta ?: return state
+            val targetId = ev.messageId
+            val idx = state.items.indexOfLast {
+                it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
+            }
+            if (idx < 0) {
+                state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live", role = "assistant", text = delta, state = "streaming"))
+            } else {
+                val updated = state.items.toMutableList()
+                updated[idx] = updated[idx].let { it.copy(text = it.text + delta) }
+                state.copy(items = updated)
+            }
+        }
+
+        "assistant.commentary" -> {
+            val text = ev.text ?: return state
+            if (text.isBlank()) state
+            else state.copy(items = state.items + UiMsg(id = "commentary-${state.items.size}", role = "commentary", text = text))
+        }
+
+        "tool.started" -> state.copy(items = state.items + UiMsg(
+            id = "tool-${state.items.size}", role = "tool",
+            text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
+        ))
+
+        "tool.progress" -> state.copy(items = state.items.mapIndexed { i, m ->
+            if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text.substringBefore(" · ") + " · " + ev.preview.take(120)) else m
+        })
+
+        "tool.failed" -> state.copy(items = state.items.mapIndexed { i, m ->
+            if (i == state.items.lastIndex && m.role == "tool") m.copy(state = "failed") else m
+        })
+
+        "assistant.completed" -> {
+            val id = ev.messageId
+            val full = ev.content
+            val idx = state.items.indexOfFirst { id != null && it.id == id }
+                .takeIf { it >= 0 }
+                ?: state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
+            if (idx < 0) {
+                if (!full.isNullOrBlank()) state.copy(items = state.items + UiMsg(id = id ?: "assistant-done", role = "assistant", text = full)) else state
+            } else {
+                val updated = state.items.toMutableList()
+                val cur = updated[idx]
+                updated[idx] = cur.copy(text = full ?: cur.text, state = if (ev.interrupted) "failed" else "done")
+                state.copy(items = updated)
+            }
+        }
+
+        "run.completed" -> {
+            val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
+            state.copy(items = settled, running = false)
+        }
+
+        "error" -> state.copy(error = ev.text ?: ev.preview ?: "errore dal server")
+
+        "done" -> state.copy(running = false)
+
+        else -> state
+    }
+}

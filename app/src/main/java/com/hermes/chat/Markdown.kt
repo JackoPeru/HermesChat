@@ -1,0 +1,161 @@
+package com.hermes.chat
+
+/**
+ * Parser markdown minimale, puro JVM (testabile): basta a heading, grassetto,
+ * corsivo, code inline, code fence, elenchi puntati, link, immagini markdown e
+ * righe MEDIA: del gateway. Non è CommonMark completo: è sufficiente ai prompt
+ * e volutamente economico da riusare ad ogni batch di delta in streaming.
+ */
+enum class SpanStyle { BOLD, ITALIC, CODE, LINK }
+
+data class Span(val text: String, val styles: Set<SpanStyle> = emptySet(), val link: String? = null)
+
+sealed interface Blk {
+    data class Heading(val level: Int, val spans: List<Span>) : Blk
+    data class Paragraph(val spans: List<Span>) : Blk
+    data class Bullet(val depth: Int, val spans: List<Span>) : Blk
+    data class CodeBlock(val lang: String?, val body: String) : Blk
+    data class Image(val url: String, val alt: String) : Blk
+    data class MediaRef(val path: String) : Blk
+}
+
+private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
+private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
+private val LINK_RE = Regex("\\[([^\\]]+)]\\(([^)\\s]+)\\)")
+
+fun parseMarkdown(src: String): List<Blk> {
+    val blocks = mutableListOf<Blk>()
+    var inCode = false
+    var codeLang: String? = null
+    val codeBuf = StringBuilder()
+    val para = StringBuilder()
+
+    fun flushPara() {
+        if (para.isEmpty()) return
+        val text = para.toString().trimEnd()
+        para.setLength(0)
+        if (text.isBlank()) return
+        blocks.add(Blk.Paragraph(parseInline(text)))
+    }
+
+    fun flushCode() {
+        blocks.add(Blk.CodeBlock(codeLang, codeBuf.toString().trimEnd('\n')))
+        codeBuf.setLength(0)
+        codeLang = null
+    }
+
+    for (raw in src.lines()) {
+        val line = raw.trimEnd()
+        if (line.startsWith("```")) {
+            if (inCode) {
+                flushCode()
+                inCode = false
+            } else {
+                flushPara()
+                inCode = true
+                codeLang = line.removePrefix("```").trim().takeIf { it.isNotEmpty() }
+            }
+            continue
+        }
+        if (inCode) {
+            codeBuf.append(raw).append('\n')
+            continue
+        }
+
+        MEDIA_LINE_RE.find(line)?.let { m ->
+            flushPara()
+            blocks.add(Blk.MediaRef(m.groupValues[1].trim()))
+            continue
+        }
+        IMAGE_RE.find(line)?.let { m ->
+            flushPara()
+            blocks.add(Blk.Image(m.groupValues[2], m.groupValues[1]))
+            continue
+        }
+
+        val heading = Regex("^(#{1,6})\\s+(.*)$").find(line)
+        if (heading != null) {
+            flushPara()
+            blocks.add(Blk.Heading(heading.groupValues[1].length, parseInline(heading.groupValues[2])))
+            continue
+        }
+
+        val bullet = Regex("^(\\s*)[-*]\\s+(.*)$").find(line)
+        if (bullet != null) {
+            flushPara()
+            blocks.add(Blk.Bullet(bullet.groupValues[1].length / 2, parseInline(bullet.groupValues[2])))
+            continue
+        }
+
+        if (line.isBlank()) {
+            flushPara()
+            continue
+        }
+
+        if (para.isNotEmpty()) para.append('\n')
+        para.append(line)
+    }
+    if (inCode) flushCode() // fence non chiuso in streaming: mostra comunque il blocco parziale
+    flushPara()
+    return blocks
+}
+
+fun parseInline(src: String): List<Span> {
+    val spans = mutableListOf<Span>()
+    var rest = src
+    while (rest.isNotEmpty()) {
+        // link per primi: `codice` dentro un link non viene processata (limite accettato)
+        val link = LINK_RE.find(rest)
+        val codeIdx = rest.indexOf('`')
+        val boldIdx = rest.indexOf("**")
+        val italicIdx = rest.indexOf('*')
+
+        val next = listOf(link?.range?.first, codeIdx.takeIf { it >= 0 }, boldIdx.takeIf { it >= 0 }, italicIdx.takeIf { it >= 0 })
+            .filterNotNull().minOrNull()
+        if (next == null) {
+            spans.add(Span(rest))
+            break
+        }
+        if (next > 0) {
+            spans.add(Span(rest.substring(0, next)))
+            rest = rest.substring(next)
+        }
+        when {
+            link != null && link.range.first == next -> {
+                spans.add(Span(link.groupValues[1], setOf(SpanStyle.LINK), link.groupValues[2]))
+                rest = rest.substring(link.range.last + 1)
+            }
+            rest.startsWith("`") -> {
+                val end = rest.indexOf('`', 1)
+                if (end < 0) { spans.add(Span(rest)); break }
+                spans.add(Span(rest.substring(1, end), setOf(SpanStyle.CODE)))
+                rest = rest.substring(end + 1)
+            }
+            rest.startsWith("**") -> {
+                val end = rest.indexOf("**", 2)
+                if (end < 0) { spans.add(Span(rest)); break }
+                spans.add(Span(rest.substring(2, end), setOf(SpanStyle.BOLD)))
+                rest = rest.substring(end + 2)
+            }
+            rest.startsWith("*") -> {
+                val end = rest.indexOf('*', 1)
+                if (end < 0) { spans.add(Span(rest)); break }
+                spans.add(Span(rest.substring(1, end), setOf(SpanStyle.ITALIC)))
+                rest = rest.substring(end + 1)
+            }
+            else -> { spans.add(Span(rest)); break }
+        }
+    }
+    return spans.mergeAdjacentPlain()
+}
+
+private fun List<Span>.mergeAdjacentPlain(): List<Span> {
+    val out = mutableListOf<Span>()
+    for (s in this) {
+        val last = out.lastOrNull()
+        if (last != null && last.styles.isEmpty() && s.styles.isEmpty()) {
+            out[out.size - 1] = Span(last.text + s.text)
+        } else out.add(s)
+    }
+    return out.filter { it.text.isNotEmpty() }
+}

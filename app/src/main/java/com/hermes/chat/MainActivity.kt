@@ -1,0 +1,143 @@
+package com.hermes.chat
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import com.hermes.chat.ui.MainScaffold
+import com.hermes.chat.ui.rememberHermesTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as HermesChatApp
+        // Supporto test automatico: `am start --es base_url ... --es token ...`
+        // precompila la connessione SOLO se mai configurata (setup zero-click per adb).
+        lifecycleScope.launch {
+            app.configStore.prefillIfEmpty(
+                intent.getStringExtra("base_url"),
+                intent.getStringExtra("token"),
+            )
+            app.refreshRuntime()
+        }
+        setContent {
+            rememberHermesTheme()
+            Root(app)
+        }
+    }
+}
+
+@Composable
+private fun Root(app: HermesChatApp) {
+    val runtime by app.runtime.collectAsState()
+    if (runtime == null) {
+        SetupScreen(app)
+    } else {
+        MainScaffold(app)
+    }
+}
+
+@Composable
+fun SetupScreen(app: HermesChatApp) {
+    var base by remember { mutableStateOf(DEFAULT_BASE_URL) }
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+        Column {
+            Spacer(Modifier.height(32.dp))
+            Text("HermesChat", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Collegati al tuo gateway Hermes. Base URL: il nome Tailscale del server " +
+                    "(es. http://hermes.tail85940c.ts.net:8642) e la chiave API (Bearer).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+            OutlinedTextField(
+                value = base, onValueChange = { base = it },
+                label = { Text("Base URL gateway") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = token, onValueChange = { token = it },
+                label = { Text("Chiave API (Bearer)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                enabled = !busy && token.isNotBlank(),
+                onClick = {
+                    busy = true; status = null
+                    scope.launch {
+                        status = try {
+                            val normBase = if (base.trim().endsWith("/")) base.trim() else base.trim() + "/"
+                            val client = GatewayClient(AppConfig(normBase, token.trim()))
+                            if (!client.health()) {
+                                "Gateway non raggiungibile: controlla URL e Tailscale."
+                            } else {
+                                runCatching { client.listSessions(1) }
+                                    .onFailure { e -> "Connessione OK ma token rifiutato: ${errorText(e)}" }
+                                    .getOrNull()?.let { "OK" }
+                            }
+                        } catch (e: IllegalArgumentException) {
+                            e.message ?: "URL non valido"
+                        } catch (e: Exception) {
+                            errorText(e)
+                        }
+                        if (status == "OK") {
+                            app.saveConfig(base, token) // salva e passa alla chat
+                        }
+                        busy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Verifica in corso..." else "Connetti e verifica") }
+            status?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = if (it == "OK") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick = { scope.launch { app.saveConfig(base, token) } }, modifier = Modifier.fillMaxWidth()) {
+                Text("Salva senza verificare")
+            }
+        }
+    }
+}
