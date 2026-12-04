@@ -22,7 +22,6 @@ data class ChatScreenState(
     val chat: ChatUiState = ChatUiState(),
     val loading: Boolean = false,
     val banner: String? = null,
-    val model: String? = null,
 )
 
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
@@ -35,8 +34,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(ChatScreenState())
     val ui: StateFlow<ChatScreenState> = _ui.asStateFlow()
 
-    private val _models = MutableStateFlow<List<String>>(emptyList())
-    val models: StateFlow<List<String>> = _models.asStateFlow()
 
     /** Testo da precaricare nel composer (azione "Modifica" su un messaggio). */
     private val _prefill = MutableStateFlow<String?>(null)
@@ -199,6 +196,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (profile == _bot.value) return
         _bot.value = profile
         _sessions.value = emptyList()
+        // La cache sessioni è della lista corrente: con un altro bot non vale più.
+        hermesApp.cacheStore.clearSessions()
         _projectFilter.value = null
         newChat()
         viewModelScope.launch {

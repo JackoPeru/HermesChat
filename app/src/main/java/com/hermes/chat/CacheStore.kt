@@ -36,6 +36,9 @@ class CacheStore(private val root: File) {
         )
     }
 
+    /** Sessioni in cache butte via: la lista è per-bot, non ha senso riciclarla. */
+    fun clearSessions() = runCatching { sessionsFile().delete() }
+
     fun loadMessages(sessionId: String): List<MsgRow>? = runCatching {
         ApiJson.json.decodeFromString(CachedMessages.serializer(), messagesFile(sessionId).readText()).rows
     }.getOrNull()

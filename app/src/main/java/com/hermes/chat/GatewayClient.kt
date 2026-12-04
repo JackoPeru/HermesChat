@@ -106,22 +106,18 @@ class GatewayClient(config: AppConfig) {
      * completa lato server anche se l'app si disconnette; riaprendo la sessione la
      * storia dal server contiene la risposta completa.
      * messageJson è il valore JSON già codificato di "message" (stringa o array di
-     * parti multimodali OpenAI-shape); model è il lock opzionale della sessione.
+     * parti multimodali OpenAI-shape). Il modello è deciso dal bot attivo: l'app
+     * non manda mai un lock di modello.
      */
     fun chatStream(
         sessionId: String,
         messageJson: String,
-        model: String? = null,
         onEvent: (StreamEvent) -> Unit,
         onClosed: (Throwable?) -> Unit,
     ): EventSource {
         val payload = buildString {
             append("{\"message\":")
             append(messageJson)
-            if (model != null) {
-                append(",\"model\":")
-                append(jsonString(model))
-            }
             append(",\"continue_on_disconnect\":true}")
         }
         val req = authed(Request.Builder()

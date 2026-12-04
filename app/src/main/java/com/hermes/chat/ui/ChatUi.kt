@@ -141,7 +141,6 @@ fun MainScaffold(app: HermesChatApp) {
     val ui by vm.ui.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
-    var rowMenu by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
     // Deep link: hermeschat://new e hermeschat://session/<id> (widget + adb).
@@ -159,21 +158,6 @@ fun MainScaffold(app: HermesChatApp) {
         renameTarget?.let { vm.updateSession(it.id, title = title) }
         renameTarget = null
     }
-    SessionActionMenu(
-        row = rowMenu,
-        onDismiss = { rowMenu = null },
-        onRename = { val r = rowMenu; rowMenu = null; renameTarget = r },
-        onPin = { rowMenu?.let { vm.updateSession(it.id, pinned = !it.pinned) }; rowMenu = null },
-        onExport = {
-            val r = rowMenu
-            rowMenu = null
-            if (r != null) scope.launch {
-                vm.exportText(r.id)?.let { shareText(ctx, r.title ?: r.id, it) }
-            }
-        },
-        onDelete = { rowMenu?.let { vm.deleteSession(it.id) }; rowMenu = null },
-    )
-
     CompositionLocalProvider(LocalGatewayClient provides runtime?.client) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -721,8 +705,10 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         val engine by vm.engine.collectAsState()
                         val bots by vm.bots.collectAsState()
                         val botProfile by vm.bot.collectAsState()
-                        val botLabel = bots.firstOrNull { it.profile == botProfile }
-                            ?.displayName ?: "Hermes"
+                        // Se la lista bot non è ancora arrivata, almeno non mentire:
+                        // mostra il profilo attivo, non il nome del default.
+                        val botLabel = bots.firstOrNull { it.profile == botProfile }?.displayName
+                            ?: botProfile.replace("-", " ").ifBlank { "Hermes" }
                         Box {
                             Row(
                                 Modifier
@@ -1092,34 +1078,6 @@ private fun RenameDialog(target: SessionRow?, onDismiss: () -> Unit, onConfirm: 
             TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text("Salva") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
-    )
-}
-
-/** (Usato solo dal ramo MainScaffold non-drawer: il drawer ha il suo menu.) */
-@Composable
-private fun SessionActionMenu(
-    row: SessionRow?,
-    onDismiss: () -> Unit,
-    onRename: () -> Unit,
-    onPin: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    if (row == null) return
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(row.title ?: row.id, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column {
-                SheetAction(if (row.pinned) "Sblocca da fissati" else "Fissa in cima") { onPin(); onDismiss() }
-                SheetAction("Rinomina") { onRename(); onDismiss() }
-                SheetAction("Esporta / condividi") { onExport(); onDismiss() }
-                SheetAction("Elimina") { onDelete(); onDismiss() }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
     )
 }
 
