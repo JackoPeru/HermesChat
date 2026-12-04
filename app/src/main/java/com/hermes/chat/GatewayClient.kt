@@ -47,13 +47,12 @@ class GatewayClient(config: AppConfig) {
         resp.body?.string().orEmpty()
     }
 
-    private fun errorText(resp: Response): String = runCatching {
+    private fun errorText(resp: Response): String = runCatching<String?> {
         resp.body?.string()?.take(300)?.let { body ->
-            ApiJson.json.parseToJsonElement(body)
-                .let { it as? kotlinx.serialization.json.JsonObject }
+            (ApiJson.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
                 ?.get("error")?.toString()?.take(180) ?: body
         }
-    }.getOrDefault("HTTP ${resp.code}")
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP ${resp.code}"
 
     /** GET /v1/health — usata dal setup per validare la connessione. */
     suspend fun health(): Boolean = withContext(Dispatchers.IO) {
@@ -73,20 +72,20 @@ class GatewayClient(config: AppConfig) {
     suspend fun createSession(title: String): SessionRow = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder()
             .url(url("api/sessions"))
-            .post("""{"title":${jsonString(title)}}""".toRequestBody(JSON))
-            .build())
+            .post("""{"title":${jsonString(title)}}""".toRequestBody(JSON))).build()
         val parsed = ApiJson.json.decodeFromString(SessionCreateResponse.serializer(), execute(req))
         parsed.session ?: throw GatewayException(0, "Il gateway non ha restituito la sessione creata")
     }
 
     suspend fun listMessages(sessionId: String, limit: Int = 500): List<MsgRow> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages",
-            mapOf("limit" to limit.toString()))).build())
+            mapOf("limit" to limit.toString())))).build()
         ApiJson.json.decodeFromString(MessagesPage.serializer(), execute(req)).data
     }
 
     suspend fun stopRun(runId: String) = withContext(Dispatchers.IO) {
-        val req = authed(Request.Builder().url(url("v1/runs/$runId/stop")).post("{}".toRequestBody(JSON)).build())
+        val req = authed(Request.Builder().url(url("v1/runs/$runId/stop"))
+            .post("{}".toRequestBody(JSON))).build()
         execute(req)
         Unit
     }
@@ -105,8 +104,7 @@ class GatewayClient(config: AppConfig) {
         val req = authed(Request.Builder()
             .url(url("api/sessions/$sessionId/chat/stream"))
             .header("Accept", "text/event-stream")
-            .post(payload.toRequestBody(JSON))
-            .build())
+            .post(payload.toRequestBody(JSON))).build()
         return EventSources.createFactory(stream).newEventSource(req, object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 parseSseData(data)?.let(onEvent)

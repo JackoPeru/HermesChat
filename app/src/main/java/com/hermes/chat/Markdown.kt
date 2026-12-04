@@ -123,7 +123,8 @@ fun parseInline(src: String): List<Span> {
         when {
             link != null && link.range.first == next -> {
                 spans.add(Span(link.groupValues[1], setOf(SpanStyle.LINK), link.groupValues[2]))
-                rest = rest.substring(link.range.last + 1)
+                // il match è relativo alla stringa PRE trim del prefisso: conversione offset
+                rest = rest.substring(link.range.last - next + 1)
             }
             rest.startsWith("`") -> {
                 val end = rest.indexOf('`', 1)

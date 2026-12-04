@@ -81,20 +81,22 @@ fun MainScaffold(app: HermesChatApp) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = true,
+            drawerContent = {
+                DrawerContent(
+                    sessions = sessions,
+                    currentId = ui.sessionId,
+                    onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
+                    onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
+                    onSettings = { showSettings = true },
+                )
+            },
         ) {
-            DrawerContent(
-                sessions = sessions,
-                currentId = ui.sessionId,
-                onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
-                onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
-                onSettings = { showSettings = true },
+            ChatScreen(
+                vm = vm,
+                onMenu = { scope.launch { drawerState.open() } },
+                onNewChat = { vm.newChat() },
             )
         }
-        ChatScreen(
-            vm = vm,
-            onMenu = { scope.launch { drawerState.open() } },
-            onNewChat = { vm.newChat() },
-        )
     }
 
     if (showSettings) {
@@ -191,7 +193,6 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     }
 
     Scaffold(
-        windowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "menu") } },

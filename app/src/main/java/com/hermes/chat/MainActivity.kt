@@ -49,8 +49,9 @@ class MainActivity : ComponentActivity() {
             app.refreshRuntime()
         }
         setContent {
-            rememberHermesTheme()
-            Root(app)
+            rememberHermesTheme {
+                Root(app)
+            }
         }
     }
 }

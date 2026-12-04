@@ -71,7 +71,7 @@ object Reducer {
         ))
 
         "tool.progress" -> state.copy(items = state.items.mapIndexed { i, m ->
-            if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text.substringBefore(" · ") + " · " + ev.preview.take(120)) else m
+            if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text + " · " + ev.preview.take(120)) else m
         })
 
         "tool.failed" -> state.copy(items = state.items.mapIndexed { i, m ->

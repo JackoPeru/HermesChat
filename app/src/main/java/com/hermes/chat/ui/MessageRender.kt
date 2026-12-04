@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.automirrored.filled.SnippetFolder
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +86,7 @@ fun MessageView(msg: UiMsg) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.AutoMirrored.Filled.SnippetFolder, null,
+                Icons.AutoMirrored.Filled.List, null,
                 modifier = Modifier.size(14.dp),
                 tint = if (msg.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -136,7 +138,7 @@ private fun MessageBlocks(blocks: List<Blk>) {
             modifier = Modifier.padding(vertical = 3.dp),
         )
 
-        is Blk.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp, vertical = 2.dp)) {
+        is Blk.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp).padding(vertical = 2.dp)) {
             Text("• ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
         }
@@ -145,8 +147,8 @@ private fun MessageBlocks(blocks: List<Blk>) {
 
         is Blk.Image -> AsyncImage(
             model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                .url(block.url)
-                .apply { client?.let { header("Authorization", it.authHeaderValue()) } }
+                .data(block.url)
+                .apply { client?.let { headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue())) } }
                 .build(),
             contentDescription = block.alt.ifBlank { "immagine" },
             modifier = Modifier
@@ -199,8 +201,8 @@ private fun MediaCard(rawPath: String) {
     if (ext in IMAGE_EXT) {
         AsyncImage(
             model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                .url(url)
-                .header("Authorization", client.authHeaderValue())
+                .data(url)
+                .headers(okhttp3.Headers.headersOf("Authorization", client.authHeaderValue()))
                 .crossfade(true)
                 .build(),
             contentDescription = name,
@@ -217,7 +219,7 @@ private fun MediaCard(rawPath: String) {
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         ) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.SnippetFolder, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 IconButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
@@ -238,8 +240,7 @@ private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString
             continue
         }
         if (span.link != null) {
-            val link = LinkAnnotation.Url(span.link)
-            withStyle(link) { append(span.text) }
+            withLink(LinkAnnotation.Url(span.link)) { append(span.text) }
             continue
         }
         var style = SpanStyle()

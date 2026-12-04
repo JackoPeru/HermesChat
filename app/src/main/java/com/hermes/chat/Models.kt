@@ -55,20 +55,21 @@ data class MessagesPage(val data: List<MsgRow> = emptyList())
 /** Estrae testo da content plain o multimodale (array di parti {type:text}). */
 fun textOf(el: JsonElement?): String = when (el) {
     null -> ""
-    is JsonPrimitive -> if (el.isString) el.content else el.content
+    is JsonPrimitive -> el.content
     is JsonArray -> el.mapNotNull { part ->
         when {
             part is JsonPrimitive && part.isString -> part.content
-            part is JsonObject -> part["text"]?.jsonPrimitive?.contentOrNullSafe()
+            part is JsonObject -> primText(part["text"])
             else -> null
         }
     }.joinToString("\n")
-    is JsonObject -> el["text"]?.jsonPrimitive?.contentOrNullSafe() ?: ""
+    is JsonObject -> primText(el["text"]) ?: ""
     else -> ""
 }
 
-private fun kotlinx.serialization.json.JsonPrimitive?.contentOrNullSafe(): String? =
-    this?.takeIf { it.isString || it.content != "null" }?.content
+private fun primText(el: JsonElement?): String? = (el as? JsonPrimitive)?.let {
+    if (it.isString || it.content != "null") it.content else null
+}
 
 /**
  * Evento SSE del stream chat. Il payload è duplicato al top level del `data:` JSON
@@ -88,7 +89,7 @@ data class StreamEvent(
 
 fun parseSseData(raw: String): StreamEvent? {
     val obj = runCatching { ApiJson.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
-    fun str(key: String): String? = obj[key]?.jsonPrimitive?.contentOrNullSafe()
+    fun str(key: String): String? = primText(obj[key])
     return StreamEvent(
         type = str("type") ?: return null,
         delta = str("delta"),
@@ -98,10 +99,10 @@ fun parseSseData(raw: String): StreamEvent? {
         runId = str("run_id") ?: str("request_id")?.takeIf { it != "None" },
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),
-        interrupted = obj["interrupted"]?.jsonPrimitive.booleanOrNull == true,
+        interrupted = (obj["interrupted"] as? JsonPrimitive)?.booleanOrNull == true,
     )
 }
 
 /** Il campo `id` dei messaggi history può essere numerico o stringa. */
 @Suppress("unused")
-private fun JsonObject.longId(): Long? = this["id"]?.jsonPrimitive?.longOrNull
+private fun JsonObject.longId(): Long? = (this["id"] as? JsonPrimitive)?.longOrNull

@@ -11,12 +11,18 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 val envVersionCode = System.getenv("HERMESCHAT_VERSION_CODE")?.toIntOrNull()
 val envVersionName = System.getenv("HERMESCHAT_VERSION_NAME")
 // Firma stabile condivisa da debug+release: l'updater in-app richiede che l'APK
-// scaricato condivida il firmatario con quello installato. Senza env (build
-// locali) si usa la debug-key di default.
+// scaricato condivida il firmatario con quello installato.
+val localKeystore = file(System.getProperty("user.home") + "/.hermes/keys/hermeschat.jks")
+val localPassFile = file(System.getProperty("user.home") + "/.hermes/keys/hermeschat-keystore.pass")
+val localSigning = localKeystore.isFile() && localPassFile.isFile()
 val stableStoreFile = System.getenv("HERMESCHAT_KEYSTORE_PATH")
+    ?: if (localSigning) localKeystore.path else null
 val stableStorePassword = System.getenv("HERMESCHAT_KEYSTORE_PASSWORD")
+    ?: if (localSigning) localPassFile.readText().trim() else null
 val stableKeyAlias = System.getenv("HERMESCHAT_KEY_ALIAS")
+    ?: if (localSigning) "hermeschat" else null
 val stableKeyPassword = System.getenv("HERMESCHAT_KEY_PASSWORD")
+    ?: stableStorePassword
 val hasStableSigning = !stableStoreFile.isNullOrBlank() &&
     !stableStorePassword.isNullOrBlank() &&
     !stableKeyAlias.isNullOrBlank() &&
