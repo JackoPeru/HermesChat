@@ -1,11 +1,11 @@
 {
-  "versionCode": 107,
-  "versionName": "0.1.0-gh107",
-  "tagName": "hermeschat-107",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-107/HermesChat-107.apk",
-  "assetSize": 66817114,
-  "sha256": "bc1dc1907fac4cb304a7a5914f8ddb7b20e1808e6ce6176b46ee4b5c2624a375",
-  "signature": "MEUCIQCyvoWlUhkHeUEGJuc8Mci/goolUO5KL+hUGpojltYgGAIgL/PJ/3fn35L0+TZCk7mkxSStPjv/HlX1p3VGS/GkHYo=",
-  "publishedAt": "2026-12-04T17:20:20Z",
-  "notes": ["v107: header chat pulito stile Apple (niente righe), model picker, dettatura STT, allegati immagine nativi, TTS, menu messaggi (copia/condividi/modifica/rigenera), sessioni rename/pin/export, deep link + widget, foreground service run"]
+  "versionCode": 108,
+  "versionName": "0.1.0-gh108",
+  "tagName": "hermeschat-108",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-108/HermesChat-108.apk",
+  "assetSize": 66833498,
+  "sha256": "e05fb2cc715296a9cb0fda13f47f7e7f208b714063a24881853c4d74c416676b",
+  "signature": "MEUCIQDg+KbYEXrOwZdL2Irf2qPSC8E3ZDKMTNlOjLISbr+ePAIgbignMG90G13gz/0vdL8sMesFa0+RhfzsknMAE4V1tCU=",
+  "publishedAt": "2026-12-04T17:34:36Z",
+  "notes": ["v108: allegati visibili nel bubble inviato + history, riga di stato run (attesa/ragionamento/gateway muto), assestamento failed su chiusura stream"]
 }
