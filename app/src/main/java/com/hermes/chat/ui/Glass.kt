@@ -28,28 +28,27 @@ private val GlossTop = Color.White.copy(alpha = 0.14f)
 private val GlossBottom = Color.White.copy(alpha = 0.04f)
 private val EdgeTop = Color.White.copy(alpha = 0.30f)
 
-/** Banda vetrata piena (top bar): blur del contenuto + gloss + hairline. */
+/** Banda superiore (top bar): blur del contenuto + scrim scuro.
+ *  Con testo che scorre sotto, la tinta bianca diventava una banda grigia:
+ *  lo scrim è quasi opaco sul titolo e sfuma dove passa il contenuto. */
 fun Modifier.glassBar(backdrop: Backdrop, pal: ChatPalette): Modifier =
     drawBackdrop(
         backdrop = backdrop,
         shape = { RectangleShape },
         effects = {
             vibrancy()
-            blur(18f.dp.toPx())
+            blur(26f.dp.toPx())
         },
         onDrawSurface = {
-            drawRect(pal.glassTint)
             drawRect(
-                brush = Brush.verticalGradient(0f to GlossTop, 0.55f to Color.Transparent, 1f to GlossBottom),
+                brush = Brush.verticalGradient(
+                    0f to Color.Black,
+                    0.35f to Color.Black.copy(alpha = 0.72f),
+                    1f to Color.Black.copy(alpha = 0.30f),
+                ),
             )
             drawLine(
-                EdgeTop,
-                start = Offset(0f, 0.5f),
-                end = Offset(size.width, 0.5f),
-                strokeWidth = 1f,
-            )
-            drawLine(
-                pal.glassEdge.copy(alpha = 0.6f),
+                pal.glassEdge.copy(alpha = 0.15f),
                 start = Offset(0f, size.height - 0.5f),
                 end = Offset(size.width, size.height - 0.5f),
                 strokeWidth = 1f,

@@ -318,6 +318,20 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 
     val isEmptyChat = ui.chat.items.isEmpty() && !ui.loading
 
+    // Gli id del gateway (16 hex) come titolo sono brutti: se il titolo è un
+    // id, usa la prima riga non vuota del primo messaggio utente.
+    val hexId = remember { Regex("^[0-9a-f]{8,}$", RegexOption.IGNORE_CASE) }
+    val headerTitle = remember(ui.sessionTitle, ui.chat.items, isEmptyChat) {
+        fun decent(s: String?) = !s.isNullOrBlank() && !hexId.matches(s.trim())
+        when {
+            isEmptyChat -> "Hermes"
+            decent(ui.sessionTitle) -> ui.sessionTitle!!
+            else -> ui.chat.items.firstOrNull { it.role == "user" }?.text
+                ?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(48)
+                ?: ui.sessionTitle ?: "Hermes"
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { _ ->
@@ -354,7 +368,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 ) {
                     IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "menu") }
                     Text(
-                        if (isEmptyChat) "Hermes" else ui.sessionTitle ?: "Hermes",
+                        headerTitle,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
