@@ -1,5 +1,7 @@
 package com.hermes.chat.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,17 +15,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -52,55 +58,32 @@ private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"
 
 @Composable
 fun MessageView(msg: UiMsg) {
+    val pal = chatPalette()
     when (msg.role) {
-        "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.widthIn(max = 560.dp),
+        "user" -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
+            Column(
+                Modifier
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(pal.userBubble)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
-                Text(
-                    msg.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                Text(msg.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
 
-        "commentary" -> Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        ) {
-            Text(
-                msg.text,
-                style = MaterialTheme.typography.bodySmall,
-                fontStyle = FontStyle.Italic,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(10.dp),
-            )
-        }
+        "commentary" -> Text(
+            msg.text,
+            style = MaterialTheme.typography.bodySmall,
+            fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
 
-        "tool" -> Row(
-            Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.List, null,
-                modifier = Modifier.size(14.dp),
-                tint = if (msg.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                msg.text,
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-                color = if (msg.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
-        }
+        "tool" -> ToolChip(msg)
 
-        else -> { // assistant
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        else -> { // assistant: testo pieno, senza bolla (stile ChatGPT)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 MessageBlocks(parseMarkdown(msg.text))
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
@@ -112,8 +95,44 @@ fun MessageView(msg: UiMsg) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (msg.state == "done" && msg.text.isNotBlank()) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val clipboard = LocalClipboardManager.current
+                        Icon(
+                            Icons.Default.ContentCopy, "copia",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp).clickable { clipboard.setText(AnnotatedString(msg.text)) },
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+/** Riga strumento comprimibile: "terminal ▾" + output on-demand. */
+@Composable
+private fun ToolChip(msg: UiMsg) {
+    val failed = msg.state == "failed"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.List, null,
+            modifier = Modifier.size(14.dp),
+            tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            msg.text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -129,16 +148,16 @@ private fun MessageBlocks(blocks: List<Blk>) {
                 2 -> MaterialTheme.typography.titleMedium
                 else -> MaterialTheme.typography.titleSmall
             },
-            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
         )
 
         is Blk.Paragraph -> Text(
             spansToAnnotated(block.spans),
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(vertical = 3.dp),
+            modifier = Modifier.padding(vertical = 4.dp),
         )
 
-        is Blk.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp).padding(vertical = 2.dp)) {
+        is Blk.Bullet -> Row(Modifier.padding(start = (8 + block.depth * 16).dp).padding(vertical = 2.dp)) {
             Text("• ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
         }
@@ -165,35 +184,42 @@ private fun MessageBlocks(blocks: List<Blk>) {
 @Composable
 private fun CodeBlockView(block: Blk.CodeBlock) {
     val clipboard = LocalClipboardManager.current
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    val pal = chatPalette()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(pal.codeBlockBg),
     ) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    block.lang ?: "code",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { clipboard.setText(AnnotatedString(block.body)) }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.ContentCopy, "copia", modifier = Modifier.size(15.dp))
-                }
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                block.body,
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                block.lang ?: "code",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Default.ContentCopy, "copia",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp).clickable { clipboard.setText(AnnotatedString(block.body)) },
             )
         }
+        Text(
+            block.body,
+            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+            modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+        )
     }
 }
 
 @Composable
 private fun MediaCard(rawPath: String) {
     val client = LocalGatewayClient.current ?: return
+    val pal = chatPalette()
     val uriHandler = LocalUriHandler.current
     val url = client.mediaUrl(rawPath)
     val name = rawPath.substringAfterLast('/')
@@ -213,19 +239,24 @@ private fun MediaCard(rawPath: String) {
                 .clip(RoundedCornerShape(12.dp)),
         )
     } else {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(pal.userBubble)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
-                    Text("apri", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-            }
+            Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(
+                "apri",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri(url) } }.padding(8.dp),
+            )
         }
     }
 }
@@ -234,7 +265,7 @@ private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString
     for (span in spans) {
         val code = S.CODE in span.styles
         if (code) {
-            withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = androidx.compose.ui.graphics.Color(0x22FFFFFF))) {
+            withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x22888888))) {
                 append(span.text)
             }
             continue

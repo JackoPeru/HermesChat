@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.hermes.chat.ui.MainScaffold
+import com.hermes.chat.ui.Wordmark
 import com.hermes.chat.ui.rememberHermesTheme
 import kotlinx.coroutines.launch
 
@@ -75,9 +79,17 @@ fun SetupScreen(app: HermesChatApp) {
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Column {
-            Spacer(Modifier.height(32.dp))
+    Box(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(Modifier.widthIn(max = 460.dp)) {
+            Spacer(Modifier.height(48.dp))
+            Wordmark(Modifier.size(64.dp), color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(16.dp))
             Text("HermesChat", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(

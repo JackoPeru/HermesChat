@@ -77,6 +77,12 @@ class GatewayClient(config: AppConfig) {
         parsed.session ?: throw GatewayException(0, "Il gateway non ha restituito la sessione creata")
     }
 
+    suspend fun deleteSession(sessionId: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/sessions/$sessionId")).delete()).build()
+        execute(req)
+        Unit
+    }
+
     suspend fun listMessages(sessionId: String, limit: Int = 500): List<MsgRow> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages",
             mapOf("limit" to limit.toString())))).build()

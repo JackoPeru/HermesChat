@@ -80,6 +80,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun deleteSession(id: String) {
+        val c = client() ?: return
+        if (_ui.value.sessionId == id) newChat()
+        _sessions.update { rows -> rows.filterNot { it.id == id } }
+        viewModelScope.launch {
+            runCatching { c.deleteSession(id) }
+                .onSuccess { hermesApp.cacheStore.saveSessions(_sessions.value) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Eliminazione fallita: ${errorText(e)}") }; refreshSessions() }
+        }
+    }
+
     fun newChat() {
         closeStream()
         _ui.value = ChatScreenState()
