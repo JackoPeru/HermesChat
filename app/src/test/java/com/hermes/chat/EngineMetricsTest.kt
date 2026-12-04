@@ -10,7 +10,7 @@ import org.junit.Test
 class EngineMetricsTest {
 
     private val fixture = """
-    {"engine":{"drafting":"dflash2"},
+    {"engine":{"model":"qwen3.8-flash-next-iq3_s","drafting":"dflash2"},
      "live":{"phase":"decode","tok_s":63.4},
      "requests":[
        {"time":100.0,"output_tokens":50,"decode_tok_s":40.0,"hit_rate":0.5,"drafts_offered":10,"drafts_accepted":5},
@@ -42,5 +42,12 @@ class EngineMetricsTest {
         assertEquals(63.4, live.tokS!!, 1e-6)
         assertEquals("decode", live.phase)
         assertEquals("dflash2", live.drafting)
+    }
+
+    @Test
+    fun `engine identity comes from what the engine reports about itself`() {
+        val info = EngineMetrics.engineInfo(json)!!
+        assertEquals("qwen3.8-flash-next-iq3_s", info.model)
+        assertEquals("dflash2", info.drafting)
     }
 }

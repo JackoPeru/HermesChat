@@ -61,6 +61,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _liveGen = MutableStateFlow<LiveGen?>(null)
     val liveGen: StateFlow<LiveGen?> = _liveGen.asStateFlow()
 
+    // Il chip modello mostra il motore REALE (engine.model da /metrics), non etichette configurate.
+    private val _engine = MutableStateFlow<EngineInfo?>(null)
+    val engine: StateFlow<EngineInfo?> = _engine.asStateFlow()
+
     init {
         // Riduzione centralizzata: ogni evento SSE passa dal Reducer puro (testato su fixture).
         viewModelScope.launch {
@@ -74,6 +78,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         restoreCacheThenSync()
+        // Avvio: attendi l'inizializzazione del runtime, poi carica l'identità reale del motore.
+        viewModelScope.launch {
+            repeat(12) {
+                if (client() != null) refreshEngine()
+                if (_engine.value != null) return@launch
+                delay(2_000)
+            }
+        }
     }
 
     /** Polling del motore mentre il run è in corso: tok/s live reale (niente stime). */
@@ -84,7 +96,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             while (_ui.value.chat.running) {
                 val c = client() ?: break
                 try {
-                    _liveGen.value = EngineMetrics.live(c.engineMetrics())
+                    val m = c.engineMetrics()
+                    _liveGen.value = EngineMetrics.live(m)
+                    EngineMetrics.engineInfo(m)?.let { _engine.value = it }
                 } catch (_: Exception) {
                     _liveGen.value = null
                 }
@@ -132,8 +146,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** L'identità che il motore riporta di sé (engine.model via GET /v1/engine/metrics). */
+    fun refreshEngine() {
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { EngineMetrics.engineInfo(c.engineMetrics()) }.onSuccess { _engine.value = it }
+        }
+    }
+
     /** GET /v1/models: profili agente disponibili sul gateway (model picker). */
     fun loadModels() {
+        refreshEngine()
         val c = client() ?: return
         if (_models.value.isNotEmpty()) return
         viewModelScope.launch {

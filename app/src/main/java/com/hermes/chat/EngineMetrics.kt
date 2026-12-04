@@ -20,6 +20,9 @@ data class MsgGen(
 /** Telemetria live del motore mentre un run è in corso (live.tok_s reale, fase reale). */
 data class LiveGen(val tokS: Double?, val phase: String?, val drafting: String?)
 
+/** What the inference engine reports about itself: the real model serving requests. */
+data class EngineInfo(val model: String, val drafting: String?)
+
 object EngineMetrics {
 
     private fun JsonObject.num(key: String): Double? =
@@ -39,6 +42,13 @@ object EngineMetrics {
             phase = live?.str("phase"),
             drafting = eng?.str("drafting"),
         )
+    }
+
+    /** L'identità che il MOTORE riporta di sé: il modello davvero in servizio (mai etichette). */
+    fun engineInfo(m: JsonObject): EngineInfo? {
+        val eng = m["engine"] as? JsonObject ?: return null
+        val model = eng.str("model") ?: return null
+        return EngineInfo(model = model, drafting = eng.str("drafting"))
     }
 
     /**

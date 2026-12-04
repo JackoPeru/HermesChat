@@ -539,6 +539,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         var modelMenu by remember { mutableStateOf(false) }
+                        val engine by vm.engine.collectAsState()
                         Box {
                             Row(
                                 Modifier
@@ -551,7 +552,10 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    ui.model?.takeIf { it.isNotBlank() }?.removePrefix("custom:") ?: "Auto",
+                                    // Priorità al motore reale (misurato), poi eventuale override, poi Auto.
+                                    engine?.model
+                                        ?: ui.model?.takeIf { it.isNotBlank() }?.removePrefix("custom:")
+                                        ?: "Auto",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
