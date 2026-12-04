@@ -1,11 +1,11 @@
 {
-  "versionCode": 111,
-  "versionName": "0.1.0-gh111",
-  "tagName": "hermeschat-111",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-111/HermesChat-111.apk",
-  "assetSize": 66948182,
-  "sha256": "2e9c597a85a3161f321b3f067c3b85415db008d3bcb619cf88b05db83c8b6582",
-  "signature": "MEQCIHg4GygYJ4PLodemywM8k0mm3T9emfvxeD1gd81PNzqGAiAWPHxYYh6VfHeDALefpG5h9k6i9n5pQxRL99uep/UdNw==",
-  "publishedAt": "2026-12-04T18:52:26Z",
-  "notes": ["v111: al posto del model picker il bot picker (Hermes standard + specialisti hub via /p/<profile>, mai Kreoda-agent); sezione Progetti nel drawer sopra le chat (create/assign/filtra, locale); rimosso il lock model dalle chat (era la causa del 27B mostrato)"]
+  "versionCode": 112,
+  "versionName": "0.1.0-gh112",
+  "tagName": "hermeschat-112",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-112/HermesChat-112.apk",
+  "assetSize": 66931802,
+  "sha256": "118dd9443435f1f3f0eb309b9f556a985387290845fc846e7a574d3323be8ee6",
+  "signature": "MEQCIDAXAjnVUUqQzB9gKYq/bz/JQSb4+a1OgaxY0z/0FQ0QAiBZGz/PH8mVWjl007MCOUnTzqBrCy5Et3bsIgVqV/PvCw==",
+  "publishedAt": "2026-12-04T19:08:59Z",
+  "notes": ["v112: audit post-bot-picker — rimossi percorsi morti (rowMenu/SessionActionMenu mai aperti, _models/listModel nel flow, campo model in ChatScreenState, parametro model in chatStream); chip bot mostra il profilo attivo se la lista bot non è arrivata; cache sessioni svuotata al cambio bot (era una lista per-bot)"]
 }
