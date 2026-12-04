@@ -2,8 +2,10 @@ package com.hermes.chat.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -49,8 +51,8 @@ private val PaletteDark = ChatPalette(
     composerFallback = Color(0xFF0A0A0A),
     codeBlockBg = Color(0xFF0A0A0A),
     divider = Color(0xFF1A1A1C),
-    glassTint = Color(0xFFFFFFFF).copy(alpha = 0.06f),
-    glassEdge = Color(0xFFFFFFFF).copy(alpha = 0.16f),
+    glassTint = Color(0xFFFFFFFF).copy(alpha = 0.07f),
+    glassEdge = Color(0xFFFFFFFF).copy(alpha = 0.28f),
 )
 
 private val ChatTypography = Typography().let { base ->
@@ -72,11 +74,15 @@ private val ChatTypography = Typography().let { base ->
 @Composable
 fun rememberHermesTheme(content: @Composable () -> Unit) {
     // Nero assoluto sempre: il tema non segue la modalità del sistema.
-    MaterialTheme(
-        colorScheme = InkDark,
-        typography = ChatTypography,
-        content = content,
-    )
+    // contentColor globale: senza questo, i Text senza colore esplicito
+    // cadono sul default nero di Compose (invisibili su sfondo nero).
+    CompositionLocalProvider(LocalContentColor provides InkDark.onBackground) {
+        MaterialTheme(
+            colorScheme = InkDark,
+            typography = ChatTypography,
+            content = content,
+        )
+    }
 }
 
 @Composable
