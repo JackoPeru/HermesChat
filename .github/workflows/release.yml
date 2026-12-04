@@ -62,13 +62,13 @@ jobs:
           git log --format=%s $RANGE | grep -vE '^(Publish update|Update feed|Merge )' | head -12 > /tmp/notes.txt || true
           test -s /tmp/notes.txt || echo "Miglioramenti e rifiniture." > /tmp/notes.txt
 
-      - name: Build debug APK (firma stabile, versionCode release)
+      - name: Build release APK (R8 + resource shrink, firma stabile, versionCode release)
         run: |
-          ./gradlew assembleDebug --build-cache
+          ./gradlew assembleRelease --build-cache
 
       - name: Prepare APK asset
         shell: bash
-        run: cp app/build/outputs/apk/debug/app-debug.apk "HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
 
       - name: Publish GitHub release (idempotente, sullo SHA buildato)
         shell: bash
