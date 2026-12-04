@@ -1,11 +1,11 @@
 {
-  "versionCode": 106,
-  "versionName": "0.1.0-gh106",
-  "tagName": "hermeschat-106",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-106/HermesChat-106.apk",
-  "assetSize": 66618453,
-  "sha256": "d51080eba511d5155960655392f9a250f856d72ecfb72de22aea33af1125821e",
-  "signature": "MEQCICtfbmCNdq5PYgHhzK/bH6agt9K7iC5f/iiYq5EkEV3QAiAv+rbu6kzPlBdV3YyYAliYBZ81eOf1Xz0pjfvrwEhZiw==",
-  "publishedAt": "2026-12-04T16:42:56Z",
-  "notes": ["v106: top bar in chat = scrim nero sfumato (niente banda grigia), titolo reale al posto degli id esadecimali"]
+  "versionCode": 107,
+  "versionName": "0.1.0-gh107",
+  "tagName": "hermeschat-107",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-107/HermesChat-107.apk",
+  "assetSize": 66817114,
+  "sha256": "bc1dc1907fac4cb304a7a5914f8ddb7b20e1808e6ce6176b46ee4b5c2624a375",
+  "signature": "MEUCIQCyvoWlUhkHeUEGJuc8Mci/goolUO5KL+hUGpojltYgGAIgL/PJ/3fn35L0+TZCk7mkxSStPjv/HlX1p3VGS/GkHYo=",
+  "publishedAt": "2026-12-04T17:20:20Z",
+  "notes": ["v107: header chat pulito stile Apple (niente righe), model picker, dettatura STT, allegati immagine nativi, TTS, menu messaggi (copia/condividi/modifica/rigenera), sessioni rename/pin/export, deep link + widget, foreground service run"]
 }
