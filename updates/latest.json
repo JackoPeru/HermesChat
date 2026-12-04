@@ -1,11 +1,11 @@
 {
-  "versionCode": 102,
-  "versionName": "0.1.0-gh102",
-  "tagName": "hermeschat-102",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-102/HermesChat-102.apk",
+  "versionCode": 103,
+  "versionName": "0.1.0-gh103",
+  "tagName": "hermeschat-103",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-103/HermesChat-103.apk",
   "assetSize": 66421845,
-  "sha256": "61c77495d7964381a164c7e629fbf49adc4dbd13413d90371ba92cf603171546",
-  "signature": "MEUCIQDvOL3hm9gAgxV0sjA0G5csNKGOmlkcE9Fpomktecls5wIgJp1046ce2JwhqTFNTrKfP8fvWSjGSUIg/1x2t9i/oIg=",
-  "publishedAt": "2026-12-04T13:06:32Z",
-  "notes": ["v102: full product redesign — welcome home, grouped drawer, winged-bubble brand, filled chips, delete session, smart back", "Add first_message test hook + emulator host IP in cleartext allowlist"]
+  "sha256": "da667262b62f95ea583faff509e319e3f76a5e0e925df1f7c17c12c003134824",
+  "signature": "MEQCIDDGZEIcWxqkx9UFqu1PCNofa2MIEjIXL10Fqcs+dAcsAiAnCo7J7coOWGGGPUnTd7hNvhDcA8dYcDRrff2Qv+I1Lw==",
+  "publishedAt": "2026-12-04T13:33:40Z",
+  "notes": ["Fix first_message race: wait for runtime before consuming pending message"]
 }
