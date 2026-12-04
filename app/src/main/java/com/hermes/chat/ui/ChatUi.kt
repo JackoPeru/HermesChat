@@ -96,14 +96,14 @@ import java.util.Date
 fun MainScaffold(app: HermesChatApp) {
     val vm: ChatViewModel = viewModel()
     // Auto-invio di prima (solo test/diagnostica).
-    val pending = app.pendingFirstMessage
-    if (pending != null) {
-        app.pendingFirstMessage = null
-        LaunchedEffect(pending) { vm.send(pending) }
-    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val runtime by app.runtime.collectAsState()
+    val pending = app.pendingFirstMessage
+    if (pending != null && runtime != null) {
+        app.pendingFirstMessage = null
+        LaunchedEffect(pending) { vm.send(pending) }
+    }
     val sessions by vm.sessions.collectAsState()
     val ui by vm.ui.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
