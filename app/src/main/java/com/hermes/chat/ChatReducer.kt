@@ -13,6 +13,7 @@ data class UiMsg(
     val state: String = "done", // streaming | done | failed
     val ts: Double = 0.0,
     val attachments: List<String> = emptyList(), // data URL / http URL di immagini
+    val gen: MsgGen? = null, // contatori reali del motore per questa risposta
 )
 
 data class ChatUiState(

@@ -55,12 +55,61 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var player: MediaPlayer? = null
 
+    // Telemetria engine (contatori reali da /v1/engine/metrics): null = niente numeri.
+    private var telemetryJob: Job? = null
+    private var runStartEpochSec = 0.0
+    private val _liveGen = MutableStateFlow<LiveGen?>(null)
+    val liveGen: StateFlow<LiveGen?> = _liveGen.asStateFlow()
+
     init {
         // Riduzione centralizzata: ogni evento SSE passa dal Reducer puro (testato su fixture).
         viewModelScope.launch {
-            incoming.collect { ev -> _ui.update { it.copy(chat = Reducer.apply(it.chat, ev)) } }
+            incoming.collect { ev ->
+                _ui.update { it.copy(chat = Reducer.apply(it.chat, ev)) }
+                if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
+                    telemetryJob?.cancel()
+                    _liveGen.value = null
+                    attachRunMetrics()
+                }
+            }
         }
         restoreCacheThenSync()
+    }
+
+    /** Polling del motore mentre il run è in corso: tok/s live reale (niente stime). */
+    private fun startTelemetry() {
+        telemetryJob?.cancel()
+        runStartEpochSec = System.currentTimeMillis() / 1000.0
+        telemetryJob = viewModelScope.launch {
+            while (_ui.value.chat.running) {
+                val c = client() ?: break
+                try {
+                    _liveGen.value = EngineMetrics.live(c.engineMetrics())
+                } catch (_: Exception) {
+                    _liveGen.value = null
+                }
+                delay(1_200)
+            }
+            _liveGen.value = null
+        }
+    }
+
+    /** Attacca i contatori misurati della chiamata-risposta all'ultimo messaggio assistant. */
+    private fun attachRunMetrics() = viewModelScope.launch {
+        delay(500) // il motore scrive nel log di richiesta a fine chiamata
+        val c = client() ?: return@launch
+        try {
+            val gen = EngineMetrics.lastRunMetrics(c.engineMetrics(), runStartEpochSec) ?: return@launch
+            _ui.update { st ->
+                val idx = st.chat.items.indexOfLast { it.role == "assistant" && it.state != "streaming" }
+                if (idx < 0) st else {
+                    val updated = st.chat.items.toMutableList()
+                    updated[idx] = updated[idx].copy(gen = gen)
+                    st.copy(chat = st.chat.copy(items = updated))
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun client(): GatewayClient? = hermesApp.runtime.value?.client
@@ -197,6 +246,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             ChatService.start(getApplication())
+            startTelemetry()
             eventSource = c.chatStream(sid!!, messageJson, model,
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->

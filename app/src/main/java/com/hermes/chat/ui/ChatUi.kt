@@ -412,6 +412,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val ui by vm.ui.collectAsState()
     val ttsActive by vm.ttsPlaying.collectAsState()
+    val liveGen by vm.liveGen.collectAsState()
     // Back da chat aperta: si torna alla home senza chiudere l'app.
     BackHandler(enabled = ui.sessionId != null) { vm.newChat() }
     var input by remember { mutableStateOf("") }
@@ -495,7 +496,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     // run in corso → riga di stato in coda (fondo): mai tagliato fuori.
                     if (ui.chat.running) {
                         item(key = "run-status") {
-                            RunStatusLine(ui.chat.lastActivityTs, ui.chat.firstToken)
+                            RunStatusLine(ui.chat.lastActivityTs, ui.chat.firstToken, liveGen)
                         }
                     }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
@@ -1056,16 +1057,21 @@ private fun relativeTime(epochSeconds: Double): String {
  * tempo non si vedono segnali (distingue ragionamento da problemi di connessione).
  */
 @Composable
-private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean) {
+private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.hermes.chat.LiveGen?) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     val idleSec = if (lastActivityTs > 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
     val stuck = idleSec > 20
+    // Velocità reale dal motore (live.tok_s): se il motore non la espone, nessun numero.
+    val speed = live?.tokS?.takeIf { it > 0 && live.phase != null }?.let {
+        String.format(java.util.Locale.US, " · %.0f tok/s", it) +
+            (if (live.phase == "prompt") " (prefill)" else "")
+    }.orEmpty()
     val label = when {
         stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
-        !firstToken && idleSec > 5 -> "Connessione al gateway…"
-        !firstToken -> "In attesa della risposta di Hermes…"
-        else -> "Hermes sta ragionando…"
+        !firstToken && idleSec > 5 -> "Connessione al gateway…$speed"
+        !firstToken -> "In attesa della risposta di Hermes…$speed"
+        else -> "Hermes sta ragionando…$speed"
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

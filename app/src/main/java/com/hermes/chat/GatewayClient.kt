@@ -138,6 +138,13 @@ class GatewayClient(config: AppConfig) {
         })
     }
 
+    /** GET /v1/engine/metrics →JsonObject del motore di inferenza (contatori grezzi, pass-through). */
+    suspend fun engineMetrics(): kotlinx.serialization.json.JsonObject = withContext(Dispatchers.IO) {
+        val body = execute(authed(Request.Builder().url(url("v1/engine/metrics"))).build())
+        ApiJson.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+            ?: throw GatewayException(-1, "metrics: risposta non valida")
+    }
+
     /** GET /v1/models → id dei profili agente (per il model picker). */
     suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         val body = execute(authed(Request.Builder().url(url("v1/models"))).build())

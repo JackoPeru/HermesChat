@@ -152,6 +152,17 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit =
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp).clickable { onMenu(msg) },
                         )
+                        // Contatori reali del motore per questa risposta (zero stime).
+                        msg.gen?.let { g ->
+                            val acc = g.hitRate?.let {
+                                String.format(java.util.Locale.US, " · acc %.0f%% (%d/%d)", it * 100, g.accepted, g.offered)
+                            }.orEmpty()
+                            Text(
+                                String.format(java.util.Locale.US, "%.1f tok/s", g.tokS) + acc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
