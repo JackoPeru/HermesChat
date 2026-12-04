@@ -1,11 +1,11 @@
 {
-  "versionCode": 108,
-  "versionName": "0.1.0-gh108",
-  "tagName": "hermeschat-108",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-108/HermesChat-108.apk",
-  "assetSize": 66833498,
-  "sha256": "e05fb2cc715296a9cb0fda13f47f7e7f208b714063a24881853c4d74c416676b",
-  "signature": "MEUCIQDg+KbYEXrOwZdL2Irf2qPSC8E3ZDKMTNlOjLISbr+ePAIgbignMG90G13gz/0vdL8sMesFa0+RhfzsknMAE4V1tCU=",
-  "publishedAt": "2026-12-04T17:34:36Z",
-  "notes": ["v108: allegati visibili nel bubble inviato + history, riga di stato run (attesa/ragionamento/gateway muto), assestamento failed su chiusura stream"]
+  "versionCode": 109,
+  "versionName": "0.1.0-gh109",
+  "tagName": "hermeschat-109",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-109/HermesChat-109.apk",
+  "assetSize": 66849882,
+  "sha256": "250ad8bd732e06b223b49f21d048757620226739b1b01745358e03cc8dffe473",
+  "signature": "MEYCIQCGHOm/65sMMTtjBExvp+Gn+1Wl0IMBnXMkk9IjZXRhRAIhAMmMW5m9DRCyXgW+ZZPuu2+N9S+Xd6NUgY9i237Ik+Ql",
+  "publishedAt": "2026-12-04T17:58:13Z",
+  "notes": ["v109: telemetria engine reale — tok/s live nel run status (prefill/decode), tok/s + acceptance rate del motore nella riga azioni della risposta; pass-through /v1/engine/metrics"]
 }
