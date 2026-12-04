@@ -83,6 +83,9 @@ import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
 import com.hermes.chat.SessionRow
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Calendar
@@ -305,6 +308,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    val glass = rememberLayerBackdrop()
 
     // reverseLayout: l'indice 0 è il messaggio più recente in basso.
     LaunchedEffect(ui.chat.items.size, ui.chat.items.lastOrNull()?.text?.length) {
@@ -316,58 +320,63 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { _ ->
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 .padding(WindowInsets.systemBars.asPaddingValues()),
         ) {
-            // Header minimale: menu, titolo centrato, nuova chat.
-            Row(
-                Modifier.fillMaxWidth().height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "menu") }
-                Text(
-                    if (isEmptyChat) "Hermes" else ui.sessionTitle ?: "Hermes",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                )
-                IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "nuova chat") }
-            }
-            if (ui.banner != null && bannerVisible) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        ui.banner ?: "",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { bannerVisible = false }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, "chiudi", modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
+            // Il contenuto scrollabile è la sorgente che il vetro refratta:
+            // scorre SOTTO la top bar e sotto il composer (contentPadding).
             if (isEmptyChat) {
                 WelcomePane(
                     onPick = { text -> input = text },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    backdrop = glass,
+                    modifier = Modifier.fillMaxSize().layerBackdrop(glass),
                 )
             } else {
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxSize().layerBackdrop(glass),
+                    contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp),
                 ) {
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
                         MessageView(msg)
+                    }
+                }
+            }
+
+            // Top bar vetrata fluttuante: contenuto sotto, vetro sopra.
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().height(54.dp).glassBar(glass, pal),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "menu") }
+                    Text(
+                        if (isEmptyChat) "Hermes" else ui.sessionTitle ?: "Hermes",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    )
+                    IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "nuova chat") }
+                }
+                if (ui.banner != null && bannerVisible) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            ui.banner ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { bannerVisible = false }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, "chiudi", modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -376,6 +385,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 value = input,
                 onValueChange = { input = it },
                 running = ui.chat.running,
+                backdrop = glass,
+                modifier = Modifier.align(Alignment.BottomCenter),
                 onSend = {
                     if (input.isNotBlank()) { vm.send(input); input = "" }
                 },
@@ -386,7 +397,12 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 }
 
 @Composable
-private fun WelcomePane(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun WelcomePane(
+    onPick: (String) -> Unit,
+    backdrop: LayerBackdrop,
+    modifier: Modifier = Modifier,
+) {
+    val pal = chatPalette()
     Column(
         modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -410,8 +426,7 @@ private fun WelcomePane(onPick: (String) -> Unit, modifier: Modifier = Modifier)
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .glassPill(backdrop, pal, corner = 18.dp)
                         .clickable { onPick(s) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
@@ -425,6 +440,8 @@ private fun ChatComposer(
     value: String,
     onValueChange: (String) -> Unit,
     running: Boolean,
+    backdrop: LayerBackdrop,
+    modifier: Modifier = Modifier,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -433,7 +450,7 @@ private fun ChatComposer(
     val canSend = value.isNotBlank()
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .widthIn(max = 760.dp)
             .padding(horizontal = 12.dp)
@@ -444,9 +461,7 @@ private fun ChatComposer(
         Row(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(26.dp))
-                .background(pal.composerBg)
-                .border(1.dp, pal.composerBorder, RoundedCornerShape(26.dp))
+                .glassPill(backdrop, pal, corner = 26.dp)
                 .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.Bottom,
         ) {

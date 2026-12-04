@@ -94,5 +94,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.coil.compose)
+    implementation(libs.backdrop)
     testImplementation(libs.junit)
 }

@@ -11,8 +11,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 
-// Palette "da prodotto" ispirata alle chat premium: neutrali caldi, nessun
-// colorismo Material. Light = bianco/off-white, Dark = grigio #212121.
+// Tema "nero assoluto": sfondo #000000, nessun grigio come base. Le superfici
+// (glass) sono tinte traslucide definite in Glass.kt; qui stanno solo i colori
+// di testo/icone e i fallback non-vetrosi (drawer, dialoghi).
 
 private val InkLight = lightColorScheme(
     primary = Color(0xFF1F6F5C),
@@ -33,48 +34,52 @@ private val InkLight = lightColorScheme(
 private val InkDark = darkColorScheme(
     primary = Color(0xFF79B8A7),
     onPrimary = Color(0xFF0C241D),
-    background = Color(0xFF212121),
-    onBackground = Color(0xFFECECEC),
-    surface = Color(0xFF212121),
-    onSurface = Color(0xFFECECEC),
-    surfaceVariant = Color(0xFF2F2F2F),
-    onSurfaceVariant = Color(0xFFB4B4B4),
-    surfaceContainerLow = Color(0xFF1B1B1B),
-    surfaceContainer = Color(0xFF171717),
-    outline = Color(0xFF3A3A3A),
-    outlineVariant = Color(0xFF2E2E2E),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF2F2F2),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF1C1C1E),
+    onSurfaceVariant = Color(0xFFA8A8AD),
+    surfaceContainerLow = Color(0xFF060606),
+    surfaceContainer = Color(0xFF0A0A0A),
+    surfaceContainerHigh = Color(0xFF121212),
+    outline = Color(0xFF3A3A3C),
+    outlineVariant = Color(0xFF242426),
     error = Color(0xFFFF8A80),
 )
 
-/** Colori "di marca" fuori dalla MaterialTheme: bubble utente, sidebar, composer. */
+/** Colori "di marca" fuori dalla MaterialTheme: bubble utente, drawer, solidi. */
 data class ChatPalette(
     val userBubble: Color,
     val drawer: Color,
     val drawerHover: Color,
-    val composerBg: Color,
-    val composerBorder: Color,
+    val composerFallback: Color,
     val codeBlockBg: Color,
     val divider: Color,
+    val glassTint: Color,
+    val glassEdge: Color,
 )
 
 private val PaletteLight = ChatPalette(
     userBubble = Color(0xFFF4F4F4),
     drawer = Color(0xFFF9F9F9),
     drawerHover = Color(0xFFEDEDED),
-    composerBg = Color(0xFFFFFFFF),
-    composerBorder = Color(0xFFE3E3E3),
+    composerFallback = Color(0xFFFFFFFF),
     codeBlockBg = Color(0xFFF7F7F7),
     divider = Color(0xFFEDEDED),
+    glassTint = Color(0xFF1C1C1E).copy(alpha = 0.05f),
+    glassEdge = Color(0xFF000000).copy(alpha = 0.10f),
 )
 
 private val PaletteDark = ChatPalette(
-    userBubble = Color(0xFF2F2F2F),
-    drawer = Color(0xFF171717),
-    drawerHover = Color(0xFF212121),
-    composerBg = Color(0xFF303030),
-    composerBorder = Color(0xFF404040),
-    codeBlockBg = Color(0xFF000000).copy(alpha = 0.35f),
-    divider = Color(0xFF2E2E2E),
+    userBubble = Color(0xFF1C1C1E),
+    drawer = Color(0xFF050505),
+    drawerHover = Color(0xFF141416),
+    composerFallback = Color(0xFF0A0A0A),
+    codeBlockBg = Color(0xFF0A0A0A),
+    divider = Color(0xFF1A1A1C),
+    glassTint = Color(0xFFFFFFFF).copy(alpha = 0.06f),
+    glassEdge = Color(0xFFFFFFFF).copy(alpha = 0.16f),
 )
 
 private val ChatTypography = Typography().let { base ->
