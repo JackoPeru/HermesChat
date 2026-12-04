@@ -1,0 +1,11 @@
+{
+  "versionCode": 101,
+  "versionName": "0.1.0-gh101",
+  "tagName": "hermeschat-101",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-101/HermesChat-101.apk",
+  "assetSize": 66518679,
+  "sha256": "722dff69b5c0480ad920191cfd94f616f712f3f53b564b516a869fa6f7a0f415",
+  "signature": "MEQCIDeCBtmUzxyn5gDMasPMmUhyoRtAkEtbY4kteMovFwUNAiA6LcfIQocQ4OJQOCCNNWN4zr/0sp7SPJC+eqlpGZx0rg==",
+  "publishedAt": "2026-12-04T00:12:27Z",
+  "notes": ["Miglioramenti e rifiniture."]
+}
