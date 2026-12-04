@@ -71,9 +71,29 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit =
                     .clip(RoundedCornerShape(22.dp))
                     .background(pal.userBubble)
                     .combinedClickable(onClick = {}, onLongClick = { onMenu(msg) })
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = if (msg.attachments.isEmpty()) 16.dp else 8.dp, vertical = 11.dp),
             ) {
-                Text(msg.text, style = MaterialTheme.typography.bodyLarge)
+                // Le immagini allegate restano visibili nel bubble inviato.
+                if (msg.attachments.isNotEmpty()) {
+                    Column(Modifier.padding(bottom = if (msg.text.isNotBlank()) 8.dp else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        msg.attachments.forEachIndexed { i, url ->
+                            coil.compose.AsyncImage(
+                                url,
+                                contentDescription = "immagine ${i + 1}",
+                                modifier = Modifier
+                                    .size(width = 230.dp, height = 170.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x22FFFFFF)),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            )
+                        }
+                    }
+                }
+                if (msg.text.isNotBlank()) {
+                    Text(msg.text, style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 8.dp))
+                }
             }
         }
 
@@ -89,6 +109,13 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit =
 
         else -> { // assistant: testo pieno, senza bolla (stile ChatGPT)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                if (msg.text.isBlank() && msg.state == "failed") {
+                    Text(
+                        "⚠︎ Risposta non ricevuta: il gateway non ha risposto (rete, token o server).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 MessageBlocks(parseMarkdown(msg.text))
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)

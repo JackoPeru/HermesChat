@@ -76,11 +76,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -490,6 +492,12 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     modifier = Modifier.fillMaxSize().layerBackdrop(glass),
                     contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp),
                 ) {
+                    // run in corso → riga di stato in coda (fondo): mai tagliato fuori.
+                    if (ui.chat.running) {
+                        item(key = "run-status") {
+                            RunStatusLine(ui.chat.lastActivityTs, ui.chat.firstToken)
+                        }
+                    }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
                         MessageView(msg, ttsActive = ttsActive, onMenu = { msgMenu = msg })
                     }
@@ -1042,3 +1050,37 @@ private fun relativeTime(epochSeconds: Double): String {
     }
 }
 
+
+/**
+ * Riga di stato mentre un run è in corso: dice COSA sta succedendo e da quanto
+ * tempo non si vedono segnali (distingue ragionamento da problemi di connessione).
+ */
+@Composable
+private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean) {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
+    val idleSec = if (lastActivityTs > 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
+    val stuck = idleSec > 20
+    val label = when {
+        stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
+        !firstToken && idleSec > 5 -> "Connessione al gateway…"
+        !firstToken -> "In attesa della risposta di Hermes…"
+        else -> "Hermes sta ragionando…"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.CircularProgressIndicator(
+            Modifier.size(14.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 2.dp,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (stuck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

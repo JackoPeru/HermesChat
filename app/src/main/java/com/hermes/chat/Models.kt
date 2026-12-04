@@ -72,6 +72,22 @@ private fun primText(el: JsonElement?): String? = (el as? JsonPrimitive)?.let {
 }
 
 /**
+ * Estrae immagini dalle parti multimodali {type:"image_url",image_url:{url}}
+ * (la forma che il gateway persiste per gli invii da HermesChat).
+ */
+fun imagesOf(el: JsonElement?): List<String> = when (el) {
+    is JsonArray -> el.mapNotNull { part ->
+        if (part !is JsonObject) return@mapNotNull null
+        when (primText(part["type"])) {
+            "image_url" -> (part["image_url"] as? JsonObject)?.let { primText(it["url"]) }
+            "image" -> primText(part["url"])
+            else -> null
+        }
+    }
+    else -> emptyList()
+}
+
+/**
  * Evento SSE del stream chat. Il payload è duplicato al top level del `data:` JSON
  * (verificato su fixture reale): leggiamo solo il top level.
  */

@@ -12,6 +12,7 @@ data class UiMsg(
     val text: String,
     val state: String = "done", // streaming | done | failed
     val ts: Double = 0.0,
+    val attachments: List<String> = emptyList(), // data URL / http URL di immagini
 )
 
 data class ChatUiState(
@@ -19,6 +20,10 @@ data class ChatUiState(
     val running: Boolean = false,
     val runId: String? = null,
     val error: String? = null,
+    /** ms epoch dell'ultimo segnale utile (invio o evento SSE): alimenta lo status. */
+    val lastActivityTs: Long = 0L,
+    /** true appena arriva il primo delta/token: distingue "connette" da "ragiona". */
+    val firstToken: Boolean = false,
 )
 
 object Reducer {
@@ -26,16 +31,32 @@ object Reducer {
     /** Storia dal server → items UI. I tool-message restano fuori dalla MVP. */
     fun seeded(msgs: List<MsgRow>): ChatUiState = ChatUiState(items = historyItems(msgs))
 
-    /** Mappa per-riga preservando il role reale del server. */
+    /** Mappa per-riga preservando il role reale del server (testo + immagini). */
     fun historyItems(msgs: List<MsgRow>): List<UiMsg> =
         msgs.filter { it.role == "user" || it.role == "assistant" }
-            .map { row -> UiMsg(id = "hist-${row.id}", role = row.role, text = textOf(row.content), ts = row.timestamp) }
-            .filter { it.text.isNotBlank() }
+            .map { row ->
+                UiMsg(
+                    id = "hist-${row.id}", role = row.role, text = textOf(row.content),
+                    ts = row.timestamp, attachments = imagesOf(row.content),
+                )
+            }
+            .filter { it.text.isNotBlank() || it.attachments.isNotEmpty() }
 
-    fun appendUser(state: ChatUiState, text: String): ChatUiState =
-        state.copy(items = state.items + UiMsg(id = "local-user-${state.items.size}", role = "user", text = text), error = null)
+    fun appendUser(state: ChatUiState, text: String, attachments: List<String> = emptyList()): ChatUiState =
+        state.copy(
+            items = state.items + UiMsg(
+                id = "local-user-${state.items.size}", role = "user", text = text, attachments = attachments,
+            ),
+            error = null, running = true,
+            lastActivityTs = System.currentTimeMillis(), firstToken = false,
+        )
 
-    fun apply(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
+    fun apply(state: ChatUiState, ev: StreamEvent): ChatUiState {
+        val base = state.copy(lastActivityTs = System.currentTimeMillis())
+        return applyInner(base, ev)
+    }
+
+    private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
         "run.started" -> state.copy(running = true, runId = ev.runId ?: state.runId, error = null)
 
         "message.started" -> {
@@ -50,13 +71,14 @@ object Reducer {
             val idx = state.items.indexOfLast {
                 it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
             }
-            if (idx < 0) {
+            val next = if (idx < 0) {
                 state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live", role = "assistant", text = delta, state = "streaming"))
             } else {
                 val updated = state.items.toMutableList()
                 updated[idx] = updated[idx].let { it.copy(text = it.text + delta) }
                 state.copy(items = updated)
             }
+            if (delta.isNotEmpty()) next.copy(firstToken = true) else next
         }
 
         "assistant.commentary" -> {

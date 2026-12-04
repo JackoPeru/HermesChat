@@ -57,6 +57,23 @@ class StreamReducerTest {
     }
 
     @Test
+    fun `user attachments stay visible and history extracts images`() {
+        var state = ChatUiState()
+        state = Reducer.appendUser(state, "guarda questa foto", listOf("data:image/jpeg;base64,AAA"))
+        val sent = state.items.last()
+        assertEquals(listOf("data:image/jpeg;base64,AAA"), sent.attachments)
+        assertTrue("appendUser deve marcare il run attivo", state.running)
+
+        val content = kotlinx.serialization.json.Json.parseToJsonElement(
+            """[{"type":"text","text":"guarda"},{"type":"image_url","image_url":{"url":"https://x/f.png"}}]""",
+        )
+        val items = Reducer.historyItems(listOf(MsgRow(id = 7, role = "user", content = content)))
+        assertEquals(1, items.size)
+        assertEquals("guarda", items.first().text)
+        assertEquals(listOf("https://x/f.png"), items.first().attachments)
+    }
+
+    @Test
     fun `commentary is kept separate from the answer`() {
         var state = ChatUiState()
         state = Reducer.apply(state, StreamEvent(type = "assistant.commentary", text = "sto cercando…"))

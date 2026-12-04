@@ -182,7 +182,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }.onSuccess { sid = it.id }
                 _ui.update { it.copy(sessionId = sid, sessionTitle = trimmed.take(48)) }
             }
-            _ui.update { it.copy(chat = Reducer.appendUser(it.chat, trimmed), banner = null) }
+            _ui.update { it.copy(chat = Reducer.appendUser(it.chat, trimmed, attachments), banner = null) }
             val messageJson = if (attachments.isEmpty()) {
                 GatewayClient.jsonString(trimmed)
             } else {
@@ -201,6 +201,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->
                     if (err != null) _ui.update { it.copy(banner = errorText(err)) }
+                    // Lo stream è chiuso: se il run non ha emesso done, assesta lo stato.
+                    _ui.update { st ->
+                        if (!st.chat.running) st else {
+                            val settled = st.chat.items.map {
+                                if (it.state == "streaming" && it.text.isBlank()) it.copy(state = "failed") else it
+                            }
+                            st.copy(chat = st.chat.copy(items = settled, running = false))
+                        }
+                    }
                     // Il run può essere continuato in background: storia e title cambiano lato server.
                     refreshJob?.cancel()
                     refreshJob = viewModelScope.launch {
