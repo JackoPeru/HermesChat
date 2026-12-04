@@ -1,11 +1,11 @@
 {
-  "versionCode": 109,
-  "versionName": "0.1.0-gh109",
-  "tagName": "hermeschat-109",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-109/HermesChat-109.apk",
+  "versionCode": 110,
+  "versionName": "0.1.0-gh110",
+  "tagName": "hermeschat-110",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-110/HermesChat-110.apk",
   "assetSize": 66849882,
-  "sha256": "250ad8bd732e06b223b49f21d048757620226739b1b01745358e03cc8dffe473",
-  "signature": "MEYCIQCGHOm/65sMMTtjBExvp+Gn+1Wl0IMBnXMkk9IjZXRhRAIhAMmMW5m9DRCyXgW+ZZPuu2+N9S+Xd6NUgY9i237Ik+Ql",
-  "publishedAt": "2026-12-04T17:58:13Z",
-  "notes": ["v109: telemetria engine reale — tok/s live nel run status (prefill/decode), tok/s + acceptance rate del motore nella riga azioni della risposta; pass-through /v1/engine/metrics"]
+  "sha256": "c979b67130c1f75b56d6a7b1bdc6b2a39bcdc0b3d36a33adf06848b70d62bdc8",
+  "signature": "MEUCIEq1hF2mc9bplFY9ryZ/uuqTHu8mCm+q9m/dPwEuIo6yAiEA3erWQ/xlttcNfOf6Kh8ZQCe8SmVUmAmlssMBMcJ0fbc=",
+  "publishedAt": "2026-12-04T18:22:57Z",
+  "notes": ["v110: chip modello mostra il motore reale (engine.model da /metrics), non l'etichetta di config; refresh identità all'avvio e ai poll"]
 }
