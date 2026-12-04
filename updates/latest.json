@@ -1,11 +1,11 @@
 {
-  "versionCode": 103,
-  "versionName": "0.1.0-gh103",
-  "tagName": "hermeschat-103",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-103/HermesChat-103.apk",
-  "assetSize": 66421845,
-  "sha256": "da667262b62f95ea583faff509e319e3f76a5e0e925df1f7c17c12c003134824",
-  "signature": "MEQCIDDGZEIcWxqkx9UFqu1PCNofa2MIEjIXL10Fqcs+dAcsAiAnCo7J7coOWGGGPUnTd7hNvhDcA8dYcDRrff2Qv+I1Lw==",
-  "publishedAt": "2026-12-04T13:33:40Z",
-  "notes": ["Fix first_message race: wait for runtime before consuming pending message"]
+  "versionCode": 104,
+  "versionName": "0.1.0-gh104",
+  "tagName": "hermeschat-104",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-104/HermesChat-104.apk",
+  "assetSize": 66618453,
+  "sha256": "b73854af0c3266ffcb3f86cc98d12ae6f5772da4abd6c0a01ee7737deee2632d",
+  "signature": "MEUCIQDkUcvY+SpLTHx72c9v0s941eIW/AdKPTM+Dm4LbfZgcgIgJqvrZoX5k3y2pZiserQXlXLTUbm62bZs6NNqoh5bp2I=",
+  "publishedAt": "2026-12-04T16:11:20Z",
+  "notes": ["Force true-black theme (no follow-system); chips: emptyBackdrop to avoid self-layer stack overflow", "v103: true-black theme + Apple-style liquid glass (backdrop 1.0.6)"]
 }
