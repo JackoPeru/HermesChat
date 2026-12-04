@@ -1,11 +1,11 @@
 {
-  "versionCode": 105,
-  "versionName": "0.1.0-gh105",
-  "tagName": "hermeschat-105",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-105/HermesChat-105.apk",
+  "versionCode": 106,
+  "versionName": "0.1.0-gh106",
+  "tagName": "hermeschat-106",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-106/HermesChat-106.apk",
   "assetSize": 66618453,
-  "sha256": "519f31895bebb95f0556dfb23bef6f816c4dfdcb9bddd25d52f81104bc82c53e",
-  "signature": "MEUCIC+tetq2d+oFTkXffPEGFchZugkDZXRJRALW/5uo62NOAiEAwvm0S18aYoW/BjpnENvF68cC1gGP+5eNpuLiAZ9257c=",
-  "publishedAt": "2026-12-04T16:26:48Z",
-  "notes": ["v105: fix testo nero su nero (contentColor globale), glass più visibile su Android <13 (gloss+edge disegnati)"]
+  "sha256": "d51080eba511d5155960655392f9a250f856d72ecfb72de22aea33af1125821e",
+  "signature": "MEQCICtfbmCNdq5PYgHhzK/bH6agt9K7iC5f/iiYq5EkEV3QAiAv+rbu6kzPlBdV3YyYAliYBZ81eOf1Xz0pjfvrwEhZiw==",
+  "publishedAt": "2026-12-04T16:42:56Z",
+  "notes": ["v106: top bar in chat = scrim nero sfumato (niente banda grigia), titolo reale al posto degli id esadecimali"]
 }
