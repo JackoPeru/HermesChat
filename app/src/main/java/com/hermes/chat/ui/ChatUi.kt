@@ -2,6 +2,15 @@
 
 package com.hermes.chat.ui
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,8 +43,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
@@ -61,6 +76,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
@@ -83,11 +100,15 @@ import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
 import com.hermes.chat.SessionRow
+import com.hermes.chat.UiMsg
+import com.hermes.chat.WavRecorder
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -111,6 +132,39 @@ fun MainScaffold(app: HermesChatApp) {
     val sessions by vm.sessions.collectAsState()
     val ui by vm.ui.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
+    var rowMenu by remember { mutableStateOf<SessionRow?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+
+    // Deep link: hermeschat://new e hermeschat://session/<id> (widget + adb).
+    val deepLink by app.pendingDeepLink.collectAsState()
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        when {
+            link == "new" -> vm.newChat()
+            link.startsWith("/session/") -> vm.openSession(link.removePrefix("/session/"))
+        }
+        app.consumeDeepLink()
+    }
+
+    RenameDialog(target = renameTarget, onDismiss = { renameTarget = null }) { title ->
+        renameTarget?.let { vm.updateSession(it.id, title = title) }
+        renameTarget = null
+    }
+    SessionActionMenu(
+        row = rowMenu,
+        onDismiss = { rowMenu = null },
+        onRename = { val r = rowMenu; rowMenu = null; renameTarget = r },
+        onPin = { rowMenu?.let { vm.updateSession(it.id, pinned = !it.pinned) }; rowMenu = null },
+        onExport = {
+            val r = rowMenu
+            rowMenu = null
+            if (r != null) scope.launch {
+                vm.exportText(r.id)?.let { shareText(ctx, r.title ?: r.id, it) }
+            }
+        },
+        onDelete = { rowMenu?.let { vm.deleteSession(it.id) }; rowMenu = null },
+    )
 
     CompositionLocalProvider(LocalGatewayClient provides runtime?.client) {
         ModalNavigationDrawer(
@@ -124,6 +178,12 @@ fun MainScaffold(app: HermesChatApp) {
                     onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
                     onDelete = { vm.deleteSession(it) },
+                    onRename = { id -> renameTarget = sessions.firstOrNull { it.id == id } },
+                    onPin = { id -> sessions.firstOrNull { it.id == id }?.let { vm.updateSession(it.id, pinned = !it.pinned) } },
+                    onExport = { id ->
+                        val r = sessions.firstOrNull { it.id == id } ?: return@DrawerContent
+                        scope.launch { vm.exportText(id)?.let { shareText(ctx, r.title ?: id, it) } }
+                    },
                 )
             },
         ) {
@@ -150,10 +210,14 @@ private fun DrawerContent(
     onSelect: (String) -> Unit,
     onSettings: () -> Unit,
     onDelete: (String) -> Unit,
+    onRename: (String) -> Unit,
+    onPin: (String) -> Unit,
+    onExport: (String) -> Unit,
 ) {
     val pal = chatPalette()
     var query by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<SessionRow?>(null) }
+    var menuRow by remember { mutableStateOf<SessionRow?>(null) }
     val filtered = remember(sessions, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) sessions
@@ -228,15 +292,23 @@ private fun DrawerContent(
                             .padding(horizontal = 8.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (active) pal.drawerHover else Color.Transparent)
-                            .combinedClickable(onClick = { onSelect(row.id) }, onLongClick = { pendingDelete = row })
+                            .combinedClickable(onClick = { onSelect(row.id) }, onLongClick = { menuRow = row })
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Text(
-                            row.title ?: row.id,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (row.pinned) {
+                                Icon(Icons.Default.PushPin, null, Modifier.size(11.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(
+                                row.title ?: row.id,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
                         Text(
                             relativeTime(maxOf(row.last_active ?: row.started_at, row.started_at)),
                             style = MaterialTheme.typography.labelSmall,
@@ -270,6 +342,35 @@ private fun DrawerContent(
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Annulla") } },
         )
     }
+
+    // Menu lungo-press sulla riga: fissa, rinomina, esporta, elimina.
+    menuRow?.let { row ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { menuRow = null },
+            title = { Text(row.title ?: row.id, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column {
+                    TextButton(modifier = Modifier.fillMaxWidth(),
+                        onClick = { onPin(row.id); menuRow = null }) {
+                        Text(if (row.pinned) "Sblocca da fissati" else "Fissa in cima")
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.PushPin, null, Modifier.size(15.dp))
+                    }
+                    TextButton(modifier = Modifier.fillMaxWidth(),
+                        onClick = { onRename(row.id); menuRow = null }) { Text("Rinomina") }
+                    TextButton(modifier = Modifier.fillMaxWidth(),
+                        onClick = { onExport(row.id); menuRow = null }) { Text("Esporta / condividi") }
+                    TextButton(modifier = Modifier.fillMaxWidth(),
+                        onClick = { menuRow = null; pendingDelete = row }) {
+                        Text("Elimina", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { menuRow = null }) { Text("Chiudi") } },
+        )
+    }
 }
 
 private data class DateGroup(val label: String, val rows: List<SessionRow>)
@@ -277,8 +378,10 @@ private data class DateGroup(val label: String, val rows: List<SessionRow>)
 private fun groupByDate(rows: List<SessionRow>): List<DateGroup> {
     val dayMs = 86_400_000L
     val today = Calendar.getInstance().let { it.set(Calendar.HOUR_OF_DAY, 0); it.set(Calendar.MINUTE, 0); it.set(Calendar.SECOND, 0); it.timeInMillis }
+    val pinned = rows.filter { it.pinned }
     val buckets = linkedMapOf("Oggi" to mutableListOf<SessionRow>(), "Ieri" to mutableListOf(), "Ultimi 7 giorni" to mutableListOf(), "Ultimi 30 giorni" to mutableListOf(), "Prima" to mutableListOf())
     for (r in rows) {
+        if (r.pinned) continue
         val t = maxOf(r.last_active ?: r.started_at, r.started_at) * 1000
         val days = ((today - t.toLong()) / dayMs).coerceAtLeast(0)
         when {
@@ -289,7 +392,8 @@ private fun groupByDate(rows: List<SessionRow>): List<DateGroup> {
             else -> buckets.getValue("Prima").add(r)
         }
     }
-    return buckets.filter { it.value.isNotEmpty() }.map { DateGroup(it.key, it.value) }
+    val out = if (pinned.isNotEmpty()) listOf(DateGroup("Fissate", pinned)) else emptyList()
+    return out + buckets.filter { it.value.isNotEmpty() }.map { DateGroup(it.key, it.value) }
 }
 
 // ------------------------------------------------------------------ chat --
@@ -303,13 +407,45 @@ private val SUGGESTIONS = listOf(
 @Composable
 private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> Unit) {
     val pal = chatPalette()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val ui by vm.ui.collectAsState()
+    val ttsActive by vm.ttsPlaying.collectAsState()
     // Back da chat aperta: si torna alla home senza chiudere l'app.
     BackHandler(enabled = ui.sessionId != null) { vm.newChat() }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
+    var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
+    val attachments = remember { mutableStateListOf<String>() }
+    var recording by remember { mutableStateOf(false) }
+    val recorder = remember { WavRecorder() }
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val glass = rememberLayerBackdrop()
+
+    // "Modifica" da un messaggio e dettatura: arrivano al composer qui.
+    LaunchedEffect(Unit) {
+        vm.prefill.collect { t -> t?.let { input = it; vm.consumePrefill() } }
+    }
+    LaunchedEffect(Unit) {
+        vm.dictation.collect { t -> input = if (input.isBlank()) t else "$input $t" }
+    }
+
+    // Mic: permission-gated, registra WAV e lo manda allo STT del gateway.
+    val micPermission = remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        micPermission.value = ok
+        if (ok && !recording) runCatching { recorder.start(); recording = true }
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            compressImageToDataUrl(ctx, uri)?.let { if (attachments.size < 4) attachments.add(it) }
+        }
+    }
 
     // reverseLayout: l'indice 0 è il messaggio più recente in basso.
     LaunchedEffect(ui.chat.items.size, ui.chat.items.lastOrNull()?.text?.length) {
@@ -355,15 +491,25 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp),
                 ) {
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
-                        MessageView(msg)
+                        MessageView(msg, ttsActive = ttsActive, onMenu = { msgMenu = msg })
                     }
                 }
             }
 
-            // Top bar vetrata fluttuante: contenuto sotto, vetro sopra.
+            // Header pulito, stile Apple: nessun bordo, nessuna barra. Solo una
+            // dissolvenza del nero sul contenuto che scorre sotto.
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .background(Brush.verticalGradient(
+                        0f to Color(0xF2000000), 0.55f to Color(0x99000000), 1f to Color.Transparent,
+                    )),
+            )
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().height(54.dp).glassBar(glass, pal),
+                    Modifier.fillMaxWidth().height(54.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "menu") }
@@ -377,20 +523,70 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     )
                     IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "nuova chat") }
                 }
-                if (ui.banner != null && bannerVisible) {
+                // Selettore modello: capsula minuscola sotto il titolo, niente righe.
+                if (!isEmptyChat) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            ui.banner ?: "",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { bannerVisible = false }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, "chiudi", modifier = Modifier.size(16.dp))
+                        var modelMenu by remember { mutableStateOf(false) }
+                        Box {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x14FFFFFF))
+                                    .clickable {
+                                        vm.loadModels(); modelMenu = true
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    ui.model?.takeIf { it.isNotBlank() }?.removePrefix("custom:") ?: "Auto",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Icon(Icons.Default.ExpandMore, null, Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = modelMenu, onDismissRequest = { modelMenu = false },
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Predefinito") },
+                                    onClick = { vm.setModel(null); modelMenu = false },
+                                )
+                                vm.models.collectAsState().value.forEach { m ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(m.removePrefix("custom:")) },
+                                        onClick = { vm.setModel(m); modelMenu = false },
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+            }
+
+            // Banner errori: capsula fluttuante, non barra.
+            if (ui.banner != null && bannerVisible) {
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 88.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xE6201010))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        ui.banner ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { bannerVisible = false }, modifier = Modifier.size(26.dp)) {
+                        Icon(Icons.Default.Close, "chiudi", modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -401,13 +597,62 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 running = ui.chat.running,
                 backdrop = glass,
                 modifier = Modifier.align(Alignment.BottomCenter),
+                attachments = attachments,
+                onRemoveAttachment = { i -> attachments.removeAt(i) },
+                recording = recording,
+                onMic = {
+                    if (!micPermission.value) {
+                        askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                    } else if (!recording) {
+                        runCatching { recorder.start(); recording = true }
+                    } else {
+                        recording = false
+                        val wav = runCatching { recorder.stop() }.getOrNull()
+                        if (wav != null) vm.transcribe(wav)
+                    }
+                },
+                onPickImage = {
+                    pickImage.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
                 onSend = {
-                    if (input.isNotBlank()) { vm.send(input); input = "" }
+                    if (input.isNotBlank() || attachments.isNotEmpty()) {
+                        vm.send(input, attachments.toList())
+                        input = ""
+                        attachments.clear()
+                    }
                 },
                 onStop = { vm.stop() },
             )
         }
     }
+
+    // Menu azioni su un messaggio: copia, condivida, leggi, modifica, rigenera.
+    val isLastAssistant = msgMenu != null && msgMenu!!.id ==
+        ui.chat.items.lastOrNull { it.role == "assistant" }?.id
+    MessageActionSheet(
+        msg = msgMenu,
+        role = msgMenu?.role,
+        ttsOn = msgMenu != null && ttsActive == msgMenu!!.id,
+        canRegenerate = isLastAssistant && !ui.chat.running,
+        onDismiss = { msgMenu = null },
+        onAction = { action ->
+            val m = msgMenu
+            msgMenu = null
+            if (m == null) return@MessageActionSheet
+            when (action) {
+                "copy" -> {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("hermes", m.text))
+                }
+                "share" -> shareText(ctx, ui.sessionTitle ?: "Chat Hermes", m.text)
+                "speak" -> vm.speak(m.id, m.text)
+                "edit" -> vm.editMessage(m.text)
+                "regen" -> vm.regenerate()
+            }
+        },
+    )
 }
 
 @Composable
@@ -455,29 +700,71 @@ private fun ChatComposer(
     running: Boolean,
     backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
+    attachments: List<String> = emptyList(),
+    onRemoveAttachment: (Int) -> Unit = {},
+    recording: Boolean = false,
+    onMic: () -> Unit = {},
+    onPickImage: () -> Unit = {},
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
     val pal = chatPalette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val canSend = value.isNotBlank()
+    val canSend = value.isNotBlank() || attachments.isNotEmpty()
 
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .widthIn(max = 760.dp)
             .padding(horizontal = 12.dp)
-            .imePadding()
-            .padding(top = 4.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.Bottom,
+            .imePadding(),
     ) {
+        // Allegati: striscia di thumbnail sopra la pill (max 4, già compressi).
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEachIndexed { i, dataUrl ->
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x1FFFFFFF)),
+                    ) {
+                        coil.compose.AsyncImage(
+                            dataUrl,
+                            contentDescription = "allegato",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        )
+                        IconButton(
+                            onClick = { onRemoveAttachment(i) },
+                            modifier = Modifier.align(Alignment.TopEnd).size(20.dp),
+                        ) {
+                            Surface(shape = CircleShape, color = Color(0xB3000000), modifier = Modifier.size(18.dp)) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Close, "rimuovi", tint = Color.White, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .glassPill(backdrop, pal, corner = 26.dp)
-                .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            // Immagine: allegato nativo multimodale del gateway.
+            IconButton(onClick = onPickImage, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Add, "allega immagine",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+            }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -494,7 +781,7 @@ private fun ChatComposer(
                     Box {
                         if (value.isEmpty()) {
                             Text(
-                                "Chiedi a Hermes…",
+                                if (recording) "Dettatura in corso…" else "Chiedi a Hermes…",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -503,7 +790,19 @@ private fun ChatComposer(
                     }
                 },
             )
-            Spacer(Modifier.width(6.dp))
+            // Mic: tocca per avviare, tocca di nuovo per inviare allo STT.
+            IconButton(
+                onClick = onMic,
+                modifier = Modifier.size(38.dp).testTag("composer_mic"),
+            ) {
+                Icon(
+                    Icons.Default.Mic, "dettatura",
+                    tint = if (recording) MaterialTheme.colorScheme.error
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             if (running) {
                 IconButton(onClick = onStop, modifier = Modifier.size(40.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(40.dp)) {
@@ -530,7 +829,94 @@ private fun ChatComposer(
                 }
             }
         }
+        Spacer(Modifier.height(10.dp))
     }
+}
+
+// ----------------------------------------------------------- action sheets --
+
+/** Menu su un messaggio: copia / condividi / leggi / modifica / rigenera. */
+@Composable
+private fun MessageActionSheet(
+    msg: UiMsg?,
+    role: String?,
+    ttsOn: Boolean,
+    canRegenerate: Boolean,
+    onDismiss: () -> Unit,
+    onAction: (String) -> Unit,
+) {
+    if (msg == null) return
+    val preview = msg.text.take(80).replace('\n', ' ')
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall) },
+        text = {
+            Column {
+                SheetAction("Copia") { onAction("copy") }
+                SheetAction("Condividi") { onAction("share") }
+                if (role == "assistant") SheetAction(if (ttsOn) "Ferma lettura" else "Leggi ad alta voce") { onAction("speak") }
+                if (role == "user") SheetAction("Modifica e invia di nuovo") { onAction("edit") }
+                if (canRegenerate) SheetAction("Rigenera risposta") { onAction("regen") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
+    )
+}
+
+@Composable
+private fun SheetAction(label: String, onClick: () -> Unit) {
+    TextButton(modifier = Modifier.fillMaxWidth(), onClick = onClick) { Text(label) }
+}
+
+/** Dialog per rinominare una sessione. */
+@Composable
+private fun RenameDialog(target: SessionRow?, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    if (target == null) return
+    var text by remember(target.id) { mutableStateOf(target.title ?: "") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rinomina chat") },
+        text = {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it }, singleLine = true,
+                label = { Text("Titolo") }, modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text("Salva") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+/** (Usato solo dal ramo MainScaffold non-drawer: il drawer ha il suo menu.) */
+@Composable
+private fun SessionActionMenu(
+    row: SessionRow?,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onPin: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    if (row == null) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(row.title ?: row.id, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                SheetAction(if (row.pinned) "Sblocca da fissati" else "Fissa in cima") { onPin(); onDismiss() }
+                SheetAction("Rinomina") { onRename(); onDismiss() }
+                SheetAction("Esporta / condividi") { onExport(); onDismiss() }
+                SheetAction("Elimina") { onDelete(); onDismiss() }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
+    )
 }
 
 // ------------------------------------------------------------ settings ---
@@ -609,6 +995,38 @@ private fun SettingsSheet(app: HermesChatApp, onDismiss: () -> Unit) {
 }
 
 // ------------------------------------------------------------- helpers ---
+
+/** Condivisione/testo (chat intera o singolo messaggio) via intent nativo. */
+private fun shareText(ctx: Context, title: String, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    ctx.startActivity(Intent.createChooser(intent, "Condividi"))
+}
+
+/**
+ * Immagine -> JPEG data URL per gli allegati nativi del gateway: decodifica
+ * campionata a ~1280px (i telefoni scattano a 4000px e scoppiano in memoria),
+ * poi qualità 82 (~100-300 KB).
+ */
+private suspend fun compressImageToDataUrl(ctx: Context, uri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeStream(input, null, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, opts) }
+            } ?: return@runCatching null
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
 
 private fun relativeTime(epochSeconds: Double): String {
     if (epochSeconds <= 0) return ""

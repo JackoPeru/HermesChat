@@ -1,5 +1,7 @@
 package com.hermes.chat
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,10 +42,22 @@ import com.hermes.chat.ui.rememberHermesTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val requestNotifPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { /* POST_NOTIFICATIONS opzionale per la notifica di run completato */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as HermesChatApp
         app.pendingFirstMessage = intent.getStringExtra("first_message")
+        handleDeepLink(app, intent)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         // Supporto test automatico: `am start --es base_url ... --es token ...`
         // precompila la connessione SOLO se mai configurata (setup zero-click per adb).
         lifecycleScope.launch {
@@ -59,7 +73,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(application as HermesChatApp, intent)
+    }
+
+    private fun handleDeepLink(app: HermesChatApp, intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "hermeschat") app.submitDeepLink(data.host + data.path)
+    }
 }
+
 
 @Composable
 private fun Root(app: HermesChatApp) {

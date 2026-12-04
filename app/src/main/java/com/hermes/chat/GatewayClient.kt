@@ -100,11 +100,23 @@ class GatewayClient(config: AppConfig) {
      * POST /api/sessions/{id}/chat/stream con continue_on_disconnect=true: il run
      * completa lato server anche se l'app si disconnette; riaprendo la sessione la
      * storia dal server contiene la risposta completa.
+     * messageJson è il valore JSON già codificato di "message" (stringa o array di
+     * parti multimodali OpenAI-shape); model è il lock opzionale della sessione.
      */
-    fun chatStream(sessionId: String, message: String, onEvent: (StreamEvent) -> Unit, onClosed: (Throwable?) -> Unit): EventSource {
+    fun chatStream(
+        sessionId: String,
+        messageJson: String,
+        model: String? = null,
+        onEvent: (StreamEvent) -> Unit,
+        onClosed: (Throwable?) -> Unit,
+    ): EventSource {
         val payload = buildString {
             append("{\"message\":")
-            append(jsonString(message))
+            append(messageJson)
+            if (model != null) {
+                append(",\"model\":")
+                append(jsonString(model))
+            }
             append(",\"continue_on_disconnect\":true}")
         }
         val req = authed(Request.Builder()
@@ -125,6 +137,51 @@ class GatewayClient(config: AppConfig) {
             }
         })
     }
+
+    /** GET /v1/models → id dei profili agente (per il model picker). */
+    suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
+        val body = execute(authed(Request.Builder().url(url("v1/models"))).build())
+        ApiJson.json.parseToJsonElement(body).let { root ->
+            (root as? kotlinx.serialization.json.JsonObject)
+                ?.get("data") as? kotlinx.serialization.json.JsonArray ?: return@withContext emptyList()
+        }.mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.get("id")?.let { id -> (id as? kotlinx.serialization.json.JsonPrimitive)?.content } }
+    }
+
+    /** PATCH /api/sessions/{id}: rinomina e/o fissa. Campi non toccati omessi. */
+    suspend fun updateSession(sessionId: String, title: String? = null, pinned: Boolean? = null) =
+        withContext(Dispatchers.IO) {
+            val fields = buildList {
+                title?.let { add("\"title\":${jsonString(it)}") }
+                pinned?.let { add("\"pinned\":$it") }
+            }
+            val req = authed(Request.Builder().url(url("api/sessions/$sessionId"))
+                .patch("{${fields.joinToString(",")}}".toRequestBody(JSON))).build()
+            execute(req)
+            Unit
+        }
+
+    /** POST /v1/audio/speech → WAV (Kokoro on-gateway, lang it di default). */
+    suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("v1/audio/speech"))
+            .post("""{"input":${jsonString(text)},"lang":"it"}""".toRequestBody(JSON))).build()
+        api.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw GatewayException(resp.code, errorText(resp))
+            resp.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    /** POST /v1/audio/transcriptions (multipart file.wav) → testo riconosciuto. */
+    suspend fun transcribe(wav: ByteArray): String = withContext(Dispatchers.IO) {
+        val body = okhttp3.MultipartBody.Builder()
+            .setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .build()
+        val req = authed(Request.Builder().url(url("v1/audio/transcriptions")).post(body)).build()
+        val raw = execute(req)
+        val root = ApiJson.json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+        (root?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+    }
+
 
     /** URL assoluto per il media proxy del gateway. */
     fun mediaUrl(rawPath: String): String {

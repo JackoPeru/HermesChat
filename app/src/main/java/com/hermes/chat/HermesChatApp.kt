@@ -19,6 +19,13 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
 
     // Messaggio da inviare al primo avvio (test end-to-end: --es first_message).
     var pendingFirstMessage: String? = null
+
+    // Deep link pending: "new" oppure "session/<id>" (deep link hermeschat://).
+    private val _pendingDeepLink = MutableStateFlow<String?>(null)
+    val pendingDeepLink: StateFlow<String?> = _pendingDeepLink.asStateFlow()
+    fun submitDeepLink(path: String?) { _pendingDeepLink.value = path?.takeIf { it.isNotBlank() } }
+    fun consumeDeepLink() { _pendingDeepLink.value = null }
+
     lateinit var cacheStore: CacheStore
         private set
     private lateinit var updateManager: AppUpdateManager

@@ -2,6 +2,7 @@ package com.hermes.chat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +61,7 @@ val LocalGatewayClient = staticCompositionLocalOf<GatewayClient?> { null }
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic")
 
 @Composable
-fun MessageView(msg: UiMsg) {
+fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit = {}) {
     val pal = chatPalette()
     when (msg.role) {
         "user" -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
@@ -66,6 +70,7 @@ fun MessageView(msg: UiMsg) {
                     .widthIn(max = 520.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(pal.userBubble)
+                    .combinedClickable(onClick = {}, onLongClick = { onMenu(msg) })
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
                 Text(msg.text, style = MaterialTheme.typography.bodyLarge)
@@ -96,15 +101,33 @@ fun MessageView(msg: UiMsg) {
                     )
                 }
                 if (msg.state == "done" && msg.text.isNotBlank()) {
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         val clipboard = LocalClipboardManager.current
                         Icon(
                             Icons.Default.ContentCopy, "copia",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp).clickable { clipboard.setText(AnnotatedString(msg.text)) },
                         )
+                        // Leggi ad alta voce (TTS sul gateway): tocca di nuovo per fermare.
+                        Icon(
+                            if (ttsActive == msg.id) Icons.Default.Stop else Icons.Default.VolumeUp,
+                            "legg",
+                            tint = if (ttsActive == msg.id) MaterialTheme.colorScheme.primary
+                                   else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp).clickable { onMenu(msg) },
+                        )
+                        Icon(
+                            Icons.Default.MoreVert, "azioni",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp).clickable { onMenu(msg) },
+                        )
                     }
                 }
+
             }
         }
     }
