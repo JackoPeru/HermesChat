@@ -1,11 +1,11 @@
 {
-  "versionCode": 101,
-  "versionName": "0.1.0-gh101",
-  "tagName": "hermeschat-101",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-101/HermesChat-101.apk",
-  "assetSize": 66518679,
-  "sha256": "722dff69b5c0480ad920191cfd94f616f712f3f53b564b516a869fa6f7a0f415",
-  "signature": "MEQCIDeCBtmUzxyn5gDMasPMmUhyoRtAkEtbY4kteMovFwUNAiA6LcfIQocQ4OJQOCCNNWN4zr/0sp7SPJC+eqlpGZx0rg==",
-  "publishedAt": "2026-12-04T00:12:27Z",
-  "notes": ["Miglioramenti e rifiniture."]
+  "versionCode": 102,
+  "versionName": "0.1.0-gh102",
+  "tagName": "hermeschat-102",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-102/HermesChat-102.apk",
+  "assetSize": 66421845,
+  "sha256": "61c77495d7964381a164c7e629fbf49adc4dbd13413d90371ba92cf603171546",
+  "signature": "MEUCIQDvOL3hm9gAgxV0sjA0G5csNKGOmlkcE9Fpomktecls5wIgJp1046ce2JwhqTFNTrKfP8fvWSjGSUIg/1x2t9i/oIg=",
+  "publishedAt": "2026-12-04T13:06:32Z",
+  "notes": ["v102: full product redesign — welcome home, grouped drawer, winged-bubble brand, filled chips, delete session, smart back", "Add first_message test hook + emulator host IP in cleartext allowlist"]
 }
