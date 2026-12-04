@@ -1,10 +1,8 @@
 package com.hermes.chat.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -14,22 +12,6 @@ import androidx.compose.ui.unit.sp
 // Tema "nero assoluto": sfondo #000000, nessun grigio come base. Le superfici
 // (glass) sono tinte traslucide definite in Glass.kt; qui stanno solo i colori
 // di testo/icone e i fallback non-vetrosi (drawer, dialoghi).
-
-private val InkLight = lightColorScheme(
-    primary = Color(0xFF1F6F5C),
-    onPrimary = Color(0xFFFFFFFF),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF0D0D0D),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0D0D0D),
-    surfaceVariant = Color(0xFFF4F4F4),
-    onSurfaceVariant = Color(0xFF5D5D5D),
-    surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainer = Color(0xFFF7F7F7),
-    outline = Color(0xFFE3E3E3),
-    outlineVariant = Color(0xFFEDEDED),
-    error = Color(0xFFB3261E),
-)
 
 private val InkDark = darkColorScheme(
     primary = Color(0xFF79B8A7),
@@ -58,17 +40,6 @@ data class ChatPalette(
     val divider: Color,
     val glassTint: Color,
     val glassEdge: Color,
-)
-
-private val PaletteLight = ChatPalette(
-    userBubble = Color(0xFFF4F4F4),
-    drawer = Color(0xFFF9F9F9),
-    drawerHover = Color(0xFFEDEDED),
-    composerFallback = Color(0xFFFFFFFF),
-    codeBlockBg = Color(0xFFF7F7F7),
-    divider = Color(0xFFEDEDED),
-    glassTint = Color(0xFF1C1C1E).copy(alpha = 0.05f),
-    glassEdge = Color(0xFF000000).copy(alpha = 0.10f),
 )
 
 private val PaletteDark = ChatPalette(
@@ -100,13 +71,13 @@ private val ChatTypography = Typography().let { base ->
 
 @Composable
 fun rememberHermesTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    // Nero assoluto sempre: il tema non segue la modalità del sistema.
     MaterialTheme(
-        colorScheme = if (dark) InkDark else InkLight,
+        colorScheme = InkDark,
         typography = ChatTypography,
         content = content,
     )
 }
 
 @Composable
-fun chatPalette(): ChatPalette = if (isSystemInDarkTheme()) PaletteDark else PaletteLight
+fun chatPalette(): ChatPalette = PaletteDark

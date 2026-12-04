@@ -84,6 +84,7 @@ import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
 import com.hermes.chat.SessionRow
 import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
@@ -330,8 +331,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
             if (isEmptyChat) {
                 WelcomePane(
                     onPick = { text -> input = text },
-                    backdrop = glass,
-                    modifier = Modifier.fillMaxSize().layerBackdrop(glass),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 LazyColumn(
@@ -399,7 +399,6 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 @Composable
 private fun WelcomePane(
     onPick: (String) -> Unit,
-    backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
 ) {
     val pal = chatPalette()
@@ -426,7 +425,7 @@ private fun WelcomePane(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .glassPill(backdrop, pal, corner = 18.dp)
+                        .glassPill(emptyBackdrop(), pal, corner = 18.dp)
                         .clickable { onPick(s) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
