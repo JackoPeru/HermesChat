@@ -21,7 +21,10 @@ class GatewayException(val code: Int, message: String) : Exception(message)
  * Il client SSE è separato (readTimeout = 0: i run lunghi possono durare minuti).
  */
 class GatewayClient(config: AppConfig) {
-    private val base = config.baseUrl
+    private val root = config.baseUrl
+    // Bot diverso da standard: tutte le route chat/sessione si ripetono sotto
+    // /p/<profile>/ (route mirror del gateway); host-level route restano su root.
+    private val base = root + (config.botProfile.takeIf { it.isNotBlank() }?.let { "p/$it/" } ?: "")
     private val token = config.token
 
     private val api: OkHttpClient = OkHttpClient.Builder()
@@ -38,6 +41,8 @@ class GatewayClient(config: AppConfig) {
         (base + path).toHttpUrl().newBuilder().apply {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
+
+    private fun urlRoot(path: String) = (root + path).toHttpUrl()
 
     private fun authed(builder: Request.Builder) =
         builder.header("Authorization", "Bearer $token")
@@ -140,14 +145,20 @@ class GatewayClient(config: AppConfig) {
 
     /** GET /v1/engine/metrics →JsonObject del motore di inferenza (contatori grezzi, pass-through). */
     suspend fun engineMetrics(): kotlinx.serialization.json.JsonObject = withContext(Dispatchers.IO) {
-        val body = execute(authed(Request.Builder().url(url("v1/engine/metrics"))).build())
+        val body = execute(authed(Request.Builder().url(urlRoot("v1/engine/metrics"))).build())
         ApiJson.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
             ?: throw GatewayException(-1, "metrics: risposta non valida")
     }
 
+    /** GET /v1/hub/bots → registro bot dell'hub (default + specialisti). */
+    suspend fun hubBots(): List<BotInfo> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/bots"))).build()
+        botsOf(ApiJson.json.parseToJsonElement(execute(req)))
+    }
+
     /** GET /v1/models → id dei profili agente (per il model picker). */
     suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
-        val body = execute(authed(Request.Builder().url(url("v1/models"))).build())
+        val body = execute(authed(Request.Builder().url(urlRoot("v1/models"))).build())
         ApiJson.json.parseToJsonElement(body).let { root ->
             (root as? kotlinx.serialization.json.JsonObject)
                 ?.get("data") as? kotlinx.serialization.json.JsonArray ?: return@withContext emptyList()
@@ -169,7 +180,7 @@ class GatewayClient(config: AppConfig) {
 
     /** POST /v1/audio/speech → WAV (Kokoro on-gateway, lang it di default). */
     suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {
-        val req = authed(Request.Builder().url(url("v1/audio/speech"))
+        val req = authed(Request.Builder().url(urlRoot("v1/audio/speech"))
             .post("""{"input":${jsonString(text)},"lang":"it"}""".toRequestBody(JSON))).build()
         api.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw GatewayException(resp.code, errorText(resp))
@@ -183,7 +194,7 @@ class GatewayClient(config: AppConfig) {
             .setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
             .build()
-        val req = authed(Request.Builder().url(url("v1/audio/transcriptions")).post(body)).build()
+        val req = authed(Request.Builder().url(urlRoot("v1/audio/transcriptions")).post(body)).build()
         val raw = execute(req)
         val root = ApiJson.json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
         (root?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
@@ -193,14 +204,14 @@ class GatewayClient(config: AppConfig) {
     /** URL assoluto per il media proxy del gateway. */
     fun mediaUrl(rawPath: String): String {
         val trimmed = rawPath.trim()
-        if (trimmed.startsWith("/v1/media/")) return base + trimmed.removePrefix("/")
+        if (trimmed.startsWith("/v1/media/")) return root + trimmed.removePrefix("/")
         if (trimmed.startsWith("http")) return trimmed
         // MEDIA:/abs/path → /v1/media/<basename>?root=<dir> (risoluzione roots del gateway).
         val path = trimmed.removePrefix("file://")
         val slash = path.lastIndexOf('/')
         val name = if (slash >= 0) path.substring(slash + 1) else path
         val parent = if (slash > 0) path.substring(0, slash) else ""
-        if (name.isEmpty()) return base
+        if (name.isEmpty()) return root
         val builder = url("v1/media/$name").newBuilder()
         if (parent.isNotEmpty()) builder.addQueryParameter("root", parent)
         return builder.toString()

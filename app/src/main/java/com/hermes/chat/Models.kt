@@ -52,7 +52,9 @@ data class MsgRow(
 @Serializable
 data class MessagesPage(val data: List<MsgRow> = emptyList())
 
-/** Estrae testo da content plain o multimodale (array di parti {type:text}). */
+/**
+ * Estrae testo da content plain o multimodale (array di parti {type:text}).
+ */
 fun textOf(el: JsonElement?): String = when (el) {
     null -> ""
     is JsonPrimitive -> el.content
@@ -122,3 +124,55 @@ fun parseSseData(raw: String): StreamEvent? {
 /** Il campo `id` dei messaggi history può essere numerico o stringa. */
 @Suppress("unused")
 private fun JsonObject.longId(): Long? = (this["id"] as? JsonPrimitive)?.longOrNull
+
+// ------------------------------------------------------------- hub bots --
+
+/**
+ * Bot di Hermes dal registro hub (GET /v1/hub/bots). Il profilo `default` è la chat
+ * standard; gli altri si raggiungono con lo stesso client sotto /p/<profile>/.
+ */
+data class BotInfo(val profile: String, val displayName: String, val isDefault: Boolean, val hidden: Boolean)
+
+fun botsOf(el: JsonElement?): List<BotInfo> =
+    ((el as? JsonObject)?.get("items") as? JsonArray)?.mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        val p = primText(o["profile"]) ?: return@mapNotNull null
+        BotInfo(
+            profile = p,
+            displayName = primText(o["display_name"])?.takeIf { it.isNotBlank() } ?: p,
+            isDefault = primText(o["is_default"]) == "true",
+            hidden = primText(o["hidden"]) == "true",
+        )
+    } ?: emptyList()
+
+// ------------------------------------------------------------- projects --
+
+/**
+ * Progetto locale (l'hub non ha progetti: il mapping sessione→progetto è solo
+ * lato app, come in ChatGPT). Serializzazione JSON minimale e simmetrica.
+ */
+data class Project(val id: String, val name: String)
+
+fun projectsToJson(list: List<Project>): String =
+    list.joinToString(",", "[", "]") {
+        """{"id":${GatewayClient.jsonString(it.id)},"name":${GatewayClient.jsonString(it.name)}}"""
+    }.ifEmpty { "[]" }
+
+fun projectsFromJson(s: String): List<Project> =
+    (runCatching { ApiJson.json.parseToJsonElement(s) }.getOrNull() as? JsonArray)
+        ?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = primText(o["id"]) ?: return@mapNotNull null
+            val name = primText(o["name"]) ?: return@mapNotNull null
+            if (id.isEmpty() || name.isEmpty()) null else Project(id, name)
+        } ?: emptyList()
+
+fun mapToJson(map: Map<String, String>): String =
+    map.entries.joinToString(",", "{", "}") {
+        "${GatewayClient.jsonString(it.key)}:${GatewayClient.jsonString(it.value)}"
+    }
+
+fun mapFromJson(s: String): Map<String, String> =
+    (runCatching { ApiJson.json.parseToJsonElement(s) }.getOrNull() as? JsonObject)
+        ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }
+        ?.toMap() ?: emptyMap()

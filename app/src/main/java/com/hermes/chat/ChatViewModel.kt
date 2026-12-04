@@ -65,6 +65,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _engine = MutableStateFlow<EngineInfo?>(null)
     val engine: StateFlow<EngineInfo?> = _engine.asStateFlow()
 
+    // Bot: default (Hermes standard) + specialisti dell'hub (/p/<profile>).
+    private val _bots = MutableStateFlow<List<BotInfo>>(emptyList())
+    val bots: StateFlow<List<BotInfo>> = _bots.asStateFlow()
+    private val _bot = MutableStateFlow("")
+    val bot: StateFlow<String> = _bot.asStateFlow()
+
+    // Progetti solo lato app (l'hub non li ha): sezione sopra le chat nel drawer.
+    private val _projects = MutableStateFlow<List<Project>>(emptyList())
+    val projects: StateFlow<List<Project>> = _projects.asStateFlow()
+    private val _projMap = MutableStateFlow<Map<String, String>>(emptyMap())
+    val projMap: StateFlow<Map<String, String>> = _projMap.asStateFlow()
+    private val _projectFilter = MutableStateFlow<String?>(null)
+    val projectFilter: StateFlow<String?> = _projectFilter.asStateFlow()
+    private var pendingProject: String? = null
+
     init {
         // Riduzione centralizzata: ogni evento SSE passa dal Reducer puro (testato su fixture).
         viewModelScope.launch {
@@ -78,10 +93,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         restoreCacheThenSync()
+        // Stato bot e progetti persistiti: ripristina dall'AppRuntime (config) e DataStore.
+        viewModelScope.launch {
+            hermesApp.runtime.collect { rt -> _bot.value = rt?.config?.botProfile ?: "" }
+        }
+        viewModelScope.launch {
+            hermesApp.configStore.loadProjects().let {
+                _projects.value = it.first
+                _projMap.value = it.second
+            }
+        }
         // Avvio: attendi l'inizializzazione del runtime, poi carica l'identità reale del motore.
         viewModelScope.launch {
             repeat(12) {
-                if (client() != null) refreshEngine()
+                if (client() != null) {
+                    refreshEngine()
+                    loadBots()
+                }
                 if (_engine.value != null) return@launch
                 delay(2_000)
             }
@@ -131,7 +159,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreCacheThenSync() {
         hermesApp.cacheStore.loadSessions()?.let { _sessions.value = it }
         refreshSessions()
-        loadModels()
+        loadBots()
     }
 
     fun refreshSessions() {
@@ -154,18 +182,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** GET /v1/models: profili agente disponibili sul gateway (model picker). */
-    fun loadModels() {
-        refreshEngine()
+    /** Registro bot hub (GET /v1/hub/bots): standard + specialisti per il picker. */
+    fun loadBots() {
         val c = client() ?: return
-        if (_models.value.isNotEmpty()) return
+        if (_bots.value.isNotEmpty()) return
         viewModelScope.launch {
-            runCatching { c.listModels() }.onSuccess { _models.value = it }
+            runCatching { c.hubBots() }.onSuccess { _bots.value = it }
         }
     }
 
-    fun setModel(model: String?) {
-        _ui.update { it.copy(model = model) }
+    /**
+     * Cambia il bot con cui si parla: ricostruisce il client scoped (/p/<profile>)
+     * e mostra le sessioni di quel bot. "" = Hermes standard.
+     */
+    fun setBot(profile: String) {
+        if (profile == _bot.value) return
+        _bot.value = profile
+        _sessions.value = emptyList()
+        _projectFilter.value = null
+        newChat()
+        viewModelScope.launch {
+            hermesApp.saveBot(profile)
+            loadBots()
+            refreshSessions()
+        }
     }
 
     fun openSession(id: String) {
@@ -173,7 +213,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val cached = hermesApp.cacheStore.loadMessages(id)
         val row = _sessions.value.firstOrNull { it.id == id }
         _ui.value = ChatScreenState(
-            sessionId = id, sessionTitle = row?.title, model = row?.model,
+            sessionId = id, sessionTitle = row?.title,
             chat = cached?.let { Reducer.seeded(it) } ?: ChatUiState(), loading = true,
         )
         val c = client() ?: return
@@ -193,6 +233,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val c = client() ?: return
         if (_ui.value.sessionId == id) newChat()
         _sessions.update { rows -> rows.filterNot { it.id == id } }
+        if (_projMap.value.containsKey(id)) assignProject(id, null)
         viewModelScope.launch {
             runCatching { c.deleteSession(id) }
                 .onSuccess { hermesApp.cacheStore.saveSessions(_sessions.value) }
@@ -228,10 +269,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
     }
 
-    fun newChat() {
+    fun newChat(inProject: String? = null) {
+        pendingProject = inProject ?: _projectFilter.value
         closeStream()
         stopTts()
         _ui.value = ChatScreenState()
+    }
+
+    // ------------------------------------------------------------ progetti --
+
+    fun setProjectFilter(id: String?) { _projectFilter.value = id }
+
+    fun createProject(name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        _projects.update { it + Project("p" + System.currentTimeMillis().toString(36), n) }
+        persistProjects()
+    }
+
+    fun deleteProject(id: String) {
+        _projects.update { ps -> ps.filterNot { it.id == id } }
+        _projMap.update { m -> m.filterValues { it != id } }
+        if (_projectFilter.value == id) _projectFilter.value = null
+        persistProjects()
+    }
+
+    /** Assegna (projectId = null: rimuove) una sessione a un progetto. */
+    fun assignProject(sessionId: String, projectId: String?) {
+        _projMap.update { m -> if (projectId == null) m - sessionId else m + (sessionId to projectId) }
+        persistProjects()
+    }
+
+    private fun persistProjects() = viewModelScope.launch {
+        hermesApp.configStore.saveProjects(_projects.value, _projMap.value)
     }
 
     /**
@@ -242,7 +312,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
         var sid = _ui.value.sessionId
-        val model = _ui.value.model
         viewModelScope.launch {
             val c = client() ?: run { _ui.update { it.copy(banner = "Gateway non configurato.") }; return@launch }
             if (sid == null) {
@@ -253,6 +322,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }.onSuccess { sid = it.id }
                 _ui.update { it.copy(sessionId = sid, sessionTitle = trimmed.take(48)) }
+                // Chat avviata da un progetto: la nuova sessione ci finisce dentro.
+                pendingProject?.let { pid ->
+                    sid?.let { assignProject(it, pid) }
+                    pendingProject = null
+                }
             }
             _ui.update { it.copy(chat = Reducer.appendUser(it.chat, trimmed, attachments), banner = null) }
             val messageJson = if (attachments.isEmpty()) {
@@ -270,7 +344,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             ChatService.start(getApplication())
             startTelemetry()
-            eventSource = c.chatStream(sid!!, messageJson, model,
+            eventSource = c.chatStream(sid!!, messageJson,
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->
                     if (err != null) _ui.update { it.copy(banner = errorText(err)) }

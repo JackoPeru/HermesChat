@@ -42,4 +42,27 @@ class ModelsParseTest {
         store.saveSessions(rows)
         assertEquals(rows, store.loadSessions())
     }
+
+    @Test
+    fun `hub bots payload parses default and specialists`() {
+        val json = """{"object":"list","items":[
+            {"id":"default","profile":"default","display_name":"default","is_default":true},
+            {"id":"penna","profile":"penna","display_name":"Penna","is_default":false},
+            {"id":"osint","profile":"osint","display_name":"Osint","is_default":false,"hidden":true}]}"""
+        val bots = botsOf(ApiJson.json.parseToJsonElement(json))
+        assertEquals(3, bots.size)
+        assertTrue(bots[0].isDefault)
+        assertEquals("Penna", bots[1].displayName)
+        assertTrue(bots[2].hidden)
+    }
+
+    @Test
+    fun `project json round-trips and survives junk`() {
+        val ps = listOf(Project("p1", "Studio"), Project("p2", "Personale"))
+        assertEquals(ps, projectsFromJson(projectsToJson(ps)))
+        val m = mapOf("s1" to "p1", "s2" to "p2")
+        assertEquals(m, mapFromJson(mapToJson(m)))
+        assertEquals(emptyList<Project>(), projectsFromJson("non-json"))
+        assertEquals(emptyMap<String, String>(), mapFromJson("{oops"))
+    }
 }

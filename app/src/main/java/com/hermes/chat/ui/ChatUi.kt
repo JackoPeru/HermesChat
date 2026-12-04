@@ -41,11 +41,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -101,6 +103,7 @@ import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
+import com.hermes.chat.Project
 import com.hermes.chat.SessionRow
 import com.hermes.chat.UiMsg
 import com.hermes.chat.WavRecorder
@@ -132,6 +135,9 @@ fun MainScaffold(app: HermesChatApp) {
         LaunchedEffect(pending) { vm.send(pending) }
     }
     val sessions by vm.sessions.collectAsState()
+    val projects by vm.projects.collectAsState()
+    val projMap by vm.projMap.collectAsState()
+    val projectFilter by vm.projectFilter.collectAsState()
     val ui by vm.ui.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
@@ -175,6 +181,13 @@ fun MainScaffold(app: HermesChatApp) {
             drawerContent = {
                 DrawerContent(
                     sessions = sessions,
+                    projects = projects,
+                    projMap = projMap,
+                    projectFilter = projectFilter,
+                    onNewProject = { vm.createProject(it) },
+                    onSetProjectFilter = { vm.setProjectFilter(it) },
+                    onDeleteProject = { vm.deleteProject(it) },
+                    onAssign = { id, pid -> vm.assignProject(id, pid) },
                     currentId = ui.sessionId,
                     onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
                     onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
@@ -207,6 +220,13 @@ fun MainScaffold(app: HermesChatApp) {
 @Composable
 private fun DrawerContent(
     sessions: List<SessionRow>,
+    projects: List<Project>,
+    projMap: Map<String, String>,
+    projectFilter: String?,
+    onNewProject: (String) -> Unit,
+    onSetProjectFilter: (String?) -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onAssign: (String, String?) -> Unit,
     currentId: String?,
     onNewChat: () -> Unit,
     onSelect: (String) -> Unit,
@@ -220,10 +240,19 @@ private fun DrawerContent(
     var query by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<SessionRow?>(null) }
     var menuRow by remember { mutableStateOf<SessionRow?>(null) }
-    val filtered = remember(sessions, query) {
+    var moveRow by remember { mutableStateOf<SessionRow?>(null) }
+    var projectMenu by remember { mutableStateOf<Project?>(null) }
+    var newProjectDlg by remember { mutableStateOf(false) }
+    var newProjectName by remember { mutableStateOf("") }
+    // Vista: progetto aperto → solo le sue chat; altrimenti le chat non assegnate.
+    val scoped = remember(sessions, projMap, projectFilter) {
+        if (projectFilter == null) sessions.filter { it.id !in projMap }
+        else sessions.filter { projMap[it.id] == projectFilter }
+    }
+    val filtered = remember(scoped, query) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) sessions
-        else sessions.filter {
+        if (q.isEmpty()) scoped
+        else scoped.filter {
             (it.title ?: "").lowercase().contains(q) || (it.preview ?: "").lowercase().contains(q)
         }
     }
@@ -277,6 +306,84 @@ private fun DrawerContent(
             Spacer(Modifier.height(12.dp))
         }
         LazyColumn(Modifier.fillMaxSize().weight(1f)) {
+            if (projectFilter != null) {
+                // Vista progetto: testata per tornare alla lista.
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSetProjectFilter(null) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(projects.firstOrNull { it.id == projectFilter }?.name ?: "Progetto",
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                // Progetti sopra le chat (come ChatGPT / Hermes desktop).
+                if (projects.isNotEmpty()) {
+                    item {
+                        Text("Progetti", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    items(projects, key = { "proj_" + it.id }) { pr ->
+                        val count = projMap.values.count { it == pr.id }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = { onSetProjectFilter(pr.id) },
+                                    onLongClick = { projectMenu = pr },
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Folder, null, Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            Text(pr.name, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (count > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("$count", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { newProjectDlg = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Add, null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Nuovo progetto", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (scoped.isNotEmpty()) {
+                    item {
+                        Text("Chat", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                }
+            }
             groups.forEach { (label, rows) ->
                 item {
                     Text(
@@ -364,6 +471,8 @@ private fun DrawerContent(
                     TextButton(modifier = Modifier.fillMaxWidth(),
                         onClick = { onExport(row.id); menuRow = null }) { Text("Esporta / condividi") }
                     TextButton(modifier = Modifier.fillMaxWidth(),
+                        onClick = { menuRow = null; moveRow = row }) { Text("Sposta in progetto…") }
+                    TextButton(modifier = Modifier.fillMaxWidth(),
                         onClick = { menuRow = null; pendingDelete = row }) {
                         Text("Elimina", color = MaterialTheme.colorScheme.error)
                     }
@@ -371,6 +480,76 @@ private fun DrawerContent(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { menuRow = null }) { Text("Chiudi") } },
+        )
+    }
+
+    // Sposta una sessione in un progetto (o fuori).
+    moveRow?.let { row ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { moveRow = null },
+            title = { Text("Sposta in progetto") },
+            text = {
+                Column {
+                    if (projects.isEmpty()) {
+                        Text("Nessun progetto: crea prima un progetto dal drawer.",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    projects.forEach { pr ->
+                        TextButton(modifier = Modifier.fillMaxWidth(),
+                            onClick = { onAssign(row.id, pr.id); moveRow = null }) {
+                            Text(if (projMap[row.id] == pr.id) "→ ${pr.name} (attuale)" else pr.name)
+                        }
+                    }
+                    if (projMap.containsKey(row.id)) {
+                        TextButton(modifier = Modifier.fillMaxWidth(),
+                            onClick = { onAssign(row.id, null); moveRow = null }) {
+                            Text("Rimuovi dal progetto")
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { moveRow = null }) { Text("Chiudi") } },
+        )
+    }
+
+    // Menu lungo-press su un progetto: eliminazione (le chat restano, non assegnate).
+    projectMenu?.let { pr ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { projectMenu = null },
+            title = { Text(pr.name) },
+            text = { Text("Elimina il progetto? Le chat restano nella lista, senza progetto.") },
+            confirmButton = {
+                TextButton(onClick = { onDeleteProject(pr.id); projectMenu = null }) {
+                    Text("Elimina", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { projectMenu = null }) { Text("Annulla") } },
+        )
+    }
+
+    if (newProjectDlg) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { newProjectDlg = false },
+            title = { Text("Nuovo progetto") },
+            text = {
+                OutlinedTextField(
+                    value = newProjectName,
+                    onValueChange = { newProjectName = it },
+                    singleLine = true,
+                    label = { Text("Nome progetto") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newProjectName.isNotBlank()) {
+                        onNewProject(newProjectName)
+                        newProjectName = ""
+                        newProjectDlg = false
+                    }
+                }) { Text("Crea") }
+            },
+            dismissButton = { TextButton(onClick = { newProjectDlg = false }) { Text("Annulla") } },
         )
     }
 }
@@ -538,24 +717,26 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        var modelMenu by remember { mutableStateOf(false) }
+                        var botMenu by remember { mutableStateOf(false) }
                         val engine by vm.engine.collectAsState()
+                        val bots by vm.bots.collectAsState()
+                        val botProfile by vm.bot.collectAsState()
+                        val botLabel = bots.firstOrNull { it.profile == botProfile }
+                            ?.displayName ?: "Hermes"
                         Box {
                             Row(
                                 Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0x14FFFFFF))
                                     .clickable {
-                                        vm.loadModels(); modelMenu = true
+                                        vm.loadBots(); botMenu = true
                                     }
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    // Priorità al motore reale (misurato), poi eventuale override, poi Auto.
-                                    engine?.model
-                                        ?: ui.model?.takeIf { it.isNotBlank() }?.removePrefix("custom:")
-                                        ?: "Auto",
+                                    // Bot attivo: standard = "Hermes", altrimenti il display_name dell'hub.
+                                    botLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -563,16 +744,26 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             androidx.compose.material3.DropdownMenu(
-                                expanded = modelMenu, onDismissRequest = { modelMenu = false },
+                                expanded = botMenu, onDismissRequest = { botMenu = false },
                             ) {
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Predefinito") },
-                                    onClick = { vm.setModel(null); modelMenu = false },
+                                    text = { Text("Hermes (standard)") },
+                                    onClick = { vm.setBot(""); botMenu = false },
                                 )
-                                vm.models.collectAsState().value.forEach { m ->
+                                bots.filter { !it.hidden && !it.isDefault }.forEach { b ->
                                     androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text(m.removePrefix("custom:")) },
-                                        onClick = { vm.setModel(m); modelMenu = false },
+                                        text = { Text(b.displayName) },
+                                        onClick = { vm.setBot(b.profile); botMenu = false },
+                                    )
+                                }
+                                // Motore reale sotto il picker: informazione, non selezione.
+                                engine?.model?.let { m ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        enabled = false,
+                                        text = {
+                                            Text("motore: $m", style = MaterialTheme.typography.labelSmall)
+                                        },
+                                        onClick = {},
                                     )
                                 }
                             }

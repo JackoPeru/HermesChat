@@ -53,5 +53,11 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
         refreshRuntime()
     }
 
+    /** Cambia il bot attivo ("" = Hermes standard): ricostruisce il client /p/<profile>. */
+    suspend fun saveBot(profile: String) {
+        configStore.saveBot(profile)
+        refreshRuntime()
+    }
+
     override fun appUpdateManager(): AppUpdateManager = updateManager
 }
