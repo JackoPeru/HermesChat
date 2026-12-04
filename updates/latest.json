@@ -1,11 +1,11 @@
 {
-  "versionCode": 110,
-  "versionName": "0.1.0-gh110",
-  "tagName": "hermeschat-110",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-110/HermesChat-110.apk",
-  "assetSize": 66849882,
-  "sha256": "c979b67130c1f75b56d6a7b1bdc6b2a39bcdc0b3d36a33adf06848b70d62bdc8",
-  "signature": "MEUCIEq1hF2mc9bplFY9ryZ/uuqTHu8mCm+q9m/dPwEuIo6yAiEA3erWQ/xlttcNfOf6Kh8ZQCe8SmVUmAmlssMBMcJ0fbc=",
-  "publishedAt": "2026-12-04T18:22:57Z",
-  "notes": ["v110: chip modello mostra il motore reale (engine.model da /metrics), non l'etichetta di config; refresh identità all'avvio e ai poll"]
+  "versionCode": 111,
+  "versionName": "0.1.0-gh111",
+  "tagName": "hermeschat-111",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-111/HermesChat-111.apk",
+  "assetSize": 66948182,
+  "sha256": "2e9c597a85a3161f321b3f067c3b85415db008d3bcb619cf88b05db83c8b6582",
+  "signature": "MEQCIHg4GygYJ4PLodemywM8k0mm3T9emfvxeD1gd81PNzqGAiAWPHxYYh6VfHeDALefpG5h9k6i9n5pQxRL99uep/UdNw==",
+  "publishedAt": "2026-12-04T18:52:26Z",
+  "notes": ["v111: al posto del model picker il bot picker (Hermes standard + specialisti hub via /p/<profile>, mai Kreoda-agent); sezione Progetti nel drawer sopra le chat (create/assign/filtra, locale); rimosso il lock model dalle chat (era la causa del 27B mostrato)"]
 }
