@@ -16,6 +16,9 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
 
     lateinit var configStore: ConfigStore
         private set
+
+    // Messaggio da inviare al primo avvio (test end-to-end: --es first_message).
+    var pendingFirstMessage: String? = null
     lateinit var cacheStore: CacheStore
         private set
     private lateinit var updateManager: AppUpdateManager

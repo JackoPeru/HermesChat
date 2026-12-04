@@ -70,6 +70,12 @@ import java.util.Date
 @Composable
 fun MainScaffold(app: HermesChatApp) {
     val vm: ChatViewModel = viewModel()
+    // Auto-invio di prima (solo test/diagnostica).
+    val pending = app.pendingFirstMessage
+    if (pending != null) {
+        app.pendingFirstMessage = null
+        LaunchedEffect(pending) { vm.send(pending) }
+    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val runtime by app.runtime.collectAsState()

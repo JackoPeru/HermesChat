@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as HermesChatApp
+        app.pendingFirstMessage = intent.getStringExtra("first_message")
         // Supporto test automatico: `am start --es base_url ... --es token ...`
         // precompila la connessione SOLO se mai configurata (setup zero-click per adb).
         lifecycleScope.launch {
