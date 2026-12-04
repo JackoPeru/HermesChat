@@ -1,11 +1,11 @@
 {
-  "versionCode": 104,
-  "versionName": "0.1.0-gh104",
-  "tagName": "hermeschat-104",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-104/HermesChat-104.apk",
+  "versionCode": 105,
+  "versionName": "0.1.0-gh105",
+  "tagName": "hermeschat-105",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-105/HermesChat-105.apk",
   "assetSize": 66618453,
-  "sha256": "b73854af0c3266ffcb3f86cc98d12ae6f5772da4abd6c0a01ee7737deee2632d",
-  "signature": "MEUCIQDkUcvY+SpLTHx72c9v0s941eIW/AdKPTM+Dm4LbfZgcgIgJqvrZoX5k3y2pZiserQXlXLTUbm62bZs6NNqoh5bp2I=",
-  "publishedAt": "2026-12-04T16:11:20Z",
-  "notes": ["Force true-black theme (no follow-system); chips: emptyBackdrop to avoid self-layer stack overflow", "v103: true-black theme + Apple-style liquid glass (backdrop 1.0.6)"]
+  "sha256": "519f31895bebb95f0556dfb23bef6f816c4dfdcb9bddd25d52f81104bc82c53e",
+  "signature": "MEUCIC+tetq2d+oFTkXffPEGFchZugkDZXRJRALW/5uo62NOAiEAwvm0S18aYoW/BjpnENvF68cC1gGP+5eNpuLiAZ9257c=",
+  "publishedAt": "2026-12-04T16:26:48Z",
+  "notes": ["v105: fix testo nero su nero (contentColor globale), glass più visibile su Android <13 (gloss+edge disegnati)"]
 }
