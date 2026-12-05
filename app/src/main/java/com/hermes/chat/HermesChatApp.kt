@@ -1,6 +1,9 @@
 package com.hermes.chat
 
 import android.app.Application
+import coil.Coil
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.hermes.chat.update.AppUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
 
 data class AppRuntime(val client: GatewayClient, val config: AppConfig)
 
@@ -70,6 +74,7 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
         super.onCreate()
         configStore = ConfigStore(this)
         cacheStore = CacheStore(filesDir)
+        installAuthedImageLoader()
         updateManager = AppUpdateManager(this)
         updateManager.ensureBackgroundChecksConfigured()
         appScope.launch { _settings.value = configStore.loadSettings() }
@@ -78,7 +83,34 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
 
     suspend fun refreshRuntime() {
         val cfg = configStore.load()
+        mediaToken = if (cfg.configured) cfg.token else null
         _runtime.value = if (cfg.configured) AppRuntime(GatewayClient(cfg), cfg) else null
+    }
+
+    // Immagini allegate nella history: il gateway le serve dal media proxy (/v1/media/...), che
+    // risponde 401 senza Bearer. Il client Coil globale condivide il token già usato da GatewayClient.
+    @Volatile private var mediaToken: String? = null
+
+    private fun installAuthedImageLoader() {
+        Coil.setImageLoader(object : ImageLoaderFactory {
+            override fun newImageLoader(): ImageLoader =
+                ImageLoader.Builder(this@HermesChatApp)
+                    .okHttpClient {
+                        OkHttpClient.Builder()
+                            .addInterceptor { chain ->
+                                val token = mediaToken
+                                val request = chain.request()
+                                if (token != null && request.url.encodedPath.contains("/v1/media/")) {
+                                    chain.proceed(request.newBuilder()
+                                        .header("Authorization", "Bearer $token").build())
+                                } else {
+                                    chain.proceed(request)
+                                }
+                            }
+                            .build()
+                    }
+                    .build()
+        })
     }
 
     suspend fun saveConfig(base: String, token: String) {
