@@ -487,27 +487,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumePrefill() { _prefill.value = null }
 
-    /** Riconcilia la UI con la storia del server dopo uno stream chiuso/interrotto. */
+    /** Riconcilia la UI con la storia del server dopo uno stream chiuso/interrotto.
+     *  Retry con backoff ~40s: un riavvio hub (drain+boot) dura ~30s e il banner
+     *  al primo errore connessione era solo rumore — l'hub torna da solo, la
+     *  riconciliazione deve aspettare lui, non il contrario. */
     fun resyncMessages() {
         val id = _ui.value.sessionId ?: return
         if (_ui.value.chat.running) return
         val c = client() ?: return
         viewModelScope.launch {
-            runCatching { c.listMessages(id) }.onSuccess { rows ->
-                withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
-                _ui.update { if (it.sessionId == id && !it.chat.running) it.copy(chat = Reducer.seeded(rows)) else it }
-            }.onFailure { e ->
-                // Silenziare del tutto lasciava la UI divergente dal server senza spiegazioni.
-                _ui.update { if (it.sessionId == id) it.copy(banner = "Riconciliazione storia fallita: ${errorText(e)}") else it }
+            var last: Throwable? = null
+            for (delayMs in longArrayOf(0, 3_000, 7_000, 12_000, 20_000)) {
+                if (delayMs > 0) delay(delayMs)
+                if (_ui.value.sessionId != id || _ui.value.chat.running) return@launch
+                val attempt = runCatching { withContext(Dispatchers.IO) { c.listMessages(id) } }
+                if (attempt.isSuccess) {
+                    val rows = attempt.getOrThrow()
+                    withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
+                    _ui.update { if (it.sessionId == id && !it.chat.running) it.copy(chat = Reducer.seeded(rows), banner = null) else it }
+                    return@launch
+                }
+                last = attempt.exceptionOrNull()
             }
+            // Silenziare del tutto lasciava la UI divergente dal server senza spiegazioni.
+            _ui.update { if (it.sessionId == id) it.copy(banner = "Riconciliazione storia fallita: ${errorText(last ?: RuntimeException("sync non riuscita"))}") else it }
         }
     }
 
     /**
      * Watchdog SSE: con readTimeout=0 un TCP mezzo morto (wi-fi che crolla, sleep
      * profondo) può non produrre mai onFailure → la UI resta "in esecuzione" per
-     * sempre. Se non arriva NESSUN evento (heartbeat incluso) per 90s, chiude lo
-     * stream, assesta lo stato e riconcilia dalla storia.
+     * sempre. Se non arriva NESSUN evento per 15 MINUTI, chiude lo stream, assesta
+     * lo stato e riconcilia dalla storia.
+     *
+     * 15min e non 90s: l'hub tiene viva la connessione con commenti SSE
+     * (": keepalive"), che okhttp EventSource non riporta a onEvent — durante un
+     * tool lungo o una compattazione il canale è sano ma per l'app è silenzio, e
+     * 90s tagliava turni perfettamente vivi (raptus del 2026-12-05). Un hub
+     * davvero morto chiude il TCP e arriva subito via onFailure; il watchdog resta
+     * solo la rete di sicurezza per TCP a metà.
      */
     private fun startWatchdog(sid: String) {
         streamWatchdog?.cancel()
@@ -516,7 +534,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(5_000)
                 val st = _ui.value
                 if (!st.chat.running || st.sessionId != sid) break
-                if (System.currentTimeMillis() - st.chat.lastActivityTs > 90_000) {
+                if (System.currentTimeMillis() - st.chat.lastActivityTs > 900_000) {
                     closeStream()
                     _ui.update { s ->
                         val settled = s.chat.items.map {
