@@ -1,11 +1,11 @@
 {
-  "versionCode": 119,
-  "versionName": "0.1.0-gh119",
-  "tagName": "hermeschat-119",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-119/HermesChat-119.apk",
-  "assetSize": 4055687,
-  "sha256": "e4e2535d500710fa3d671ccc6bb7d4aac07216d50da2716fef7504ac415ce386",
-  "signature": "MEYCIQCaMASi/TndIJvAvYCscTVoIjEC9cLvRuxe+2VW+nPJ2AIhAM56wQgW9pYzflUe8TawaLVDIOZz0C6fltyGK3AtZ/T1",
-  "publishedAt": "2026-12-05T21:57:52Z",
-  "notes": ["History immagini: Coil autenticato sul media proxy (Bearer condiviso con GatewayClient)"]
+  "versionCode": 120,
+  "versionName": "0.1.0-gh120",
+  "tagName": "hermeschat-120",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-120/HermesChat-120.apk",
+  "assetSize": 4072071,
+  "sha256": "9e3fb74c407117e4af5811dcf49e3d9da19dc874815003d551071b59873cec9e",
+  "signature": "MEQCIECNdaOFibsFr+eV55PxUzknqOMF7i7gL+3Qvh9H25PNAiBUmtqCgCHArK5wR7u+b0ZD7qrv172sERKwqd/i/s45Og==",
+  "publishedAt": "2026-12-05T23:37:18Z",
+  "notes": ["Fix build: authed() su Request.Builder separato, overload padding del menu slash", "Menu / in ChatInput: catalogo comandi da GET /api/commands (skills + comandi di controllo)"]
 }
