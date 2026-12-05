@@ -107,8 +107,8 @@ class GatewayClient(config: AppConfig) {
 
     /** GET /api/commands — catalogo dei comandi slash per il menu "/" del composer. */
     suspend fun listCommands(): List<SlashRow> = withContext(Dispatchers.IO) {
-        val body = execute(authed(Request.Builder().url(url("api/commands")).build()))
-        ApiJson.json.decodeFromString(SlashCatalog.serializer(), body).commands
+        val req = authed(Request.Builder().url(url("api/commands"))).build()
+        ApiJson.json.decodeFromString(SlashCatalog.serializer(), execute(req)).commands
     }
 
     /**

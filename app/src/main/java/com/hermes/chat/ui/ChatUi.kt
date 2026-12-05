@@ -830,7 +830,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, bottom = 96.dp)
+                        .padding(start = 14.dp, end = 14.dp, bottom = 96.dp)
                         .heightIn(max = 280.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xF2101014),
