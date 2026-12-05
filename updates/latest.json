@@ -1,11 +1,11 @@
 {
-  "versionCode": 113,
-  "versionName": "0.1.0-gh113",
-  "tagName": "hermeschat-113",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-113/HermesChat-113.apk",
-  "assetSize": 3582929,
-  "sha256": "9adf486055c87d62e78135e48951d6902ea5fa376a086000ccf58786e97a2757",
-  "signature": "MEUCIQDoySdRZAdjYh+PFWw00+C0//rMrYK6XjnFK410OgRSnwIgeooPX4X59BQ6/bi9cffpKyL3lsgkNn7qov4elMMt2cU=",
-  "publishedAt": "2026-12-04T21:41:22Z",
-  "notes": ["branding: logo Emblema di Ermes vettorializzato (ic_mark + foreground launcher)", "pipeline release: build release+R8 (−94% APK), proguard minimale per kotlinx.serialization"]
+  "versionCode": 114,
+  "versionName": "0.1.0-gh114",
+  "tagName": "hermeschat-114",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-114/HermesChat-114.apk",
+  "assetSize": 3595985,
+  "sha256": "20c1dbc2fe0253d5191bfdaba3d29486d89fb3c24923ad0f9bedf7f58bdf27c9",
+  "signature": "MEYCIQDdD5jFno+q+Z0x/tcCR5xYFnI+Eq42mTkRkDPwR+lbbQIhALOuF5K4+l1wEa7ULcW205oCJkccXRZKO4r2dhKeCGKM",
+  "publishedAt": "2026-12-05T14:36:47Z",
+  "notes": ["Miglioramenti e rifiniture."]
 }
