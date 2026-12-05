@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.sse.EventSource
 import java.io.File
 
@@ -48,9 +50,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val ttsPlaying: StateFlow<String?> = _ttsPlaying.asStateFlow()
 
     private var eventSource: EventSource? = null
-    private val incoming = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 2048)
+    private val incoming = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 65536)
     private var refreshJob: Job? = null
+    private var streamWatchdog: Job? = null
     private var player: MediaPlayer? = null
+    private var ttsFile: File? = null
+    // Epoch della lista sessioni: un fetch partito con un bot/config vecchio non deve
+    // sovrascrivere la lista del bot corrente (race observable → drawer che cambia da solo).
+    private var sessionsEpoch = 0
 
     // Telemetria engine (contatori reali da /v1/engine/metrics): null = niente numeri.
     private var telemetryJob: Job? = null
@@ -89,6 +96,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     telemetryJob?.cancel()
                     _liveGen.value = null
                     attachRunMetrics()
+                    if (ev.type == "run.failed") {
+                        _ui.update { it.copy(banner = it.chat.error ?: "Il run è fallito sul server.") }
+                    }
                     if (ev.type == "run.completed") maybeAutoSpeak()
                 }
             }
@@ -165,13 +175,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSessions() {
         val c = client() ?: return
+        val ep = sessionsEpoch
         viewModelScope.launch {
             runCatching { c.listSessions() }
                 .onSuccess { rows ->
-                    _sessions.value = rows
-                    hermesApp.cacheStore.saveSessions(rows)
+                    // Risposta obsoleta (bot cambiato nel frattempo): scarta.
+                    if (ep != sessionsEpoch) return@onSuccess
+                    val valid = rows.filter { it.id.isNotBlank() }
+                    _sessions.value = valid
+                    hermesApp.cacheStore.saveSessions(valid)
                 }
-                .onFailure { e -> _ui.update { it.copy(banner = errorText(e)) } }
+                .onFailure { e -> if (ep == sessionsEpoch) _ui.update { it.copy(banner = errorText(e)) } }
         }
     }
 
@@ -184,11 +198,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Registro bot hub (GET /v1/hub/bots): standard + specialisti per il picker. */
+    private var botsLoading = false
     fun loadBots() {
         val c = client() ?: return
-        if (_bots.value.isNotEmpty()) return
+        if (_bots.value.isNotEmpty() || botsLoading) return
+        botsLoading = true
         viewModelScope.launch {
-            runCatching { c.hubBots() }.onSuccess { _bots.value = it }
+            try { runCatching { c.hubBots() }.onSuccess { _bots.value = it } }
+            finally { botsLoading = false }
         }
     }
 
@@ -199,6 +216,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun setBot(profile: String) {
         if (profile == _bot.value) return
         _bot.value = profile
+        sessionsEpoch++
         _sessions.value = emptyList()
         // La cache sessioni è della lista corrente: con un altro bot non vale più.
         hermesApp.cacheStore.clearSessions()
@@ -213,17 +231,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSession(id: String) {
         closeStream()
-        val cached = hermesApp.cacheStore.loadMessages(id)
         val row = _sessions.value.firstOrNull { it.id == id }
         _ui.value = ChatScreenState(
             sessionId = id, sessionTitle = row?.title,
-            chat = cached?.let { Reducer.seeded(it) } ?: ChatUiState(), loading = true,
+            chat = ChatUiState(), loading = true,
         )
         val c = client() ?: return
         viewModelScope.launch {
+            // Cache letta su IO (file potenzialmente grandi): prima paint, poi rete.
+            val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadMessages(id) }
+            if (cached != null) {
+                _ui.update { if (it.sessionId == id && it.chat.items.isEmpty()) it.copy(chat = Reducer.seeded(cached)) else it }
+            }
             runCatching { c.listMessages(id) }
                 .onSuccess { rows ->
-                    hermesApp.cacheStore.saveMessages(id, rows)
+                    withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
                     _ui.update { if (it.sessionId == id) it.copy(chat = Reducer.seeded(rows), loading = false) else it }
                 }
                 .onFailure { e ->
@@ -290,7 +312,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _projMap.update { m -> m.filterKeys { it !in ids } }
         persistProjects()
         viewModelScope.launch {
-            ids.forEach { id -> runCatching { c.deleteSession(id) } }
+            val failed = ids.count { id -> runCatching { c.deleteSession(id) }.isFailure }
+            if (failed > 0) {
+                _ui.update { it.copy(banner = "$failed di ${ids.size} chat non eliminate (il resto sì): lista ricaricata dal server.") }
+            }
             refreshSessions()
         }
     }
@@ -337,9 +362,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String, attachments: List<String> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
-        var sid = _ui.value.sessionId
         viewModelScope.launch {
             val c = client() ?: run { _ui.update { it.copy(banner = "Gateway non configurato.") }; return@launch }
+            // sid letto DENTRO il coroutine: se l'utente ha cambiato sessione mentre
+            // lo start era in coda, si scrive in quella giusta.
+            var sid = _ui.value.sessionId
             if (sid == null) {
                 runCatching { c.createSession(trimmed.ifEmpty { "Chat da HermesChat" }.take(48)).also { row ->
                     _sessions.update { listOf(row) + it.filterNot { s -> s.id == row.id } }
@@ -370,9 +397,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             ChatService.start(getApplication())
             startTelemetry()
-            eventSource = c.chatStream(sid!!, messageJson,
+            val streamSid = sid!!
+            startWatchdog(streamSid)
+            eventSource = c.chatStream(streamSid, messageJson,
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->
+                    streamWatchdog?.cancel()
+                    // Callback di uno stream vecchio (sessione cambiata nel frattempo): ignora.
+                    if (_ui.value.sessionId != streamSid) return@chatStream
                     if (err != null) _ui.update { it.copy(banner = errorText(err)) }
                     // Lo stream è chiuso: se il run non ha emesso done, assesta lo stato.
                     _ui.update { st ->
@@ -419,8 +451,41 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val c = client() ?: return
         viewModelScope.launch {
             runCatching { c.listMessages(id) }.onSuccess { rows ->
-                hermesApp.cacheStore.saveMessages(id, rows)
+                withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
                 _ui.update { if (it.sessionId == id && !it.chat.running) it.copy(chat = Reducer.seeded(rows)) else it }
+            }.onFailure { e ->
+                // Silenziare del tutto lasciava la UI divergente dal server senza spiegazioni.
+                _ui.update { if (it.sessionId == id) it.copy(banner = "Riconciliazione storia fallita: ${errorText(e)}") else it }
+            }
+        }
+    }
+
+    /**
+     * Watchdog SSE: con readTimeout=0 un TCP mezzo morto (wi-fi che crolla, sleep
+     * profondo) può non produrre mai onFailure → la UI resta "in esecuzione" per
+     * sempre. Se non arriva NESSUN evento (heartbeat incluso) per 90s, chiude lo
+     * stream, assesta lo stato e riconcilia dalla storia.
+     */
+    private fun startWatchdog(sid: String) {
+        streamWatchdog?.cancel()
+        streamWatchdog = viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                val st = _ui.value
+                if (!st.chat.running || st.sessionId != sid) break
+                if (System.currentTimeMillis() - st.chat.lastActivityTs > 90_000) {
+                    closeStream()
+                    _ui.update { s ->
+                        val settled = s.chat.items.map {
+                            if (it.state == "streaming") it.copy(state = "failed") else it
+                        }
+                        s.copy(banner = "Nessun aggiornamento dal server: stream chiuso. Riapro la storia dal server.",
+                            chat = s.chat.copy(items = settled, running = false))
+                    }
+                    resyncMessages()
+                    refreshSessions()
+                    break
+                }
             }
         }
     }
@@ -435,12 +500,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val wav = c.speechBytes(text)
-                val f = File(ctx.cacheDir, "tts.wav")
+                // File unico per riproduzione: niente race sul file fisso tra stop e nuova play.
+                val f = File(ctx.cacheDir, "tts-${System.nanoTime()}.wav")
                 f.writeBytes(wav)
+                ttsFile = f
                 MediaPlayer().apply {
                     setDataSource(f.absolutePath)
-                    setOnCompletionListener { _ttsPlaying.value = null }
-                    setOnErrorListener { _, _, _ -> _ttsPlaying.value = null; true }
+                    setOnCompletionListener { releaseTts(f) }
+                    setOnErrorListener { _, _, _ -> releaseTts(f); true }
                     prepare()
                     start()
                     player = this
@@ -452,17 +519,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun releaseTts(f: File) {
+        runCatching { player?.release() }
+        player = null
+        if (ttsFile === f) ttsFile = null
+        f.delete()
+        _ttsPlaying.value = null
+    }
+
     fun stopTts() {
         runCatching { player?.takeIf { it.isPlaying }?.stop() }
         runCatching { player?.release() }
         player = null
+        ttsFile?.delete()
+        ttsFile = null
         _ttsPlaying.value = null
     }
 
     /** Trascrizione audio dettato (STT on-gateway) → flusso dictation per il composer. */
     fun transcribe(wav: ByteArray) {
         val c = client() ?: return
-        if (wav.size < 4_000) return
+        if (wav.size < 4_000) {
+            _ui.update { it.copy(banner = "Dettatura troppo breve: tieni premuto il microfono e parla.") }
+            return
+        }
         viewModelScope.launch {
             runCatching { c.transcribe(wav) }
                 .onSuccess { text -> if (text.isNotBlank()) _dictation.tryEmit(text.trim()) }
@@ -479,6 +559,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun closeStream() {
+        streamWatchdog?.cancel()
+        streamWatchdog = null
         eventSource?.cancel()
         eventSource = null
     }

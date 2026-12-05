@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
@@ -16,6 +15,10 @@ import androidx.core.app.NotificationCompat
  * lo streaming (EventSource in ViewModel) sopravvive a schermo spento/app in
  * background, come ConversationStreamingService di ChatGPT. Al completamento
  * aggiorna la notifica e si ferma.
+ *
+ * minSdk = 28: niente rami SDK (startForegroundService esiste da 26).
+ * startForeground è wrapped: un crash lì sarebbe un ANR dell'intera app, e la
+ * foreground notification può fallire con policy di notifica dell'utente.
  */
 class ChatService : Service() {
 
@@ -23,19 +26,17 @@ class ChatService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= 26) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
-            )
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_DONE, "Risposte completate", NotificationManager.IMPORTANCE_DEFAULT),
-            )
-        }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_DONE, "Risposte completate", NotificationManager.IMPORTANCE_DEFAULT),
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIF_ID, runningNotification())
+        runCatching { startForeground(NOTIF_ID, runningNotification()) }
         if (intent?.action == ACTION_DONE) {
             if (intent.getBooleanExtra(EXTRA_NOTIFY, true)) notifyDone(intent.getStringExtra(EXTRA_TITLE))
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -82,15 +83,14 @@ class ChatService : Service() {
         private const val EXTRA_NOTIFY = "notify"
 
         fun start(ctx: Context) {
-            val i = Intent(ctx, ChatService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+            ctx.startForegroundService(Intent(ctx, ChatService::class.java))
         }
 
         fun finished(ctx: Context, title: String?, notify: Boolean = true) {
             val i = Intent(ctx, ChatService::class.java).setAction(ACTION_DONE)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_NOTIFY, notify)
-            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+            ctx.startForegroundService(i)
         }
     }
 }

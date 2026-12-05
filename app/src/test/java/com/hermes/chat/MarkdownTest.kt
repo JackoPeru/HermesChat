@@ -41,4 +41,13 @@ class MarkdownTest {
         assertTrue(spans.any { SpanStyle.CODE in it.styles })
         assertTrue(spans.any { it.link == "https://x.y" })
     }
+
+    @Test
+    fun `only safe link schemes become clickable, others stay literal`() {
+        val spans = parseInline("[clic](javascript:void0) e [ok](mailto:a@b.c) e [no](data:text/x,y)")
+        assertTrue("javascript:/data: non devono diventare link",
+            spans.none { it.link != null && (it.link.startsWith("javascript") || it.link.startsWith("data")) })
+        assertTrue(spans.any { it.link == "mailto:a@b.c" })
+        assertTrue(spans.any { it.text.contains("javascript:void0") })
+    }
 }

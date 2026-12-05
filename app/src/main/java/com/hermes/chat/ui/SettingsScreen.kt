@@ -150,22 +150,22 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         "Invia con Invio",
                         "Se disattivi, Invio va a capo e invii dal pulsante.",
                         settings.sendOnEnter,
-                    ) { scope.launch { app.saveSettings(settings.copy(sendOnEnter = it)) } }
+                    ) { scope.launch { app.updateSettings { st -> st.copy(sendOnEnter = it) } } }
                     SwitchRow(
                         "Suggerimenti in home",
                         "Mostra le proposte sulla schermata iniziale vuota.",
                         settings.suggestions,
-                    ) { scope.launch { app.saveSettings(settings.copy(suggestions = it)) } }
+                    ) { scope.launch { app.updateSettings { st -> st.copy(suggestions = it) } } }
                     SwitchRow(
                         "Leggi le risposte automaticamente",
                         "A risposta completata, Hermes la legge ad alta voce.",
                         settings.autoSpeak,
-                    ) { scope.launch { app.saveSettings(settings.copy(autoSpeak = it)) } }
+                    ) { scope.launch { app.updateSettings { st -> st.copy(autoSpeak = it) } } }
                     SwitchRow(
                         "Notifica a risposta pronta",
                         "Avviso quando una risposta finisce in background.",
                         settings.notifyDone,
-                    ) { scope.launch { app.saveSettings(settings.copy(notifyDone = it)) } }
+                    ) { scope.launch { app.updateSettings { st -> st.copy(notifyDone = it) } } }
                 }
 
                 // ----------------------------------------------- aspetto --
@@ -175,13 +175,13 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SegmentOption("Piccolo", settings.fontScale < 0.95f) {
-                                scope.launch { app.saveSettings(settings.copy(fontScale = 0.9f)) }
+                                scope.launch { app.updateSettings { st -> st.copy(fontScale = 0.9f) } }
                             }
                             SegmentOption("Medio", settings.fontScale in 0.95f..1.05f) {
-                                scope.launch { app.saveSettings(settings.copy(fontScale = 1.0f)) }
+                                scope.launch { app.updateSettings { st -> st.copy(fontScale = 1.0f) } }
                             }
                             SegmentOption("Grande", settings.fontScale > 1.05f) {
-                                scope.launch { app.saveSettings(settings.copy(fontScale = 1.15f)) }
+                                scope.launch { app.updateSettings { st -> st.copy(fontScale = 1.15f) } }
                             }
                         }
                     }
@@ -279,7 +279,11 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                                 }
                             }) { Text("Salva") }
                             TextButton(onClick = {
-                                scope.launch { app.saveConfig(base, "") } // token vuoto → torna al setup
+                                scope.launch {
+                                    runCatching { app.saveConfig(base, "") } // token vuoto → torna al setup
+                                        .onSuccess { saved = "Disconnesso." }
+                                        .onFailure { saved = it.message ?: "Errore" }
+                                }
                             }) { Text("Disconnetti") }
                         }
                     }

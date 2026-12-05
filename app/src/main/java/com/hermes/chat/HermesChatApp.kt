@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class AppRuntime(val client: GatewayClient, val config: AppConfig)
@@ -25,8 +26,22 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
         _settings.value = s
     }
 
+    /**
+     * Write-atomico: copia dal valore CORRENTE (non da uno snapshot vecchio).
+     * Due toggle rapidi non si cancellano a vicenda.
+     */
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val updated = _settings.value.let(transform)
+        configStore.saveSettings(updated)
+        _settings.value = updated
+    }
+
     // Messaggio da inviare al primo avvio (test end-to-end: --es first_message).
-    var pendingFirstMessage: String? = null
+    // StateFlow come i deep link: funziona anche su app già in foreground (onNewIntent).
+    private val _pendingFirstMessage = MutableStateFlow<String?>(null)
+    val pendingFirstMessage: StateFlow<String?> = _pendingFirstMessage.asStateFlow()
+    fun submitFirstMessage(m: String?) { _pendingFirstMessage.value = m?.takeIf { it.isNotBlank() } }
+    fun consumeFirstMessage() { _pendingFirstMessage.value = null }
 
     // Deep link pending: "new" oppure "session/<id>" (deep link hermeschat://).
     private val _pendingDeepLink = MutableStateFlow<String?>(null)
@@ -58,7 +73,17 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
     }
 
     suspend fun saveConfig(base: String, token: String) {
-        configStore.save(base, token)
+        val oldBase = configStore.load().baseUrl
+        // La cache messaggi appartiene al gateway vecchio: cambiato host, è spazzatura.
+        if (oldBase.trimEnd('/') != base.trim().trimEnd('/')) cacheStore.clearAll()
+        try {
+            configStore.save(base, token)
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Exception) {
+            // DataStore può lanciare IOException: per la UI è un errore di salvataggio, non un crash.
+            throw IllegalArgumentException("Salvataggio configurazione fallito: ${e.message}")
+        }
         refreshRuntime()
     }
 

@@ -22,6 +22,9 @@ sealed interface Blk {
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
 private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
 private val LINK_RE = Regex("\\[([^\\]]+)]\\(([^)\\s]+)\\)")
+// Solo questi scheme finiscono in un LinkAnnotation cliccabile (UriHandler Android
+// apre intent con essi); tutto il resto resta testo letterale.
+private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")
 
 fun parseMarkdown(src: String): List<Blk> {
     val blocks = mutableListOf<Blk>()
@@ -122,7 +125,14 @@ fun parseInline(src: String): List<Span> {
         }
         when {
             link != null && link.range.first == next -> {
-                spans.add(Span(link.groupValues[1], setOf(SpanStyle.LINK), link.groupValues[2]))
+                val url = link.groupValues[2]
+                val scheme = url.substringBefore("://", url.substringBefore(':')).lowercase()
+                if (scheme in SAFE_LINK_SCHEMES) {
+                    spans.add(Span(link.groupValues[1], setOf(SpanStyle.LINK), url))
+                } else {
+                    // Scheme non allowato (javascript:, data:): niente UriHandler, testo plain.
+                    spans.add(Span(link.value))
+                }
                 // il match è relativo alla stringa PRE trim del prefisso: conversione offset
                 rest = rest.substring(link.range.last - next + 1)
             }

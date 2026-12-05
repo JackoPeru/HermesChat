@@ -35,9 +35,10 @@ object Reducer {
     /** Mappa per-riga preservando il role reale del server (testo + immagini). */
     fun historyItems(msgs: List<MsgRow>): List<UiMsg> =
         msgs.filter { it.role == "user" || it.role == "assistant" }
-            .map { row ->
+            .mapIndexed { i, row ->
                 UiMsg(
-                    id = "hist-${row.id}", role = row.role, text = textOf(row.content),
+                    // Suffisso d'indice: se il gateway omette/duplica l'id, la chiave UI resta unica.
+                    id = "hist-${row.id}-$i", role = row.role, text = textOf(row.content),
                     ts = row.timestamp, attachments = imagesOf(row.content),
                 )
             }
@@ -73,7 +74,7 @@ object Reducer {
                 it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
             }
             val next = if (idx < 0) {
-                state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live", role = "assistant", text = delta, state = "streaming"))
+                state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live-${state.items.size}", role = "assistant", text = delta, state = "streaming"))
             } else {
                 val updated = state.items.toMutableList()
                 updated[idx] = updated[idx].let { it.copy(text = it.text + delta) }
@@ -108,7 +109,7 @@ object Reducer {
                 .takeIf { it >= 0 }
                 ?: state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
             if (idx < 0) {
-                if (!full.isNullOrBlank()) state.copy(items = state.items + UiMsg(id = id ?: "assistant-done", role = "assistant", text = full)) else state
+                if (!full.isNullOrBlank()) state.copy(items = state.items + UiMsg(id = id ?: "assistant-done-${state.items.size}", role = "assistant", text = full)) else state
             } else {
                 val updated = state.items.toMutableList()
                 val cur = updated[idx]
@@ -120,6 +121,15 @@ object Reducer {
         "run.completed" -> {
             val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
             state.copy(items = settled, running = false)
+        }
+
+        // Run interrotto/fallito dal server: assesta lo stato, tiene il partial. Senza questo
+        // la UI resta "in esecuzione" per sempre (l'utente deve chiudere e riaprire la chat).
+        "run.failed", "run.cancelled" -> {
+            val settled = state.items.map {
+                if (it.state == "streaming") it.copy(state = "failed") else it
+            }
+            state.copy(items = settled, running = false, error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }
 
         "error" -> state.copy(error = ev.text ?: ev.preview ?: "errore dal server")

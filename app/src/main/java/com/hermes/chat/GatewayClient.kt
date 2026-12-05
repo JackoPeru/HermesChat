@@ -24,7 +24,9 @@ class GatewayClient(config: AppConfig) {
     private val root = config.baseUrl
     // Bot diverso da standard: tutte le route chat/sessione si ripetono sotto
     // /p/<profile>/ (route mirror del gateway); host-level route restano su root.
-    private val base = root + (config.botProfile.takeIf { it.isNotBlank() }?.let { "p/$it/" } ?: "")
+    // I segmenti si aggiungono via HttpUrl (addPathSegment) così un profilo con
+    // "/" o "%" non sposta/scompone le route.
+    private val profileSegs = config.botProfile.takeIf { it.isNotBlank() }?.let { listOf("p", it) } ?: emptyList()
     private val token = config.token
 
     private val api: OkHttpClient = OkHttpClient.Builder()
@@ -38,7 +40,9 @@ class GatewayClient(config: AppConfig) {
         .build()
 
     private fun url(path: String, query: Map<String, String> = emptyMap()) =
-        (base + path).toHttpUrl().newBuilder().apply {
+        root.toHttpUrl().newBuilder().apply {
+            profileSegs.forEach { addPathSegment(it) }
+            path.split('/').forEach { addPathSegment(it) }
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
 
@@ -150,15 +154,6 @@ class GatewayClient(config: AppConfig) {
     suspend fun hubBots(): List<BotInfo> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/hub/bots"))).build()
         botsOf(ApiJson.json.parseToJsonElement(execute(req)))
-    }
-
-    /** GET /v1/models → id dei profili agente (per il model picker). */
-    suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
-        val body = execute(authed(Request.Builder().url(urlRoot("v1/models"))).build())
-        ApiJson.json.parseToJsonElement(body).let { root ->
-            (root as? kotlinx.serialization.json.JsonObject)
-                ?.get("data") as? kotlinx.serialization.json.JsonArray ?: return@withContext emptyList()
-        }.mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.get("id")?.let { id -> (id as? kotlinx.serialization.json.JsonPrimitive)?.content } }
     }
 
     /** PATCH /api/sessions/{id}: rinomina e/o fissa. Campi non toccati omessi. */

@@ -9,7 +9,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 /**
  * DTO del gateway Hermes (api_server.py). Forme reale catturata da fixture live
@@ -18,12 +17,15 @@ import kotlinx.serialization.json.longOrNull
  * al top level). ignoreUnknownKeys per robustezza su campi aggiunti lato server.
  */
 object ApiJson {
-    val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    // ignoreUnknownKeys + isLenient + coerceInputValues: campi extra, numeri
+    // stringificati o null su campi con default non devono far fallire il parse
+    // dell'intera lista sessioni.
+    val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 }
 
 @Serializable
 data class SessionRow(
-    val id: String,
+    val id: String = "",
     val title: String? = null,
     val preview: String? = null,
     val source: String? = null,
@@ -121,10 +123,6 @@ fun parseSseData(raw: String): StreamEvent? {
     )
 }
 
-/** Il campo `id` dei messaggi history può essere numerico o stringa. */
-@Suppress("unused")
-private fun JsonObject.longId(): Long? = (this["id"] as? JsonPrimitive)?.longOrNull
-
 // ------------------------------------------------------------- hub bots --
 
 /**
@@ -140,8 +138,8 @@ fun botsOf(el: JsonElement?): List<BotInfo> =
         BotInfo(
             profile = p,
             displayName = primText(o["display_name"])?.takeIf { it.isNotBlank() } ?: p,
-            isDefault = primText(o["is_default"]) == "true",
-            hidden = primText(o["hidden"]) == "true",
+            isDefault = (o["is_default"] as? JsonPrimitive)?.booleanOrNull == true,
+            hidden = (o["hidden"] as? JsonPrimitive)?.booleanOrNull == true,
         )
     } ?: emptyList()
 

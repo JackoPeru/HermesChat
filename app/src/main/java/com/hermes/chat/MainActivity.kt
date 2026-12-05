@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as HermesChatApp
-        app.pendingFirstMessage = intent.getStringExtra("first_message")
+        app.submitFirstMessage(intent.getStringExtra("first_message"))
         handleDeepLink(app, intent)
         if (Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDeepLink(application as HermesChatApp, intent)
+        val app = application as HermesChatApp
+        app.submitFirstMessage(intent.getStringExtra("first_message"))
+        handleDeepLink(app, intent)
     }
 
     private fun handleDeepLink(app: HermesChatApp, intent: Intent?) {

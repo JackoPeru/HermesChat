@@ -93,4 +93,33 @@ class StreamReducerTest {
         assertEquals("failed", msg.state)
         assertEquals("metà", msg.text)
     }
+
+    @Test
+    fun `run failed settles streaming message as failed and surfaces the error`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r9"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "metà", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "run.failed", text = "model load error"))
+
+        assertFalse("run.failed deve chiudere il run", state.running)
+        val msg = state.items.first { it.role == "assistant" }
+        assertEquals("failed", msg.state)
+        assertEquals("metà", msg.text)
+        assertEquals("model load error", state.error)
+    }
+
+    @Test
+    fun `run cancelled stops running, keeps partial, invents no error`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r10"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "parity", messageId = "m2"))
+        state = Reducer.apply(state, StreamEvent(type = "run.cancelled"))
+
+        assertFalse(state.running)
+        val msg = state.items.first { it.role == "assistant" }
+        assertEquals("failed", msg.state)
+        assertEquals("parity", msg.text)
+        assertEquals(null, state.error)
+    }
 }
