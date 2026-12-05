@@ -88,4 +88,26 @@ class ModelsParseTest {
         assertEquals(null, parseSseData("not json"))
         assertEquals(null, parseSseData("""{"delta":"senza type"}"""))
     }
+
+    @Test
+    fun `hub notices page parses the real watcher payload`() {
+        // Forma reale di GET /v1/hub/notifications?unread=1 per i job cron
+        // (payload flat scritto da cron_notify_watcher.py).
+        val page = ApiJson.json.decodeFromString(
+            NoticesPage.serializer(),
+            """{"items":[{"id":"hub_notif_1","title":"Cron completato: night-hunt · hacker",
+                "body":"Trovate 3 bounty.","created_at":1764898000.0,"severity":"info",
+                "source":"cron-notify-watcher","automation_id":"d412377b4d61",
+                "payload":{"session_id":"sess_abc","profile":"hacker","execution_id":"e1","status":"completed"}},
+               {"id":"hub_notif_2","message":"senza payload","created_at":null}]}""",
+        )
+        assertEquals(2, page.items.size)
+        val a = page.items[0]
+        assertEquals("sess_abc", a.payload?.session_id)
+        assertEquals("hacker", a.payload?.profile)
+        assertEquals(1764898000.0, a.created_at!!, 0.001)
+        // Item senza payload/creato null: defaults, niente crash.
+        assertEquals(null, page.items[1].payload?.session_id)
+        assertEquals(null, page.items[1].created_at)
+    }
 }

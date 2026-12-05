@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import androidx.core.net.toUri
 import androidx.core.app.NotificationCompat
 
 /**
@@ -26,24 +27,24 @@ class ChatService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_DONE, "Risposte completate", NotificationManager.IMPORTANCE_DEFAULT),
-        )
+        ensureChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DONE) {
+            // Il segnale di fine run può RIAVVIARE un servizio già morto: chiamare
+            // startForeground qui mostrerebbe per un istante la notifica fantasma
+            // "Hermes sta rispondendo" per poi rimuoverla. Si notifica e basta.
+            if (intent.getBooleanExtra(EXTRA_NOTIFY, true)) {
+                postDone(this, intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_SESSION))
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (runCatching { startForeground(NOTIF_ID, runningNotification()) }.isFailure) {
             // startForeground fallito dopo startForegroundService: senza FGS il sistema
             // ammazza il processo con RemoteServiceException. Meglio fermarsi puliti.
-            stopSelf()
-        }
-        if (intent?.action == ACTION_DONE) {
-            if (intent.getBooleanExtra(EXTRA_NOTIFY, true)) notifyDone(intent.getStringExtra(EXTRA_TITLE))
-            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
         return START_NOT_STICKY
@@ -59,32 +60,17 @@ class ChatService : Service() {
     }
 
     private fun runningNotification(): Notification {
-        val builder = NotificationCompat.Builder(this, CHANNEL_RUN)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        return NotificationCompat.Builder(this, CHANNEL_RUN)
+            // smallIcon deve essere una silhouette monocromatica: ic_launcher nel
+            // status bar diventa una macchia bianca. ic_mark è il logo vettoriale.
+            .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle("Hermes sta rispondendo")
             .setContentText("Lo streaming continua anche con l'app in background.")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(openAppIntent())
-        return builder.build()
-    }
-
-    private fun notifyDone(title: String?) {
-        val n = NotificationCompat.Builder(this, CHANNEL_DONE)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Risposta completata")
-            .setContentText(title ?: "Apri HermesChat per leggerla")
-            .setAutoCancel(true)
-            .setContentIntent(openAppIntent())
+            .setContentIntent(openAppIntent(this, 0, null))
             .build()
-        getSystemService(NotificationManager::class.java).notify(DONE_NOTIF_ID, n)
     }
-
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 0,
-        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
 
     companion object {
         private const val CHANNEL_RUN = "hermes_run"
@@ -93,7 +79,45 @@ class ChatService : Service() {
         private const val DONE_NOTIF_ID = 43
         private const val ACTION_DONE = "com.hermes.chat.RUN_DONE"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_SESSION = "session"
         private const val EXTRA_NOTIFY = "notify"
+
+        fun ensureChannels(ctx: Context) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_DONE, "Risposte completate", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+
+        /**
+         * Notifica "risposta completata". La sessione è nell'extra: il tap apre
+         * diretta la chat completata (deep link hermeschat://session/<id>), non la home.
+         */
+        fun postDone(ctx: Context, title: String?, sessionId: String?) {
+            val n = NotificationCompat.Builder(ctx, CHANNEL_DONE)
+                .setSmallIcon(R.drawable.ic_mark)
+                .setContentTitle("Risposta completata")
+                .setContentText(title ?: "Apri HermesChat per leggerla")
+                .setAutoCancel(true)
+                .setContentIntent(openAppIntent(ctx, DONE_NOTIF_ID, sessionId))
+                .build()
+            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(DONE_NOTIF_ID, n) }
+        }
+
+        private fun openAppIntent(ctx: Context, requestCode: Int, sessionId: String?): PendingIntent {
+            val i = Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // requestCode distinto: due PendingIntent con lo stesso code e
+            // FLAG_UPDATE_CURRENT si sovrascrivono e il tap aprirebbe l'intenta sbagliata.
+            if (sessionId != null) i.data = "hermeschat://session/$sessionId".toUri()
+            return PendingIntent.getActivity(
+                ctx, requestCode, i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         fun start(ctx: Context) {
             // Da background (Android 12+) startForegroundService può lanciare
@@ -101,11 +125,20 @@ class ChatService : Service() {
             runCatching { ctx.startForegroundService(Intent(ctx, ChatService::class.java)) }
         }
 
-        fun finished(ctx: Context, title: String?, notify: Boolean = true) {
+        fun finished(ctx: Context, sessionId: String?, title: String?, notify: Boolean = true) {
             val i = Intent(ctx, ChatService::class.java).setAction(ACTION_DONE)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_SESSION, sessionId)
                 .putExtra(EXTRA_NOTIFY, notify)
-            runCatching { ctx.startForegroundService(i) }
+            // Se il servizio non c'è più (timeout FGS di Android 15, uccisione di
+            // sistema) startForegroundService può essere rifiutato da Android 12+:
+            // la notifica di fine run non deve andarci persa, si posta diretta.
+            if (runCatching { ctx.startForegroundService(i) }.isFailure) {
+                if (notify) {
+                    ensureChannels(ctx)
+                    postDone(ctx, title, sessionId)
+                }
+            }
         }
     }
 }

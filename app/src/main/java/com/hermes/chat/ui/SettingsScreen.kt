@@ -71,6 +71,13 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Se l'utente accende "Notifica a risposta pronta" ma non ha il permesso
+    // POST_NOTIFICATIONS (Android 13+), la notifica non uscirebbe mai: chiediamolo qui,
+    // che è il punto in cui ha appena espresso l'intenzione.
+    val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { /* esito non bloccante: il toggle resta, la notifica dipende dal permesso */ }
     val settings by app.settings.collectAsState()
     val engine by vm.engine.collectAsState()
     val runtime by app.runtime.collectAsState()
@@ -165,7 +172,21 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         "Notifica a risposta pronta",
                         "Avviso quando una risposta finisce in background.",
                         settings.notifyDone,
-                    ) { scope.launch { app.updateSettings { st -> st.copy(notifyDone = it) } } }
+                    ) { on ->
+                        scope.launch { app.updateSettings { st -> st.copy(notifyDone = on) } }
+                        if (on && android.os.Build.VERSION.SDK_INT >= 33 &&
+                            androidx.core.content.ContextCompat.checkSelfPermission(
+                                context, android.Manifest.permission.POST_NOTIFICATIONS,
+                            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    SwitchRow(
+                        "Avvisi dei bot (cron)",
+                        "Notifiche dei job pianificati e degli specialisti, anche a app chiusa.",
+                        settings.hubNotices,
+                    ) { scope.launch { app.updateSettings { st -> st.copy(hubNotices = it) } } }
                 }
 
                 // ----------------------------------------------- aspetto --

@@ -54,6 +54,25 @@ data class MsgRow(
 @Serializable
 data class MessagesPage(val data: List<MsgRow> = emptyList())
 
+// Inbox hub (/v1/hub/notifications): forma reale di GET ?unread=1 (items + payload
+// flat scritto dal watcher cron: session_id + profile del run).
+@Serializable
+data class NoticePayload(val session_id: String? = null, val profile: String? = null)
+
+@Serializable
+data class NoticeRow(
+    val id: String = "",
+    val title: String? = null,
+    val body: String? = null,
+    val message: String? = null,
+    val created_at: Double? = null,
+    val severity: String? = null,
+    val payload: NoticePayload? = null,
+)
+
+@Serializable
+data class NoticesPage(val items: List<NoticeRow> = emptyList())
+
 /**
  * Estrae testo da content plain o multimodale (array di parti {type:text}).
  */

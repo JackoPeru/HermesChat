@@ -3,6 +3,8 @@ package com.hermes.chat
 import android.app.Application
 import android.media.MediaPlayer
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,9 +14,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.sse.EventSource
 import java.io.File
 
@@ -125,6 +129,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(2_000)
             }
         }
+        // Inbox hub: mentre l'app è viva gli avvisi di cron/bot arrivano in <1 minuto
+        // (a app chiusa copre il worker a 15 min). read_at è server-side, quindi
+        // loop e worker non consegnano mai doppioni.
+        viewModelScope.launch {
+            delay(10_000)
+            while (true) {
+                if (hermesApp.settings.value.hubNotices) {
+                    client()?.let { HubNotifier.pollAndNotify(hermesApp, it) }
+                }
+                delay(60_000)
+            }
+        }
     }
 
     /** Polling del motore mentre il run è in corso: tok/s live reale (niente stime). */
@@ -233,15 +249,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun openSession(id: String) {
+    fun openSession(id: String, profile: String? = null) {
         closeStream()
+        // Deep link da una notifica di un altro bot: seleziona il bot PRIMA di leggere,
+        // altrimenti la sessione viene cercata col client sbagliato (chat vuota).
+        if (!profile.isNullOrBlank() && profile != _bot.value) setBot(profile)
         val row = _sessions.value.firstOrNull { it.id == id }
         _ui.value = ChatScreenState(
             sessionId = id, sessionTitle = row?.title,
             chat = ChatUiState(), loading = true,
         )
-        val c = client() ?: return
         viewModelScope.launch {
+            val target = profile?.takeIf { it.isNotBlank() } ?: _bot.value
+            val c = withTimeoutOrNull(5_000) {
+                hermesApp.runtime.first { it != null && it.config.botProfile == target }?.client
+            } ?: client() ?: return@launch
             // Cache letta su IO (file potenzialmente grandi): prima paint, poi rete.
             val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadMessages(id) }
             if (cached != null) {
@@ -437,10 +459,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     ChatService.finished(
                         getApplication(),
+                        streamSid,
                         _ui.value.sessionTitle ?: _ui.value.chat.items.lastOrNull { it.role == "assistant" }?.text?.take(80),
-                        // Notifica "completata" solo se il run è davvero andato a buon fine:
-                        // con errore o run.failed sarebbe fuorviante (c'è già il banner).
-                        notify = hermesApp.settings.value.notifyDone && err == null && _ui.value.chat.error == null,
+                        // Notifica "completata" solo se il run è davvero andato a buon fine
+                        // (con errore o run.failed è fuorviante: c'è già il banner) e solo se
+                        // l'app NON è in primo piano: se l'utente sta guardando lo streaming
+                        // la notifica è solo rumore.
+                        notify = hermesApp.settings.value.notifyDone && err == null &&
+                            _ui.value.chat.error == null &&
+                            !ProcessLifecycleOwner.get().lifecycle.currentState
+                                .isAtLeast(Lifecycle.State.STARTED),
                     )
                 })
         }

@@ -30,7 +30,8 @@ data class AppSettings(
     val sendOnEnter: Boolean = true,      // Invio = invia; false = Invio = a capo
     val suggestions: Boolean = true,      // chip suggerimenti nella home vuota
     val autoSpeak: Boolean = false,       // leggi la risposta con TTS a run completato
-    val notifyDone: Boolean = true,       // notifica quando una risposta è pronta
+    val notifyDone: Boolean = true,      // notifica quando una risposta è pronta
+    val hubNotices: Boolean = true,     // avvisi push di cron/bot dalla inbox hub
     val fontScale: Float = 1.0f,          // 0.9 | 1.0 | 1.15 (testo chat)
 )
 

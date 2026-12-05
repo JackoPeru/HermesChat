@@ -162,7 +162,12 @@ fun MainScaffold(app: HermesChatApp) {
         val link = deepLink ?: return@LaunchedEffect
         when {
             link == "new" -> vm.newChat()
-            link.startsWith("session/") -> vm.openSession(link.removePrefix("session/"))
+            link.startsWith("session/") -> {
+                // "session/<id>[@<profile>]": il profilo arriva dalle notifiche dei
+                // cron di altri bot; apre la chat del bot giusto senza bug di stato.
+                val rest = link.removePrefix("session/")
+                vm.openSession(rest.substringBefore('@'), rest.substringAfter('@', "").takeIf { it.isNotEmpty() })
+            }
         }
         app.consumeDeepLink()
     }

@@ -52,10 +52,18 @@ class MainActivity : ComponentActivity() {
         val app = application as HermesChatApp
         app.submitFirstMessage(intent.getStringExtra("first_message"))
         handleDeepLink(app, intent)
+        // Inbox hub (cron/bot → notifica): il worker copre l'app chiusa; il loop
+        // in-app del ViewModel copre l'app aperta. Idempotente (unique KEEP).
+        HubNotifier.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            // Chiedi una volta sola: dopo il diniego ripetuto il sistema risponde in
+            // silenzio a ogni cold start, che diventa rumore senza beneficio.
+            // (Le notifiche si riabilitano dal toggle in Impostazioni → richiesta lì.)
+            !getSharedPreferences("boot", MODE_PRIVATE).getBoolean("notif_asked", false)
         ) {
+            getSharedPreferences("boot", MODE_PRIVATE).edit().putBoolean("notif_asked", true).apply()
             requestNotifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
         // Supporto test automatico: `am start --es base_url ... --es token ...`
@@ -92,7 +100,12 @@ class MainActivity : ComponentActivity() {
             "new" -> app.submitDeepLink("new")
             "session" -> data.pathSegments.firstOrNull()
                 ?.takeIf { it.isNotBlank() }
-                ?.let { app.submitDeepLink("session/$it") }
+                ?.let {
+                    // ?p=<profile>: la notifica di un cron di un altro bot apre la
+                    // chat di QUEL bot (il VM seleziona il runtime prima di leggere).
+                    val prof = data.getQueryParameter("p").orEmpty()
+                    app.submitDeepLink(if (prof.isNotBlank()) "session/$it@$prof" else "session/$it")
+                }
         }
     }
 }

@@ -169,6 +169,41 @@ class GatewayClient(config: AppConfig) {
             Unit
         }
 
+    /**
+     * Inbox hub (GET /v1/hub/notifications): gli item NON letti e non archiviati,
+     * con la sessione del run nel payload (payload.profile.session_id).
+     */
+    suspend fun hubNotices(): List<HubNotice> = withContext(Dispatchers.IO) {
+        // Root host: la inbox hub non è mai profilata (come il media proxy).
+        // unread=1: solo gli item non letti/archivati (read_at è shared col desktop).
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/notifications?unread=1")).get()).build()
+        val body = execute(req)
+        runCatching { ApiJson.json.decodeFromString(NoticesPage.serializer(), body).items }
+            .getOrNull()
+            ?.map {
+                HubNotice(
+                    id = it.id,
+                    title = it.title ?: "Avviso",
+                    message = it.body ?: it.message ?: "",
+                    createdAt = it.created_at ?: System.currentTimeMillis().toDouble(),
+                    // Payload flat del watcher cron: session_id + profile del run.
+                    sessionId = it.payload?.session_id ?: "",
+                    // Il profilo alimenta il deep link che seleziona il bot giusto
+                    // PRIMA di aprire la sessione.
+                    profile = it.payload?.profile ?: "",
+                    severity = it.severity ?: "info",
+                )
+            } ?: emptyList()
+    }
+
+    /** Marca letta una notifica hub: la lettura è shared, nessun doppione app/worker. */
+    suspend fun markHubNoticeRead(id: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/notifications/$id"))
+            .patch("""{"read":true}""".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
     /** POST /v1/audio/speech → WAV (Kokoro on-gateway, lang it di default). */
     suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/audio/speech"))

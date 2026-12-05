@@ -333,7 +333,7 @@ class AppUpdateManager(private val appContext: Context) {
         })
         val content = PendingIntent.getActivity(appContext, 0, createOpenAppIntent(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notif = NotificationCompat.Builder(appContext, UPDATE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true)
+            .setSmallIcon(com.hermes.chat.R.drawable.ic_mark).setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentTitle("Nuova versione di HermesChat disponibile")
             .setContentText(release.notes.firstOrNull() ?: "${release.versionName} disponibile.")
