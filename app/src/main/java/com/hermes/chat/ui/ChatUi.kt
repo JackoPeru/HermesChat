@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -861,6 +862,31 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Pulsante "scendi all'ultima risposta": appare appena la lista non è più
+            // ancorata in fondo (reverseLayout: fondo = indice 0). Tap = salto istantaneo.
+            if (slashHits.isEmpty() && !isEmptyChat &&
+                (listState.firstVisibleItemIndex > 0 || listState.canScrollBackward)
+            ) {
+                Surface(
+                    onClick = { scope.launch { listState.scrollToItem(0) } },
+                    shape = CircleShape,
+                    color = Color(0xF2101014),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 100.dp)
+                        .size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            "scendi all'ultima",
+                            tint = Color(0xFFEDEDEF),
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
