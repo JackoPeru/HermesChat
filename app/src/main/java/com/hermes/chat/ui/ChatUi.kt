@@ -79,6 +79,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -147,6 +148,10 @@ fun MainScaffold(app: HermesChatApp) {
     val projMap by vm.projMap.collectAsState()
     val projectFilter by vm.projectFilter.collectAsState()
     val ui by vm.ui.collectAsState()
+    // Back da chat aperta: si torna alla home senza chiudere l'app. STA qui perché
+    // serve drawerState: con il drawer aperto back chiude PRIMA il drawer (pattern
+    // standard), non la chat.
+    BackHandler(enabled = ui.sessionId != null && !drawerState.isOpen) { vm.newChat() }
     var showSettings by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -157,7 +162,7 @@ fun MainScaffold(app: HermesChatApp) {
         val link = deepLink ?: return@LaunchedEffect
         when {
             link == "new" -> vm.newChat()
-            link.startsWith("/session/") -> vm.openSession(link.removePrefix("/session/"))
+            link.startsWith("session/") -> vm.openSession(link.removePrefix("session/"))
         }
         app.consumeDeepLink()
     }
@@ -387,7 +392,7 @@ private fun DrawerContent(
                 }
             }
             groups.forEach { (label, rows) ->
-                item {
+                item(key = "hdr-${rows.first().id}") {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
@@ -594,14 +599,15 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val ttsActive by vm.ttsPlaying.collectAsState()
     val liveGen by vm.liveGen.collectAsState()
     val settings by vm.settings.collectAsState()
-    // Back da chat aperta: si torna alla home senza chiudere l'app.
-    BackHandler(enabled = ui.sessionId != null) { vm.newChat() }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
     val attachments = remember { mutableStateListOf<String>() }
     var recording by remember { mutableStateOf(false) }
     val recorder = remember { WavRecorder() }
+    // Microfono avviato e composer distrutto (navigazione/rotazione): non lasciare
+    // l'AudioRecord attivo.
+    DisposableEffect(Unit) { onDispose { if (recording) runCatching { recorder.stop() }; recording = false } }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val glass = rememberLayerBackdrop()
@@ -682,7 +688,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         }
                     }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
-                        MessageView(msg, ttsActive = ttsActive, onMenu = { msgMenu = msg })
+                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg })
                     }
                 }
             }
@@ -1156,7 +1162,9 @@ private fun relativeTime(epochSeconds: Double): String {
 private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.hermes.chat.LiveGen?) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
-    val idleSec = if (lastActivityTs > 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
+    // `tick >= 0` legge lo stato: senza lettura la composizione non si iscrive e
+    // l'unico trigger di recomposition restano i token in arrivo (stallo invisibile).
+    val idleSec = if (lastActivityTs > 0 && tick >= 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
     val stuck = idleSec > 20
     // Velocità reale dal motore (live.tok_s): se il motore non la espone, nessun numero.
     val speed = live?.tokS?.takeIf { it > 0 && live.phase != null }?.let {

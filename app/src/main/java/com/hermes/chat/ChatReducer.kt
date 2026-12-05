@@ -1,11 +1,16 @@
 package com.hermes.chat
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Riduttore puro dello stato di chat (JVM, testabile): alimenta la UI a partire
  * dagli eventi SSE verificati su fixture reale:
  * run.started → message.started → assistant.delta* → assistant.completed →
  * run.completed → done. Gli eventi tool.* diventano righe compatte separate.
  */
+// Tipo stabile per Compose: tutti i campi sono val su tipi immutabili; senza
+// annotazione ogni recomposition di una LazyColumn riscrive i parametri dei figli.
+@Immutable
 data class UiMsg(
     val id: String,
     val role: String, // user | assistant | commentary | tool
@@ -134,7 +139,14 @@ object Reducer {
 
         "error" -> state.copy(error = ev.text ?: ev.preview ?: "errore dal server")
 
-        "done" -> state.copy(running = false)
+        // "done" senza run.completed: assesta comunque gli item streaming, altrimenti
+        // il bubble resta in shimmer per sempre e blocca metrics/auto-TTS.
+        "done" -> state.copy(
+            items = state.items.map {
+                if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it
+            },
+            running = false,
+        )
 
         else -> state
     }

@@ -36,13 +36,26 @@ class ChatService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        runCatching { startForeground(NOTIF_ID, runningNotification()) }
+        if (runCatching { startForeground(NOTIF_ID, runningNotification()) }.isFailure) {
+            // startForeground fallito dopo startForegroundService: senza FGS il sistema
+            // ammazza il processo con RemoteServiceException. Meglio fermarsi puliti.
+            stopSelf()
+        }
         if (intent?.action == ACTION_DONE) {
             if (intent.getBooleanExtra(EXTRA_NOTIFY, true)) notifyDone(intent.getStringExtra(EXTRA_TITLE))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Android 15+ (API 35): il tipo specialUse/dataSync ha un tetto di ore in FGS;
+     * allo scadere il sistema chiama onTimeout e se non ci si ferma la notifica
+     * sparisce e il processo viene ucciso. Qui il run è opzionale: si chiude puliti.
+     */
+    override fun onTimeout(timeoutId: Int) {
+        stopSelf()
     }
 
     private fun runningNotification(): Notification {
@@ -83,14 +96,16 @@ class ChatService : Service() {
         private const val EXTRA_NOTIFY = "notify"
 
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, ChatService::class.java))
+            // Da background (Android 12+) startForegroundService può lanciare
+            // ForegroundServiceStartNotAllowedException: è un degrado, non un crash.
+            runCatching { ctx.startForegroundService(Intent(ctx, ChatService::class.java)) }
         }
 
         fun finished(ctx: Context, title: String?, notify: Boolean = true) {
             val i = Intent(ctx, ChatService::class.java).setAction(ACTION_DONE)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_NOTIFY, notify)
-            ctx.startForegroundService(i)
+            runCatching { ctx.startForegroundService(i) }
         }
     }
 }

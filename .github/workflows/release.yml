@@ -34,10 +34,17 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Compute release version (versionCode = run number, come le altre app)
+      - name: Compute release version (versionCode = max(tag hermeschat-N) + 1)
         shell: bash
         run: |
-          CODE=$((100 + GITHUB_RUN_NUMBER))
+          # GITHUB_RUN_NUMBER riparte da 1 se il workflow viene ricreato: rischio di
+          # ripubblicare lo stesso versionCode (Play/OTA rifiutano downgrade). Il tag
+          # hermeschat-N è la fonte durevole: si prende il max e si sale di 1.
+          set -euo pipefail
+          MAX=$(git ls-remote --tags origin 'refs/tags/hermeschat-*' 2>/dev/null \
+                | sed -E 's#.*refs/tags/hermeschat-##' | grep -E '^[0-9]+$' | sort -n | tail -1)
+          MAX=${MAX:-100}
+          CODE=$(( MAX > 100 ? MAX : 100 ) + 1)
           echo "HERMESCHAT_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
           echo "HERMESCHAT_VERSION_NAME=0.1.0-gh$CODE" >> "$GITHUB_ENV"
 
@@ -64,6 +71,9 @@ jobs:
 
       - name: Build release APK (R8 + resource shrink, firma stabile, versionCode release)
         run: |
+          # Gate: i test unitari (parser, reducer, OTA verifier) devono passare PRIMA
+          # di firmare un APK che finisce nel feed OTA di tutti i device.
+          ./gradlew testDebugUnitTest
           ./gradlew assembleRelease --build-cache
 
       - name: Prepare APK asset

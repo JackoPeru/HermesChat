@@ -65,4 +65,27 @@ class ModelsParseTest {
         assertEquals(emptyList<Project>(), projectsFromJson("non-json"))
         assertEquals(emptyMap<String, String>(), mapFromJson("{oops"))
     }
+
+    @Test
+    fun `sse wire data parses the real event envelope`() {
+        // Il canale SSE porta l'evento nel campo "data:" — il type è dentro il JSON,
+        // non sulla riga "event:" (verificato su flusso reale del gateway).
+        val ev = parseSseData("""{"type":"assistant.delta","delta":"ciao","message_id":"m1","request_id":"None"}""")!!
+        assertEquals("assistant.delta", ev.type)
+        assertEquals("ciao", ev.delta)
+        assertEquals("m1", ev.messageId)
+        assertEquals(null, ev.runId) // request_id "None" (Python str) non è un runId
+
+        val done = parseSseData("""{"type":"assistant.completed","text":"full","interrupted":true}""")!!
+        assertEquals("assistant.completed", done.type)
+        assertEquals("full", done.text)
+        assertTrue(done.interrupted)
+    }
+
+    @Test
+    fun `sse wire data without type or malformed is dropped, not crashed`() {
+        assertEquals(null, parseSseData(""))
+        assertEquals(null, parseSseData("not json"))
+        assertEquals(null, parseSseData("""{"delta":"senza type"}"""))
+    }
 }

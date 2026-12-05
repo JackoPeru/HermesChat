@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class AppRuntime(val client: GatewayClient, val config: AppConfig)
 
@@ -30,10 +32,17 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
      * Write-atomico: copia dal valore CORRENTE (non da uno snapshot vecchio).
      * Due toggle rapidi non si cancellano a vicenda.
      */
-    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+    /**
+     * Lettura+scrittura serializzate da un Mutex: due update concorrenti (toggle autoTts +
+     * switch bot, entrambi dalla UI) si sovrascriverebbero a vicenda su disco.
+     * Il flow si aggiorna prima della persistenza: l'UI è subito coerente.
+     */
+    private val settingsMutex = Mutex()
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) = settingsMutex.withLock {
         val updated = _settings.value.let(transform)
-        configStore.saveSettings(updated)
         _settings.value = updated
+        configStore.saveSettings(updated)
     }
 
     // Messaggio da inviare al primo avvio (test end-to-end: --es first_message).

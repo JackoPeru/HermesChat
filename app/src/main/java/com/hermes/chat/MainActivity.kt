@@ -85,7 +85,15 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(app: HermesChatApp, intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "hermeschat") app.submitDeepLink(data.host + data.path)
+        if (data.scheme != "hermeschat") return
+        // Forma normalizzata capita dalla UI: "new" oppure "session/<id>".
+        // (data.host + data.path dariva "newnull" per hermeschat://new: path è null.)
+        when (data.host) {
+            "new" -> app.submitDeepLink("new")
+            "session" -> data.pathSegments.firstOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { app.submitDeepLink("session/$it") }
+        }
     }
 }
 

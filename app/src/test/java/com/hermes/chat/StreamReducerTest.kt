@@ -122,4 +122,20 @@ class StreamReducerTest {
         assertEquals("parity", msg.text)
         assertEquals(null, state.error)
     }
+
+    @Test
+    fun `done settles streaming items even without run completed`() {
+        // Fixture reale: alcuni run chiudono con done senza run.completed. Se il
+        // reducer setta solo running=false il bubble resta in shimmer per sempre.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r11"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m3"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "finito", messageId = "m3"))
+        state = Reducer.apply(state, StreamEvent(type = "done"))
+
+        assertFalse(state.running)
+        val msg = state.items.first { it.role == "assistant" }
+        assertEquals("done", msg.state)
+        assertEquals("finito", msg.text)
+    }
 }

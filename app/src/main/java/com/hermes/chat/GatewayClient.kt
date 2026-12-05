@@ -192,7 +192,7 @@ class GatewayClient(config: AppConfig) {
     }
 
 
-    /** URL assoluto per il media proxy del gateway. */
+    /** URL assoluto per il media proxy del gateway (host-level: MAI sotto /p/<profile>). */
     fun mediaUrl(rawPath: String): String {
         val trimmed = rawPath.trim()
         if (trimmed.startsWith("/v1/media/")) return root + trimmed.removePrefix("/")
@@ -203,7 +203,7 @@ class GatewayClient(config: AppConfig) {
         val name = if (slash >= 0) path.substring(slash + 1) else path
         val parent = if (slash > 0) path.substring(0, slash) else ""
         if (name.isEmpty()) return root
-        val builder = url("v1/media/$name").newBuilder()
+        val builder = urlRoot("v1/media/$name").newBuilder()
         if (parent.isNotEmpty()) builder.addQueryParameter("root", parent)
         return builder.toString()
     }

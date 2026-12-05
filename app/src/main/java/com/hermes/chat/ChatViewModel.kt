@@ -168,9 +168,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun client(): GatewayClient? = hermesApp.runtime.value?.client
 
     fun restoreCacheThenSync() {
-        hermesApp.cacheStore.loadSessions()?.let { _sessions.value = it }
-        refreshSessions()
-        loadBots()
+        // SharedPreferences + JSON sulla Main: con liste grandi è jank/ANR a freddo.
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadSessions() }
+            cached?.let { _sessions.value = it }
+            refreshSessions()
+            loadBots()
+        }
     }
 
     fun refreshSessions() {
@@ -183,7 +187,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     if (ep != sessionsEpoch) return@onSuccess
                     val valid = rows.filter { it.id.isNotBlank() }
                     _sessions.value = valid
-                    hermesApp.cacheStore.saveSessions(valid)
+                    withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(valid) }
                 }
                 .onFailure { e -> if (ep == sessionsEpoch) _ui.update { it.copy(banner = errorText(e)) } }
         }
@@ -386,11 +390,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 GatewayClient.jsonString(trimmed)
             } else {
                 buildString {
+                    // La virgola va tra le parti, non dopo la parentesi: il check su
+                    // isNotEmpty() del builder stesso produceva "[,{...}]" con i soli allegati.
                     append('[')
-                    if (trimmed.isNotEmpty()) append("""{"type":"text","text":""").append(GatewayClient.jsonString(trimmed)).append('}')
+                    var part = false
+                    if (trimmed.isNotEmpty()) {
+                        append("""{"type":"text","text":""").append(GatewayClient.jsonString(trimmed)).append('}')
+                        part = true
+                    }
                     for (a in attachments) {
-                        if (isNotEmpty()) append(',')
+                        if (part) append(',')
                         append("""{"type":"image_url","image_url":{"url":""").append(GatewayClient.jsonString(a)).append("}}")
+                        part = true
                     }
                     append(']')
                 }
@@ -402,9 +413,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             eventSource = c.chatStream(streamSid, messageJson,
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->
-                    streamWatchdog?.cancel()
                     // Callback di uno stream vecchio (sessione cambiata nel frattempo): ignora.
+                    // Il cancel del watchdog viene DOPO questa guardia: uno stream vecchio non
+                    // deve ammazzare il watchdog di quello corrente.
                     if (_ui.value.sessionId != streamSid) return@chatStream
+                    streamWatchdog?.cancel()
                     if (err != null) _ui.update { it.copy(banner = errorText(err)) }
                     // Lo stream è chiuso: se il run non ha emesso done, assesta lo stato.
                     _ui.update { st ->
@@ -425,7 +438,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     ChatService.finished(
                         getApplication(),
                         _ui.value.sessionTitle ?: _ui.value.chat.items.lastOrNull { it.role == "assistant" }?.text?.take(80),
-                        notify = hermesApp.settings.value.notifyDone,
+                        // Notifica "completata" solo se il run è davvero andato a buon fine:
+                        // con errore o run.failed sarebbe fuorviante (c'è già il banner).
+                        notify = hermesApp.settings.value.notifyDone && err == null && _ui.value.chat.error == null,
                     )
                 })
         }
@@ -498,33 +513,41 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         _ttsPlaying.value = msgId
         viewModelScope.launch {
+            var f: File? = null
+            var mp: MediaPlayer? = null
             runCatching {
                 val wav = c.speechBytes(text)
                 // File unico per riproduzione: niente race sul file fisso tra stop e nuova play.
-                val f = File(ctx.cacheDir, "tts-${System.nanoTime()}.wav")
-                f.writeBytes(wav)
+                f = File(ctx.cacheDir, "tts-${System.nanoTime()}.wav").also { it.writeBytes(wav) }
                 ttsFile = f
-                MediaPlayer().apply {
-                    setDataSource(f.absolutePath)
-                    setOnCompletionListener { releaseTts(f) }
-                    setOnErrorListener { _, _, _ -> releaseTts(f); true }
+                mp = MediaPlayer().apply {
+                    setDataSource(f!!.absolutePath)
+                    // Il callback rilascia il PROPRIO MediaPlayer: releaseTts sul campo globale
+                    // avrebbe rilasciato il player di una riproduzione successiva.
+                    setOnCompletionListener { releaseTts(it, f!!) }
+                    setOnErrorListener { p, _, _ -> releaseTts(p, f!!); true }
                     prepare()
                     start()
-                    player = this
                 }
+                player = mp
             }.onFailure { e ->
+                // prepare()/start() può fallire dopo la creazione: player e file non vanno persi.
+                runCatching { mp?.release() }
+                f?.delete()
                 if (_ttsPlaying.value == msgId) _ttsPlaying.value = null
                 _ui.update { it.copy(banner = "Lettura non disponibile: ${errorText(e)}") }
             }
         }
     }
 
-    private fun releaseTts(f: File) {
-        runCatching { player?.release() }
-        player = null
-        if (ttsFile === f) ttsFile = null
+    private fun releaseTts(mp: MediaPlayer, f: File) {
+        runCatching { mp.release() }
+        if (player === mp) player = null
+        if (ttsFile === f) {
+            ttsFile = null
+            _ttsPlaying.value = null
+        }
         f.delete()
-        _ttsPlaying.value = null
     }
 
     fun stopTts() {

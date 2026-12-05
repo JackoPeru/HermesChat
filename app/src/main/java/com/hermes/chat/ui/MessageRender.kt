@@ -61,8 +61,11 @@ val LocalGatewayClient = staticCompositionLocalOf<GatewayClient?> { null }
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic")
 
 @Composable
-fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit = {}) {
+fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}) {
     val pal = chatPalette()
+    // Parsing memoizzato per (id, text): senza key ogni recomposition causata da
+    // scroll/tts/tema fa tokenizzare di nuovo tutto il markdown del bubble.
+    val blocks = remember(msg.id, msg.text) { parseMarkdown(msg.text) }
     when (msg.role) {
         "user" -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
             Column(
@@ -116,7 +119,7 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit =
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                MessageBlocks(parseMarkdown(msg.text))
+                MessageBlocks(blocks)
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -140,12 +143,14 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onMenu: (UiMsg) -> Unit =
                             modifier = Modifier.size(16.dp).clickable { clipboard.setText(AnnotatedString(msg.text)) },
                         )
                         // Leggi ad alta voce (TTS sul gateway): tocca di nuovo per fermare.
+                        // Nota: deve chiamare onSpeak, non onMenu: l'icona altoparlante
+                        // non deve aprire lo sheet delle azioni.
                         Icon(
                             if (ttsActive == msg.id) Icons.Default.Stop else Icons.Default.VolumeUp,
                             "legg",
                             tint = if (ttsActive == msg.id) MaterialTheme.colorScheme.primary
                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp).clickable { onMenu(msg) },
+                            modifier = Modifier.size(16.dp).clickable { onSpeak(msg) },
                         )
                         Icon(
                             Icons.Default.MoreVert, "azioni",
