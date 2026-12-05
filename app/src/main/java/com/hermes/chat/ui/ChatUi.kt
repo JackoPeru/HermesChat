@@ -46,8 +46,12 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -56,6 +60,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -195,7 +200,7 @@ fun MainScaffold(app: HermesChatApp) {
     }
 
     if (showSettings) {
-        SettingsSheet(app, onDismiss = { showSettings = false })
+        SettingsScreen(app = app, vm = vm, onBack = { showSettings = false })
     }
 }
 
@@ -368,6 +373,16 @@ private fun DrawerContent(
                     }
                 }
             }
+            if (filtered.isEmpty() && query.isNotBlank()) {
+                item {
+                    Text(
+                        "Nessun risultato per \"$query\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+                    )
+                }
+            }
             groups.forEach { (label, rows) ->
                 item {
                     Text(
@@ -412,128 +427,127 @@ private fun DrawerContent(
                 }
             }
         }
-        TextButton(
-            onClick = onSettings,
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+        // Rigka profilo in fondo al drawer (come ChatGPT): apre le impostazioni.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onSettings)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.Settings, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Impostazioni")
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Wordmark(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Impostazioni", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Gateway, chat, aggiornamenti",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.Default.Settings, null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
-    pendingDelete?.let { row ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Eliminare la chat?") },
-            text = { Text(row.title ?: row.id, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            confirmButton = {
-                TextButton(onClick = { onDelete(row.id); pendingDelete = null }) {
-                    Text("Elimina", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Annulla") } },
+    if (pendingDelete != null) {
+        val row = pendingDelete!!
+        HermesDialog(
+            onDismiss = { pendingDelete = null },
+            title = "Eliminare la chat?",
+            message = row.title ?: row.id,
+            confirmLabel = "Elimina",
+            danger = true,
+            onConfirm = { onDelete(row.id); pendingDelete = null },
         )
     }
 
-    // Menu lungo-press sulla riga: fissa, rinomina, esporta, elimina.
-    menuRow?.let { row ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { menuRow = null },
-            title = { Text(row.title ?: row.id, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Column {
-                    TextButton(modifier = Modifier.fillMaxWidth(),
-                        onClick = { onPin(row.id); menuRow = null }) {
-                        Text(if (row.pinned) "Sblocca da fissati" else "Fissa in cima")
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Default.PushPin, null, Modifier.size(15.dp))
-                    }
-                    TextButton(modifier = Modifier.fillMaxWidth(),
-                        onClick = { onRename(row.id); menuRow = null }) { Text("Rinomina") }
-                    TextButton(modifier = Modifier.fillMaxWidth(),
-                        onClick = { onExport(row.id); menuRow = null }) { Text("Esporta / condividi") }
-                    TextButton(modifier = Modifier.fillMaxWidth(),
-                        onClick = { menuRow = null; moveRow = row }) { Text("Sposta in progetto…") }
-                    TextButton(modifier = Modifier.fillMaxWidth(),
-                        onClick = { menuRow = null; pendingDelete = row }) {
-                        Text("Elimina", color = MaterialTheme.colorScheme.error)
-                    }
+    // Menu lungo-press sulla riga: fissa, rinomina, esporta, progetto, elimina.
+    if (menuRow != null) {
+        val row = menuRow!!
+        ActionSheet(
+            title = row.title ?: "Chat",
+            subtitle = row.preview?.take(90)?.replace('\n', ' '),
+            rows = listOf(
+                SheetRow("pin", if (row.pinned) "Rimuovi fissaggio" else "Fissa in cima", Icons.Default.PushPin),
+                SheetRow("rename", "Rinomina", Icons.Default.Edit),
+                SheetRow("export", "Esporta / condividi", Icons.Default.IosShare),
+                SheetRow("move", "Sposta in progetto…", Icons.Default.FolderOpen),
+                SheetRow("delete", "Elimina", Icons.Default.Delete, danger = true),
+            ),
+            onAction = { id ->
+                when (id) {
+                    "pin" -> onPin(row.id)
+                    "rename" -> onRename(row.id)
+                    "export" -> onExport(row.id)
+                    "move" -> { moveRow = row }
+                    "delete" -> { pendingDelete = row }
                 }
+                menuRow = null
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { menuRow = null }) { Text("Chiudi") } },
+            onDismiss = { menuRow = null },
         )
     }
 
     // Sposta una sessione in un progetto (o fuori).
-    moveRow?.let { row ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { moveRow = null },
-            title = { Text("Sposta in progetto") },
-            text = {
-                Column {
-                    if (projects.isEmpty()) {
-                        Text("Nessun progetto: crea prima un progetto dal drawer.",
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    projects.forEach { pr ->
-                        TextButton(modifier = Modifier.fillMaxWidth(),
-                            onClick = { onAssign(row.id, pr.id); moveRow = null }) {
-                            Text(if (projMap[row.id] == pr.id) "→ ${pr.name} (attuale)" else pr.name)
-                        }
-                    }
-                    if (projMap.containsKey(row.id)) {
-                        TextButton(modifier = Modifier.fillMaxWidth(),
-                            onClick = { onAssign(row.id, null); moveRow = null }) {
-                            Text("Rimuovi dal progetto")
-                        }
-                    }
+    if (moveRow != null) {
+        val row = moveRow!!
+        ActionSheet(
+            title = "Sposta in progetto",
+            subtitle = if (projects.isEmpty()) "Nessun progetto: creane uno dal drawer." else null,
+            rows = buildList {
+                if (projMap.containsKey(row.id)) {
+                    add(SheetRow("", "Rimuovi dal progetto", Icons.Default.Close))
                 }
+                projects.forEach { add(SheetRow(it.id, it.name, Icons.Default.Folder)) }
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { moveRow = null }) { Text("Chiudi") } },
+            onAction = { id -> onAssign(row.id, id.ifBlank { null }); moveRow = null },
+            onDismiss = { moveRow = null },
         )
     }
 
     // Menu lungo-press su un progetto: eliminazione (le chat restano, non assegnate).
-    projectMenu?.let { pr ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { projectMenu = null },
-            title = { Text(pr.name) },
-            text = { Text("Elimina il progetto? Le chat restano nella lista, senza progetto.") },
-            confirmButton = {
-                TextButton(onClick = { onDeleteProject(pr.id); projectMenu = null }) {
-                    Text("Elimina", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { projectMenu = null }) { Text("Annulla") } },
+    if (projectMenu != null) {
+        val pr = projectMenu!!
+        HermesDialog(
+            onDismiss = { projectMenu = null },
+            title = "Eliminare ${pr.name}?",
+            message = "Le chat restano nella lista, senza progetto.",
+            confirmLabel = "Elimina",
+            danger = true,
+            onConfirm = { onDeleteProject(pr.id); projectMenu = null },
         )
     }
 
     if (newProjectDlg) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { newProjectDlg = false },
-            title = { Text("Nuovo progetto") },
-            text = {
+        HermesDialog(
+            onDismiss = { newProjectDlg = false; newProjectName = "" },
+            title = "Nuovo progetto",
+            confirmLabel = "Crea",
+            onConfirm = {
+                if (newProjectName.isNotBlank()) {
+                    onNewProject(newProjectName)
+                    newProjectName = ""
+                    newProjectDlg = false
+                }
+            },
+            content = {
                 OutlinedTextField(
                     value = newProjectName,
                     onValueChange = { newProjectName = it },
                     singleLine = true,
                     label = { Text("Nome progetto") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (newProjectName.isNotBlank()) {
-                        onNewProject(newProjectName)
-                        newProjectName = ""
-                        newProjectDlg = false
-                    }
-                }) { Text("Crea") }
-            },
-            dismissButton = { TextButton(onClick = { newProjectDlg = false }) { Text("Annulla") } },
         )
     }
 }
@@ -576,6 +590,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val ui by vm.ui.collectAsState()
     val ttsActive by vm.ttsPlaying.collectAsState()
     val liveGen by vm.liveGen.collectAsState()
+    val settings by vm.settings.collectAsState()
     // Back da chat aperta: si torna alla home senza chiudere l'app.
     BackHandler(enabled = ui.sessionId != null) { vm.newChat() }
     var input by remember { mutableStateOf("") }
@@ -647,6 +662,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
             if (isEmptyChat) {
                 WelcomePane(
                     onPick = { text -> input = text },
+                    showSuggestions = settings.suggestions,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -787,6 +803,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 running = ui.chat.running,
                 backdrop = glass,
                 modifier = Modifier.align(Alignment.BottomCenter),
+                sendOnEnter = settings.sendOnEnter,
                 attachments = attachments,
                 onRemoveAttachment = { i -> attachments.removeAt(i) },
                 recording = recording,
@@ -848,6 +865,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 @Composable
 private fun WelcomePane(
     onPick: (String) -> Unit,
+    showSuggestions: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val pal = chatPalette()
@@ -863,6 +881,7 @@ private fun WelcomePane(
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+        if (showSuggestions) {
         Spacer(Modifier.height(24.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -880,6 +899,7 @@ private fun WelcomePane(
                 )
             }
         }
+        }
     }
 }
 
@@ -890,6 +910,7 @@ private fun ChatComposer(
     running: Boolean,
     backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
+    sendOnEnter: Boolean = true,
     attachments: List<String> = emptyList(),
     onRemoveAttachment: (Int) -> Unit = {},
     recording: Boolean = false,
@@ -961,7 +982,9 @@ private fun ChatComposer(
                 maxLines = 6,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardOptions = KeyboardOptions(
+                    imeAction = if (sendOnEnter) ImeAction.Send else ImeAction.Default,
+                ),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) { onSend(); focus.clearFocus() } }),
                 modifier = Modifier
                     .weight(1f)
@@ -1036,28 +1059,22 @@ private fun MessageActionSheet(
     onAction: (String) -> Unit,
 ) {
     if (msg == null) return
-    val preview = msg.text.take(80).replace('\n', ' ')
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleSmall) },
-        text = {
-            Column {
-                SheetAction("Copia") { onAction("copy") }
-                SheetAction("Condividi") { onAction("share") }
-                if (role == "assistant") SheetAction(if (ttsOn) "Ferma lettura" else "Leggi ad alta voce") { onAction("speak") }
-                if (role == "user") SheetAction("Modifica e invia di nuovo") { onAction("edit") }
-                if (canRegenerate) SheetAction("Rigenera risposta") { onAction("regen") }
+    ActionSheet(
+        title = if (role == "user") "Il tuo messaggio" else "Risposta di Hermes",
+        subtitle = msg.text.take(100).replace('\n', ' '),
+        rows = buildList {
+            add(SheetRow("copy", "Copia", Icons.Default.ContentCopy))
+            if (role == "assistant") {
+                add(SheetRow("speak", if (ttsOn) "Ferma lettura" else "Leggi ad alta voce",
+                    if (ttsOn) Icons.Default.Stop else Icons.Default.VolumeUp))
             }
+            add(SheetRow("share", "Condividi", Icons.Default.IosShare))
+            if (role == "user") add(SheetRow("edit", "Modifica e invia di nuovo", Icons.Default.Edit))
+            if (canRegenerate) add(SheetRow("regen", "Rigenera risposta", Icons.Default.Refresh))
         },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
+        onAction = onAction,
+        onDismiss = onDismiss,
     )
-}
-
-@Composable
-private fun SheetAction(label: String, onClick: () -> Unit) {
-    TextButton(modifier = Modifier.fillMaxWidth(), onClick = onClick) { Text(label) }
 }
 
 /** Dialog per rinominare una sessione. */
@@ -1065,95 +1082,18 @@ private fun SheetAction(label: String, onClick: () -> Unit) {
 private fun RenameDialog(target: SessionRow?, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     if (target == null) return
     var text by remember(target.id) { mutableStateOf(target.title ?: "") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rinomina chat") },
-        text = {
+    HermesDialog(
+        onDismiss = onDismiss,
+        title = "Rinomina chat",
+        confirmLabel = "Salva",
+        onConfirm = { if (text.isNotBlank()) onConfirm(text.trim()) },
+        content = {
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true,
                 label = { Text("Titolo") }, modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = {
-            TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text("Salva") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
     )
-}
-
-// ------------------------------------------------------------ settings ---
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsSheet(app: HermesChatApp, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var base by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        val cfg = app.configStore.load()
-        base = cfg.baseUrl.ifBlank { DEFAULT_BASE_URL }
-        token = cfg.token
-    }
-    val updater = app.appUpdateManager()
-    val updateState by updater.state.collectAsState()
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Text("Connessione", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = base, onValueChange = { base = it }, label = { Text("Base URL") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Chiave API") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.Button(onClick = {
-                    scope.launch {
-                        runCatching { app.saveConfig(base, token) }
-                            .onSuccess { saved = "Salvato." }
-                            .onFailure { saved = it.message ?: "Errore" }
-                    }
-                }) { Text("Salva") }
-                TextButton(onClick = {
-                    scope.launch { app.saveConfig(base, "") } // token vuoto → torna al setup
-                }) { Text("Disconnetti") }
-            }
-            saved?.let { Spacer(Modifier.height(4.dp)); Text(it, style = MaterialTheme.typography.bodySmall) }
-
-            Spacer(Modifier.height(20.dp))
-            Text("Aggiornamenti", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "v${updateState.currentVersionName} (${updateState.currentVersionCode}) — " + (updateState.statusMessage ?: ""),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (updateState.isDownloading) {
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(progress = { updateState.downloadProgress }, Modifier.fillMaxWidth())
-                updateState.downloadLabel.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { scope.launch { updater.checkForUpdates(force = true) } }, enabled = !updateState.isChecking) {
-                    Text(if (updateState.isChecking) "Controllo…" else "Controlla ora")
-                }
-                if (updateState.availableRelease != null && updateState.downloadedApkPath == null) {
-                    androidx.compose.material3.Button(onClick = { scope.launch { updater.downloadAvailableUpdate() } }, enabled = !updateState.isDownloading) {
-                        Text("Scarica")
-                    }
-                }
-                if (updateState.downloadedApkPath != null) {
-                    androidx.compose.material3.Button(onClick = { updater.installDownloadedUpdate() }) { Text("Installa") }
-                }
-            }
-        }
-    }
 }
 
 // ------------------------------------------------------------- helpers ---

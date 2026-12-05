@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
             app.refreshRuntime()
         }
         setContent {
-            rememberHermesTheme {
+            val settings by app.settings.collectAsState()
+            rememberHermesTheme(fontScale = settings.fontScale) {
                 Root(app)
             }
         }

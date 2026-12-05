@@ -37,7 +37,7 @@ class ChatService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, runningNotification())
         if (intent?.action == ACTION_DONE) {
-            notifyDone(intent.getStringExtra(EXTRA_TITLE))
+            if (intent.getBooleanExtra(EXTRA_NOTIFY, true)) notifyDone(intent.getStringExtra(EXTRA_TITLE))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -79,15 +79,17 @@ class ChatService : Service() {
         private const val DONE_NOTIF_ID = 43
         private const val ACTION_DONE = "com.hermes.chat.RUN_DONE"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_NOTIFY = "notify"
 
         fun start(ctx: Context) {
             val i = Intent(ctx, ChatService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
 
-        fun finished(ctx: Context, title: String?) {
+        fun finished(ctx: Context, title: String?, notify: Boolean = true) {
             val i = Intent(ctx, ChatService::class.java).setAction(ACTION_DONE)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_NOTIFY, notify)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
     }

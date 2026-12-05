@@ -77,6 +77,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val projectFilter: StateFlow<String?> = _projectFilter.asStateFlow()
     private var pendingProject: String? = null
 
+    // Preferenze utente live (dalla schermata Impostazioni).
+    val settings = hermesApp.settings
+
     init {
         // Riduzione centralizzata: ogni evento SSE passa dal Reducer puro (testato su fixture).
         viewModelScope.launch {
@@ -86,6 +89,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     telemetryJob?.cancel()
                     _liveGen.value = null
                     attachRunMetrics()
+                    if (ev.type == "run.completed") maybeAutoSpeak()
                 }
             }
         }
@@ -268,6 +272,29 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
     }
 
+    /** "TTS automatico": a run completato legge l'ultima risposta se l'opzione è attiva. */
+    private fun maybeAutoSpeak() {
+        if (!hermesApp.settings.value.autoSpeak) return
+        val last = _ui.value.chat.items.lastOrNull { it.role == "assistant" && it.state != "streaming" } ?: return
+        if (last.text.isNotBlank()) speak(last.id, last.text)
+    }
+
+    /** Elimina TUTTE le chat del bot corrente (il gateway non ha una route bulk). */
+    fun deleteAllSessions() {
+        val c = client() ?: return
+        val ids = _sessions.value.map { it.id }
+        if (ids.isEmpty()) return
+        if (_ui.value.sessionId != null) newChat()
+        _sessions.value = emptyList()
+        hermesApp.cacheStore.clearSessions()
+        _projMap.update { m -> m.filterKeys { it !in ids } }
+        persistProjects()
+        viewModelScope.launch {
+            ids.forEach { id -> runCatching { c.deleteSession(id) } }
+            refreshSessions()
+        }
+    }
+
     fun newChat(inProject: String? = null) {
         pendingProject = inProject ?: _projectFilter.value
         closeStream()
@@ -366,6 +393,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     ChatService.finished(
                         getApplication(),
                         _ui.value.sessionTitle ?: _ui.value.chat.items.lastOrNull { it.role == "assistant" }?.text?.take(80),
+                        notify = hermesApp.settings.value.notifyDone,
                     )
                 })
         }

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private val Context.chatStore by preferencesDataStore("hermes_chat")
@@ -15,6 +16,7 @@ private val KEY_TOKEN = stringPreferencesKey("bearer")
 private val KEY_BOT = stringPreferencesKey("bot_profile")
 private val KEY_PROJECTS = stringPreferencesKey("projects_v1")
 private val KEY_PROJ_MAP = stringPreferencesKey("proj_map_v1")
+private val KEY_SETTINGS = stringPreferencesKey("settings_v1")
 
 const val DEFAULT_BASE_URL = "http://hermes.tail85940c.ts.net:8642/"
 
@@ -22,12 +24,32 @@ data class AppConfig(val baseUrl: String, val token: String, val botProfile: Str
     val configured: Boolean get() = baseUrl.isNotBlank() && token.isNotBlank()
 }
 
+/** Preferenze utente (lato app, non del gateway): comportamento chat + aspetto. */
+@Serializable
+data class AppSettings(
+    val sendOnEnter: Boolean = true,      // Invio = invia; false = Invio = a capo
+    val suggestions: Boolean = true,      // chip suggerimenti nella home vuota
+    val autoSpeak: Boolean = false,       // leggi la risposta con TTS a run completato
+    val notifyDone: Boolean = true,       // notifica quando una risposta è pronta
+    val fontScale: Float = 1.0f,          // 0.9 | 1.0 | 1.15 (testo chat)
+)
+
 class ConfigStore(private val ctx: Context) {
 
     suspend fun load(): AppConfig {
         val data = ctx.chatStore.data.first()
         val base = data[KEY_BASE] ?: ""
         return AppConfig(base, data[KEY_TOKEN] ?: "", data[KEY_BOT] ?: "")
+    }
+
+    suspend fun loadSettings(): AppSettings {
+        val raw = ctx.chatStore.data.first()[KEY_SETTINGS] ?: return AppSettings()
+        return runCatching { ApiJson.json.decodeFromString(AppSettings.serializer(), raw) }
+            .getOrDefault(AppSettings())
+    }
+
+    suspend fun saveSettings(s: AppSettings) {
+        ctx.chatStore.edit { it[KEY_SETTINGS] = ApiJson.json.encodeToString(AppSettings.serializer(), s) }
     }
 
     suspend fun saveBot(profile: String) {

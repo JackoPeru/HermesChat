@@ -17,6 +17,14 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
     lateinit var configStore: ConfigStore
         private set
 
+    // Preferenze utente (invio con Enter, TTS auto, scala testo...): flow live.
+    private val _settings = MutableStateFlow(AppSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    suspend fun saveSettings(s: AppSettings) {
+        configStore.saveSettings(s)
+        _settings.value = s
+    }
+
     // Messaggio da inviare al primo avvio (test end-to-end: --es first_message).
     var pendingFirstMessage: String? = null
 
@@ -40,6 +48,7 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
         cacheStore = CacheStore(filesDir)
         updateManager = AppUpdateManager(this)
         updateManager.ensureBackgroundChecksConfigured()
+        appScope.launch { _settings.value = configStore.loadSettings() }
         appScope.launch { refreshRuntime() }
     }
 

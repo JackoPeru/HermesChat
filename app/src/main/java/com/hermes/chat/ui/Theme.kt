@@ -55,31 +55,35 @@ private val PaletteDark = ChatPalette(
     glassEdge = Color(0xFFFFFFFF).copy(alpha = 0.28f),
 )
 
-private val ChatTypography = Typography().let { base ->
-    base.copy(
+private val ChatTypographyBase = Typography()
+
+private fun scaled(base: Typography, f: Float): Typography {
+    fun s(sp: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.unit.TextUnit = sp * f
+    return base.copy(
         bodyLarge = TextStyle(
-            fontSize = 16.sp,
-            lineHeight = 26.sp,
+            fontSize = s(16.sp),
+            lineHeight = s(26.sp),
             lineHeightStyle = LineHeightStyle(
                 alignment = LineHeightStyle.Alignment.Proportional,
                 trim = LineHeightStyle.Trim.None,
             ),
         ),
-        bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
-        titleMedium = base.titleMedium.copy(fontSize = 16.sp),
-        titleSmall = base.titleSmall.copy(fontSize = 15.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = s(14.sp), lineHeight = s(21.sp)),
+        bodySmall = base.bodySmall.copy(fontSize = s(13.sp), lineHeight = s(18.sp)),
+        titleMedium = base.titleMedium.copy(fontSize = s(16.sp)),
+        titleSmall = base.titleSmall.copy(fontSize = s(15.sp)),
     )
 }
 
 @Composable
-fun rememberHermesTheme(content: @Composable () -> Unit) {
+fun rememberHermesTheme(fontScale: Float = 1.0f, content: @Composable () -> Unit) {
     // Nero assoluto sempre: il tema non segue la modalità del sistema.
-    // contentColor globale: senza questo, i Text senza colore esplicito
-    // cadono sul default nero di Compose (invisibili su sfondo nero).
+    // contentColor globale: senza questo, i Text senza colore cadono sul default
+    // nero di Compose (invisibili su sfondo nero).
     CompositionLocalProvider(LocalContentColor provides InkDark.onBackground) {
         MaterialTheme(
             colorScheme = InkDark,
-            typography = ChatTypography,
+            typography = scaled(ChatTypographyBase, fontScale),
             content = content,
         )
     }
