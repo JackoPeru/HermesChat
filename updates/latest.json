@@ -1,11 +1,11 @@
 {
-  "versionCode": 114,
-  "versionName": "0.1.0-gh114",
-  "tagName": "hermeschat-114",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-114/HermesChat-114.apk",
-  "assetSize": 3595985,
-  "sha256": "20c1dbc2fe0253d5191bfdaba3d29486d89fb3c24923ad0f9bedf7f58bdf27c9",
-  "signature": "MEYCIQDdD5jFno+q+Z0x/tcCR5xYFnI+Eq42mTkRkDPwR+lbbQIhALOuF5K4+l1wEa7ULcW205oCJkccXRZKO4r2dhKeCGKM",
-  "publishedAt": "2026-12-05T14:36:47Z",
-  "notes": ["Miglioramenti e rifiniture."]
+  "versionCode": 115,
+  "versionName": "0.1.0-gh115",
+  "tagName": "hermeschat-115",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-115/HermesChat-115.apk",
+  "assetSize": 3612445,
+  "sha256": "22c3a03bcc82044ae619ce163aa68532810131e48fc57148d93e43586446ed45",
+  "signature": "MEYCIQCnKUVQt6LZq1T3gx2goXUI5NcNAo3uJgDFepKYHcUmMAIhAMPwTCh9zqpDHJuUtpWy3EB0XIaHEO/c4NYQHqK7LKdg",
+  "publishedAt": "2026-12-05T18:36:58Z",
+  "notes": ["fix release.yml: parentesi mancanti in $(( (ternary) + 1 )) — il passo versionCode falliva per syntax error", "hub inbox: notifiche reali dei cron di QUALSIASI profilo", "audit completo: fix deep link 'newnull', JSON allegati con soli immagini, watchdog dopo guardia sid, TTS player-per-riproduzione (no double-release), /v1/media host-level, reducer assesta item su done senza run.completed, settings Mutex, FGS specialUse+onTimeout+stopSelf (Android 15), notification only success, back col drawer aperto, cache sessioni fuori Main, markdown memo + @Immutable UiMsg, icona TTS non apre menu, mic stop su dispose, header drawer con key, tick ReadStatusLine iscritto, CI: test gate prima di release + versionCode da tag, wrapper sha256; +3 test (26 totali)", "hardening: watchdog SSE su stream muti, race fix (sid invio, settings atomiche, cache sessioni per-bot/epoch), TTS senza leak file/player, whitelist scheme link markdown, profile via path segments, prima cache su IO, run.failed/cancelled con test, first_message reactive via StateFlow, startForeground non crashante"]
 }
