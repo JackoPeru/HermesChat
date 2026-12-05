@@ -1,11 +1,11 @@
 {
-  "versionCode": 117,
-  "versionName": "0.1.0-gh117",
-  "tagName": "hermeschat-117",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-117/HermesChat-117.apk",
-  "assetSize": 3628829,
-  "sha256": "a2b4e552edd583f7893e262a6ec9f13409053ba7a368706448c5f50e2ca4b8ae",
-  "signature": "MEUCIQCCr30C+lVbPh9pYLg+CFq7Q2scPHp3O7R6/y4fIG3cBgIgBkYO9ILkyV4T6UcWiV5p3F7iwjuP4HZUEBNiWkZoOsI=",
-  "publishedAt": "2026-12-05T20:53:08Z",
-  "notes": ["Non interrompere turni attivi: watchdog stream 90s->15min"]
+  "versionCode": 118,
+  "versionName": "0.1.0-gh118",
+  "tagName": "hermeschat-118",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-118/HermesChat-118.apk",
+  "assetSize": 4055687,
+  "sha256": "0b03e1cf37058cdf74bf1152967533df857104b25590ca9eb7422b9940f1eaac",
+  "signature": "MEUCIHbusOVZFWOwg5/b1wcSCUcH6QIdX4AJwb3ST6r0L+5VAiEA7wO3RxpvrFF5lVgxqYGxqSYu75FHN7ru1J0HMx/5KXM=",
+  "publishedAt": "2026-12-05T21:07:44Z",
+  "notes": ["Push FCM opaco: register device EC P-256, upload token, ricevitore senza contenuto via Google"]
 }
