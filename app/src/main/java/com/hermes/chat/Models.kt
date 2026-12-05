@@ -54,6 +54,14 @@ data class MsgRow(
 @Serializable
 data class MessagesPage(val data: List<MsgRow> = emptyList())
 
+// Catalogo comandi slash per il menu "/" del composer (GET /api/commands).
+// kind: "skill" = invocazione skill del gateway, "control" = comando hub (/model…).
+@Serializable
+data class SlashRow(val name: String = "", val description: String = "", val kind: String = "")
+
+@Serializable
+data class SlashCatalog(val commands: List<SlashRow> = emptyList())
+
 // Inbox hub (/v1/hub/notifications): forma reale di GET ?unread=1 (items + payload
 // flat scritto dal watcher cron: session_id + profile del run).
 @Serializable

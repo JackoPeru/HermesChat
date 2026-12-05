@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -624,6 +625,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     LaunchedEffect(Unit) {
         vm.dictation.collect { t -> input = if (input.isBlank()) t else "$input $t" }
     }
+    // Menu comandi "/": catalogo dell'hub (skill + controlli), filtrato in locale.
+    LaunchedEffect(Unit) { vm.refreshCommands() }
 
     // Mic: permission-gated, registra WAV e lo manda allo STT del gateway.
     val micPermission = remember {
@@ -807,6 +810,57 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     )
                     IconButton(onClick = { bannerVisible = false }, modifier = Modifier.size(26.dp)) {
                         Icon(Icons.Default.Close, "chiudi", modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+
+            // Menu slash-command: come nelle app ufficiali. Con "/" + prefisso in corso di
+            // digitazione si elencano i comandi dell'hub; il tap inserisce "/nome " e il
+            // testo si può completare (skill) o inviare subito (controlli, p.es. /model).
+            val slashAll by vm.slashCommands.collectAsState()
+            val slashQuery = remember(input) {
+                Regex("^/([\\p{L}\\p{N}_-]*)$").find(input)?.groupValues?.get(1)?.lowercase()
+            }
+            val slashHits = remember(slashQuery, slashAll) {
+                if (slashQuery == null) emptyList()
+                else slashAll.filter { it.name.lowercase().startsWith(slashQuery) }.take(8)
+            }
+            if (slashHits.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, bottom = 96.dp)
+                        .heightIn(max = 280.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xF2101014),
+                ) {
+                    LazyColumn(Modifier.fillMaxWidth()) {
+                        items(slashHits, key = { it.name }) { cmd ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { input = "/${cmd.name} " }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "/" + cmd.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (cmd.description.isNotBlank()) {
+                                    Text(
+                                        "  " + cmd.description,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

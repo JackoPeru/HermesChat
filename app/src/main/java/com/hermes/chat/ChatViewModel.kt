@@ -79,6 +79,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _bot = MutableStateFlow("")
     val bot: StateFlow<String> = _bot.asStateFlow()
 
+    // Comandi slash (menu "/" del composer): catalogo dell'hub, Scoped al bot attivo
+    // (le skill cambiano per profilo → si azzera su setBot, come le sessioni).
+    private val _slashCommands = MutableStateFlow<List<SlashRow>>(emptyList())
+    val slashCommands: StateFlow<List<SlashRow>> = _slashCommands.asStateFlow()
+    private var slashLoading = false
+
     // Progetti solo lato app (l'hub non li ha): sezione sopra le chat nel drawer.
     private val _projects = MutableStateFlow<List<Project>>(emptyList())
     val projects: StateFlow<List<Project>> = _projects.asStateFlow()
@@ -229,6 +235,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Catalogo comandi slash per il menu "/" del composer (per-bot, come le skill). */
+    fun refreshCommands() {
+        val c = client() ?: return
+        if (_slashCommands.value.isNotEmpty() || slashLoading) return
+        slashLoading = true
+        viewModelScope.launch {
+            try { runCatching { c.listCommands() }.onSuccess { _slashCommands.value = it } }
+            finally { slashLoading = false }
+        }
+    }
+
     /**
      * Cambia il bot con cui si parla: ricostruisce il client scoped (/p/<profile>)
      * e mostra le sessioni di quel bot. "" = Hermes standard.
@@ -238,6 +255,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _bot.value = profile
         sessionsEpoch++
         _sessions.value = emptyList()
+        // Catalogo comandi e skill cambiano col bot: si ricaricherà col nuovo client.
+        _slashCommands.value = emptyList()
         // La cache sessioni è della lista corrente: con un altro bot non vale più.
         hermesApp.cacheStore.clearSessions()
         _projectFilter.value = null
