@@ -1,11 +1,11 @@
 {
-  "versionCode": 118,
-  "versionName": "0.1.0-gh118",
-  "tagName": "hermeschat-118",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-118/HermesChat-118.apk",
+  "versionCode": 119,
+  "versionName": "0.1.0-gh119",
+  "tagName": "hermeschat-119",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-119/HermesChat-119.apk",
   "assetSize": 4055687,
-  "sha256": "0b03e1cf37058cdf74bf1152967533df857104b25590ca9eb7422b9940f1eaac",
-  "signature": "MEUCIHbusOVZFWOwg5/b1wcSCUcH6QIdX4AJwb3ST6r0L+5VAiEA7wO3RxpvrFF5lVgxqYGxqSYu75FHN7ru1J0HMx/5KXM=",
-  "publishedAt": "2026-12-05T21:07:44Z",
-  "notes": ["Push FCM opaco: register device EC P-256, upload token, ricevitore senza contenuto via Google"]
+  "sha256": "e4e2535d500710fa3d671ccc6bb7d4aac07216d50da2716fef7504ac415ce386",
+  "signature": "MEYCIQCaMASi/TndIJvAvYCscTVoIjEC9cLvRuxe+2VW+nPJ2AIhAM56wQgW9pYzflUe8TawaLVDIOZz0C6fltyGK3AtZ/T1",
+  "publishedAt": "2026-12-05T21:57:52Z",
+  "notes": ["History immagini: Coil autenticato sul media proxy (Bearer condiviso con GatewayClient)"]
 }
