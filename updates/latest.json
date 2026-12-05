@@ -1,11 +1,11 @@
 {
-  "versionCode": 116,
-  "versionName": "0.1.0-gh116",
-  "tagName": "hermeschat-116",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-116/HermesChat-116.apk",
-  "assetSize": 3612445,
-  "sha256": "696d53491baf85f96312f554a160179014b8950da922961d806fd0a89601124f",
-  "signature": "MEUCIEmqo8W6IYhJ9gFURFF/vwIEm7D2quxk35awmRsUf7ZjAiEAh40UamtGMOUTHm+WHAS+OaEPkAkE8fx7q5/qVBzStx8=",
-  "publishedAt": "2026-12-05T20:02:15Z",
-  "notes": ["fix notif: canali done/hub a IMPORTANCE_HIGH con migrazione delete+create (heads-up banner, non solo vibrazione)"]
+  "versionCode": 117,
+  "versionName": "0.1.0-gh117",
+  "tagName": "hermeschat-117",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-117/HermesChat-117.apk",
+  "assetSize": 3628829,
+  "sha256": "a2b4e552edd583f7893e262a6ec9f13409053ba7a368706448c5f50e2ca4b8ae",
+  "signature": "MEUCIQCCr30C+lVbPh9pYLg+CFq7Q2scPHp3O7R6/y4fIG3cBgIgBkYO9ILkyV4T6UcWiV5p3F7iwjuP4HZUEBNiWkZoOsI=",
+  "publishedAt": "2026-12-05T20:53:08Z",
+  "notes": ["Non interrompere turni attivi: watchdog stream 90s->15min"]
 }
