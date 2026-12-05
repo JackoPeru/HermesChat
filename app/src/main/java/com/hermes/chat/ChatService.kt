@@ -87,9 +87,7 @@ class ChatService : Service() {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
             )
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_DONE, "Risposte completate", NotificationManager.IMPORTANCE_DEFAULT),
-            )
+            ensureHighChannel(nm, CHANNEL_DONE, "Risposte completate", null)
         }
 
         /**
@@ -141,4 +139,22 @@ class ChatService : Service() {
             }
         }
     }
+}
+
+/**
+ * L'importance di un canale esistente è immutabile (createNotificationChannel non
+ * la aggiorna): sugli impianti creati quando il canale era DEFAULT va cancellato e
+ * ricreato a HIGH una sola volta, altrimenti l'heads-up banner non esce mai e
+ * l'utente sente solo la vibrazione. Se l'utente aveva silenziato il canale a mano
+ * l'impostazione si perde: trade-off accettato, il toggle in-app resta autoritativo.
+ */
+internal fun ensureHighChannel(nm: NotificationManager, id: String, name: String, description: String?) {
+    val existing = nm.getNotificationChannel(id)
+    if (existing != null && existing.importance >= NotificationManager.IMPORTANCE_HIGH) return
+    if (existing != null) nm.deleteNotificationChannel(id)
+    nm.createNotificationChannel(
+        NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            description?.let { this.description = it }
+        },
+    )
 }

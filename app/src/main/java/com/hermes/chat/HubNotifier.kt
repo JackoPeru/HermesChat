@@ -7,7 +7,6 @@
 //    persistente: un job notificato alle 21:28 arriva alla riapertura del telefono).
 package com.hermes.chat
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -45,15 +44,8 @@ object HubNotifier {
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "Avvisi dei bot",
-                    NotificationManager.IMPORTANCE_DEFAULT, // cron e avvisi degli specialisti
-                ).apply { description = "Notifiche dei cron e dei bot in esecuzione sul server." },
-            )
-        }
+        // HIGH = banner heads-up: con DEFAULT il telefono vibra e basta.
+        ensureHighChannel(nm, CHANNEL_ID, "Avvisi dei bot", "Notifiche dei cron e dei bot in esecuzione sul server.")
     }
 
     /** Pianifica il poll quando l'app è chiusa (idempotente: unique KEEP). */
