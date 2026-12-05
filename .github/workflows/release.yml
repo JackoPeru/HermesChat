@@ -44,7 +44,7 @@ jobs:
           MAX=$(git ls-remote --tags origin 'refs/tags/hermeschat-*' 2>/dev/null \
                 | sed -E 's#.*refs/tags/hermeschat-##' | grep -E '^[0-9]+$' | sort -n | tail -1)
           MAX=${MAX:-100}
-          CODE=$(( MAX > 100 ? MAX : 100 ) + 1)
+          CODE=$(( ( MAX > 100 ? MAX : 100 ) + 1 ))
           echo "HERMESCHAT_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
           echo "HERMESCHAT_VERSION_NAME=0.1.0-gh$CODE" >> "$GITHUB_ENV"
 
