@@ -95,6 +95,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    implementation(libs.firebase.messaging)
+    // play-services-basement/base porta androidx.fragment 1.1.0, che androidx.activity
+    // rifiuta (ActivityResult richiede >=1.3): alzarlo qui sblocca il merge.
+    implementation(libs.androidx.fragment)
     implementation(libs.coil.compose)
     implementation(libs.backdrop)
     testImplementation(libs.junit)

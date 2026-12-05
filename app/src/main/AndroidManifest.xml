@@ -44,6 +44,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="chat_streaming" />
         </service>
+        <!-- Push FCM opaco: payload solo id, contenuto preso dall'hub. -->
+        <service
+            android:name=".HermesPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <receiver
             android:name=".NewChatWidget"
             android:exported="true"

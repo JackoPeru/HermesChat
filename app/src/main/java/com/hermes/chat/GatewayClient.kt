@@ -204,6 +204,39 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    /** GET /v1/hub/push-config → true se il server ha FCM configurato. */
+    suspend fun hubPushConfigured(): Boolean = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/push-config")).get()).build()
+        val root = runCatching {
+            ApiJson.json.parseToJsonElement(execute(req)) as? kotlinx.serialization.json.JsonObject
+        }.getOrNull()
+        (root?.get("configured") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() == true
+    }
+
+    /**
+     * POST /v1/hub/devices/register. 409 = già registrata: non è un errore, il
+     * chiamante carica comunque il token (potenza dell'endpoint: idempotente).
+     */
+    suspend fun hubDeviceRegister(deviceId: String, publicKeyPem: String, label: String) = withContext(Dispatchers.IO) {
+        val body = "{\"device_id\":${jsonString(deviceId)},\"public_key\":${jsonString(publicKeyPem)},\"label\":${jsonString(label)}}"
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/devices/register"))
+            .post(body.toRequestBody(JSON))).build()
+        try {
+            execute(req)
+        } catch (e: GatewayException) {
+            if (e.code != 409) throw e
+        }
+        Unit
+    }
+
+    /** POST /v1/hub/devices/{id}/token: carica/ruota il token FCM del device. */
+    suspend fun hubDevicePushToken(deviceId: String, token: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/devices/$deviceId/token"))
+            .post("{\"fcm_token\":${jsonString(token)}}".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
     /** POST /v1/audio/speech → WAV (Kokoro on-gateway, lang it di default). */
     suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/audio/speech"))

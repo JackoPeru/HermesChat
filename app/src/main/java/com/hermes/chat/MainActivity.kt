@@ -74,6 +74,15 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra("token"),
             )
             app.refreshRuntime()
+            // Push FCM opaco: registrazione device + upload token, una volta che la
+            // config è sicura caricata. Solo se gli avvisi hub sono attivi (stesso
+            // toggle del poll inbox). Idempotente: register risponde 409 se esiste.
+            runCatching {
+                val cfg = app.configStore.load()
+                if (cfg.configured && app.configStore.loadSettings().hubNotices) {
+                    PushRegistrar.ensureRegistered(this@MainActivity, cfg)
+                }
+            }
         }
         setContent {
             val settings by app.settings.collectAsState()
