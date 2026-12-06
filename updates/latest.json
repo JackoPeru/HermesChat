@@ -1,11 +1,11 @@
 {
-  "versionCode": 122,
-  "versionName": "0.1.0-gh122",
-  "tagName": "hermeschat-122",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-122/HermesChat-122.apk",
+  "versionCode": 123,
+  "versionName": "0.1.0-gh123",
+  "tagName": "hermeschat-123",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-123/HermesChat-123.apk",
   "assetSize": 4072071,
-  "sha256": "e140a16d11889de57cad8962780370469349546690f4de8e6ce6d1664ae257c1",
-  "signature": "MEUCIC1/8/AP8AA70BNOxM+mJ5tv2+9rFIfk8ug1kTKmRgB6AiEAmPdsXi2p7/+CRUdJ2dlpNFkI4zdzbQ0GC6htHhulEw0=",
-  "publishedAt": "2026-12-06T00:18:36Z",
-  "notes": ["Chat: lo stream live sopravvive al cambio chat (stato in bgChat + riaggancio)"]
+  "sha256": "8177c8fa0c41e17a7acd7afe99a7bd86ac926ff2540a8b861ee1bb66608adabb",
+  "signature": "MEUCIQD4blqEJKdURuyc8LPGUPv07s8kuilQeJ9U/QJM2tZK0wIgNQKScWcP6fBdDJmfNpzxpxVXJZXIY54T+k7MCSH35rI=",
+  "publishedAt": "2026-12-06T01:19:26Z",
+  "notes": ["fix(chat): allegati invisibili -> canvas vuoto. Coil 2.x non conosce lo schema data: (nessun fetcher base64 nel jar, verificato su coil-base-2.7.0): gli allegati locali, che sono data URL compressi in memoria, producevano solo il box d'errore. attachmentImageModel decodifica base64 -> ByteArray (modello nativo Coil); bubble, anteprima composer e markdown passano ora da mediaUrl(), che ri-àncora alla base attuale gli URL /v1/media/ con host congelato dalla rete del fetch (LAN/Tailscale) e passano data: senza risoluzione"]
 }
