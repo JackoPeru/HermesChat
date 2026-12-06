@@ -3,8 +3,12 @@ package com.hermes.chat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,8 +50,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hermes.chat.Blk
@@ -79,7 +87,7 @@ fun attachmentImageModel(url: String): Any {
 }
 
 @Composable
-fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}) {
+fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}, onImage: (String) -> Unit = {}) {
     val pal = chatPalette()
     val gateway = LocalGatewayClient.current
     // Parsing memoizzato per (id, text): senza key ogni recomposition causata da
@@ -115,7 +123,8 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                                 modifier = Modifier
                                     .size(width = 230.dp, height = 170.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x22FFFFFF)),
+                                    .background(Color(0x22FFFFFF))
+                                    .clickable { onImage(url) },
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             )
                         }
@@ -147,7 +156,7 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                MessageBlocks(blocks)
+                MessageBlocks(blocks, onImage)
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -231,7 +240,7 @@ private fun ToolChip(msg: UiMsg) {
 }
 
 @Composable
-private fun MessageBlocks(blocks: List<Blk>) {
+private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}) {
     val client = LocalGatewayClient.current
     val uriHandler = LocalUriHandler.current
     for (block in blocks) when (block) {
@@ -270,10 +279,11 @@ private fun MessageBlocks(blocks: List<Blk>) {
                 .padding(vertical = 6.dp)
                 .widthIn(max = 320.dp)
                 .heightIn(max = 320.dp)
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onImage(block.url) },
         )
 
-        is Blk.MediaRef -> MediaCard(rawPath = block.path)
+        is Blk.MediaRef -> MediaCard(rawPath = block.path, onImage = onImage)
     }
 }
 
@@ -313,7 +323,7 @@ private fun CodeBlockView(block: Blk.CodeBlock) {
 }
 
 @Composable
-private fun MediaCard(rawPath: String) {
+private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
     val client = LocalGatewayClient.current ?: return
     val pal = chatPalette()
     val uriHandler = LocalUriHandler.current
@@ -332,7 +342,8 @@ private fun MediaCard(rawPath: String) {
                 .padding(vertical = 6.dp)
                 .widthIn(max = 360.dp)
                 .heightIn(max = 480.dp)
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onImage(rawPath) },
         )
     } else {
         Row(
@@ -374,5 +385,64 @@ private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString
         if (S.BOLD in span.styles) style = style.copy(fontWeight = FontWeight.Bold)
         if (S.ITALIC in span.styles) style = style.copy(fontStyle = FontStyle.Italic)
         if (style != SpanStyle()) withStyle(style) { append(span.text) } else append(span.text)
+    }
+}
+
+/**
+ * Lettore d'immagine a tutto schermo: tap su qualsiasi immagine in chat.
+ * Pinch per zoomare (1x..8x), pan quando zoomata, tap/Indietro per chiudere.
+ * Il modello è ricostruito da attachmentImageModel + mediaUrl: l'unico stato
+ * che viaggia è la stringa raw dell'immagine (data URL o /v1/media/ relativo).
+ */
+@Composable
+fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
+    val gateway = LocalGatewayClient.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        var scale by remember { mutableStateOf(1f) }
+        var transX by remember { mutableStateOf(0f) }
+        var transY by remember { mutableStateOf(0f) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xF5000000))
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val next = (scale * zoom).coerceIn(1f, 8f)
+                        if (next > 1f) { transX += pan.x; transY += pan.y } else { transX = 0f; transY = 0f }
+                        scale = next
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { off ->
+                        if (scale > 1f) { scale = 1f; transX = 0f; transY = 0f }
+                        else { scale = 2.5f; transX = -off.x * 1.5f; transY = -off.y * 1.5f }
+                    })
+                },
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    .data(attachmentImageModel(gateway?.mediaUrl(rawUrl) ?: rawUrl))
+                    .apply { gateway?.let { headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue())) } }
+                    .build(),
+                contentDescription = "immagine a schermo intero",
+                alignment = Alignment.Center,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(alpha = 1f, scaleX = scale, scaleY = scale, translationX = transX, translationY = transY),
+            )
+            Text(
+                "✕",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 44.dp, end = 20.dp)
+                    .clickable { onDismiss() },
+            )
+        }
     }
 }

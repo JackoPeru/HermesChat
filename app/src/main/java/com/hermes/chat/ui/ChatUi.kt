@@ -609,6 +609,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
+    var viewerImage by remember { mutableStateOf<String?>(null) }
     val attachments = remember { mutableStateListOf<String>() }
     var recording by remember { mutableStateOf(false) }
     val recorder = remember { WavRecorder() }
@@ -697,7 +698,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         }
                     }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
-                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg })
+                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it })
                     }
                 }
             }
@@ -928,6 +929,9 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
             )
         }
     }
+
+    // Visore immagini a tutto schermo: il tap su un'immagine arriva da MessageView.
+    viewerImage?.let { url -> FullImageViewer(url) { viewerImage = null } }
 
     // Menu azioni su un messaggio: copia, condivida, leggi, modifica, rigenera.
     val isLastAssistant = msgMenu != null && msgMenu!!.id ==
