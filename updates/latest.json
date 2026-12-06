@@ -1,11 +1,11 @@
 {
-  "versionCode": 124,
-  "versionName": "0.1.0-gh124",
-  "tagName": "hermeschat-124",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-124/HermesChat-124.apk",
+  "versionCode": 125,
+  "versionName": "0.1.0-gh125",
+  "tagName": "hermeschat-125",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-125/HermesChat-125.apk",
   "assetSize": 4072071,
-  "sha256": "ed31913b7d7f1d757fce95aa02ed97c9ccda90fbe945d44ce6d3c2e7771a4f83",
-  "signature": "MEYCIQCm/NvGJzUobs94NQ57j9Q+A/d6Nkw9evTzyVYtpMZU7gIhANrixfK+KPQxBXIZl3AxIOEoU9F54YuhW/F5/KwxCecu",
-  "publishedAt": "2026-12-06T01:46:05Z",
-  "notes": ["Chat: tap su immagine -> visore a tutto schermo con pinch-zoom (1x-8x, pan, doppio tap, chiusura con tap/Indietro). FullImageViewer ricostruisce il modello da attachmentImageModel+mediaUrl, quindi vale per allegati data:, immagini di history /v1/media/ e MEDIA: del markdown"]
+  "sha256": "b9d44832e1c1778423146561ba5d47d64126677514127c175f1260f0e399e0a4",
+  "signature": "MEUCIEQN8PF3zXKj6t4Ne/EOUZu5TlcFv2CXu5hSgC5iM+pEAiEAzxJ6b/FDEWkyppiYc7Nhq4Qm0nc76jqz/PBWl8tAvOc=",
+  "publishedAt": "2026-12-06T01:55:33Z",
+  "notes": ["Status line: il prefill non è mai \"nessun segnale\". engineBusy da /v1/engine/metrics (phase/prompt_read) sopprime il rosso; label esplicita \"leggendo il contesto (prefill) N/M tok\". Il rosso resta solo se il motore risulta davvero inattivo"]
 }
