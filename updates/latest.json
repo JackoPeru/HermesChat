@@ -1,11 +1,11 @@
 {
-  "versionCode": 123,
-  "versionName": "0.1.0-gh123",
-  "tagName": "hermeschat-123",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-123/HermesChat-123.apk",
+  "versionCode": 124,
+  "versionName": "0.1.0-gh124",
+  "tagName": "hermeschat-124",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-124/HermesChat-124.apk",
   "assetSize": 4072071,
-  "sha256": "8177c8fa0c41e17a7acd7afe99a7bd86ac926ff2540a8b861ee1bb66608adabb",
-  "signature": "MEUCIQD4blqEJKdURuyc8LPGUPv07s8kuilQeJ9U/QJM2tZK0wIgNQKScWcP6fBdDJmfNpzxpxVXJZXIY54T+k7MCSH35rI=",
-  "publishedAt": "2026-12-06T01:19:26Z",
-  "notes": ["fix(chat): allegati invisibili -> canvas vuoto. Coil 2.x non conosce lo schema data: (nessun fetcher base64 nel jar, verificato su coil-base-2.7.0): gli allegati locali, che sono data URL compressi in memoria, producevano solo il box d'errore. attachmentImageModel decodifica base64 -> ByteArray (modello nativo Coil); bubble, anteprima composer e markdown passano ora da mediaUrl(), che ri-àncora alla base attuale gli URL /v1/media/ con host congelato dalla rete del fetch (LAN/Tailscale) e passano data: senza risoluzione"]
+  "sha256": "ed31913b7d7f1d757fce95aa02ed97c9ccda90fbe945d44ce6d3c2e7771a4f83",
+  "signature": "MEYCIQCm/NvGJzUobs94NQ57j9Q+A/d6Nkw9evTzyVYtpMZU7gIhANrixfK+KPQxBXIZl3AxIOEoU9F54YuhW/F5/KwxCecu",
+  "publishedAt": "2026-12-06T01:46:05Z",
+  "notes": ["Chat: tap su immagine -> visore a tutto schermo con pinch-zoom (1x-8x, pan, doppio tap, chiusura con tap/Indietro). FullImageViewer ricostruisce il modello da attachmentImageModel+mediaUrl, quindi vale per allegati data:, immagini di history /v1/media/ e MEDIA: del markdown"]
 }
