@@ -54,6 +54,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val ttsPlaying: StateFlow<String?> = _ttsPlaying.asStateFlow()
 
     private var eventSource: EventSource? = null
+    // Stream live: una sola run osservata alla volta. Uscendo da una chat con run in
+    // corso lo stream NON viene cancellato: lo stato passa in bgChat (stream in
+    // background) e riaprendo quella chat la UI si riaggancia senza perdite.
+    private var activeStreamSid: String? = null
+    private var bgSid: String? = null
+    private var bgChat: ChatUiState? = null
     private val incoming = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 65536)
     private var refreshJob: Job? = null
     private var streamWatchdog: Job? = null
@@ -101,6 +107,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // Riduzione centralizzata: ogni evento SSE passa dal Reducer puro (testato su fixture).
         viewModelScope.launch {
             incoming.collect { ev ->
+                val sid = activeStreamSid ?: return@collect
+                if (_ui.value.sessionId != sid) {
+                    // Run in background su un'altra chat: lo stato vive in bgChat,
+                    // la chat aperta non deve essere toccata dagli eventi altrui.
+                    if (bgSid == sid) bgChat = Reducer.apply(bgChat ?: ChatUiState(), ev)
+                    return@collect
+                }
                 _ui.update { it.copy(chat = Reducer.apply(it.chat, ev)) }
                 if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
                     telemetryJob?.cancel()
@@ -269,14 +282,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSession(id: String, profile: String? = null) {
-        closeStream()
+        detachStreamIfNeeded()
         // Deep link da una notifica di un altro bot: seleziona il bot PRIMA di leggere,
         // altrimenti la sessione viene cercata col client sbagliato (chat vuota).
         if (!profile.isNullOrBlank() && profile != _bot.value) setBot(profile)
         val row = _sessions.value.firstOrNull { it.id == id }
+        // Se la sessione ha una run in background, lo stato (running + risposta
+        // parziale + runId) vive in bgChat: si riaggancia prima di ogni seed, e la
+        // rete non deve sovrascriverlo (gli eventi live battono lo snapshot server).
+        val reattach = if (bgSid == id) bgChat else null
+        if (reattach != null) { bgSid = null; bgChat = null }
         _ui.value = ChatScreenState(
             sessionId = id, sessionTitle = row?.title,
-            chat = ChatUiState(), loading = true,
+            chat = reattach ?: ChatUiState(), loading = reattach == null,
         )
         viewModelScope.launch {
             val target = profile?.takeIf { it.isNotBlank() } ?: _bot.value
@@ -291,7 +309,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { c.listMessages(id) }
                 .onSuccess { rows ->
                     withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
-                    _ui.update { if (it.sessionId == id) it.copy(chat = Reducer.seeded(rows), loading = false) else it }
+                    _ui.update {
+                        if (it.sessionId == id) {
+                            it.copy(
+                                chat = if (it.chat.running) it.chat else Reducer.seeded(rows),
+                                loading = false,
+                            )
+                        } else it
+                    }
                 }
                 .onFailure { e ->
                     _ui.update { if (it.sessionId == id) it.copy(loading = false, banner = if (cached != null) "Storia dal server non aggiornata: ${errorText(e)}" else errorText(e)) else it }
@@ -367,9 +392,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newChat(inProject: String? = null) {
         pendingProject = inProject ?: _projectFilter.value
-        closeStream()
+        detachStreamIfNeeded()
         stopTts()
         _ui.value = ChatScreenState()
+    }
+
+    /**
+     * Uscita da una chat: se c'è una run live su quella chat lo stream SSE e il
+     * watchdog restano attivi e lo stato migra in bgChat (una sola run in
+     * background alla volta). Riaprendo la sessione la UI si riaggancia: "stai
+     * lavorando" non deve mai sparire. Altrimenti lo stream si chiude normalmente.
+     */
+    private fun detachStreamIfNeeded() {
+        val st = _ui.value
+        if (activeStreamSid != null && activeStreamSid == st.sessionId && st.chat.running) {
+            bgSid = st.sessionId
+            bgChat = st.chat
+        } else {
+            closeStream()
+        }
+    }
+
+    /** Rifresca la cache messaggi di una sessione NON aperta (stream in background chiuso). */
+    private fun refreshCachedMessages(sid: String) {
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.listMessages(sid) } }
+                .onSuccess { rows -> withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(sid, rows) } }
+        }
     }
 
     // ------------------------------------------------------------ progetti --
@@ -447,47 +497,66 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     append(']')
                 }
             }
+            // Un solo stream osservato alla volta: se esiste già una run seguita
+            // (magari in background su un'altra chat) si molla lei prima di iniziare
+            // questa. closeStream non tocca la UI: l'unica cosa persa è l'altra run.
+            if (activeStreamSid != null) closeStream()
             ChatService.start(getApplication())
             startTelemetry()
             val streamSid = sid!!
+            activeStreamSid = streamSid
             startWatchdog(streamSid)
             eventSource = c.chatStream(streamSid, messageJson,
                 onEvent = { ev -> incoming.tryEmit(ev) },
                 onClosed = { err ->
-                    // Callback di uno stream vecchio (sessione cambiata nel frattempo): ignora.
-                    // Il cancel del watchdog viene DOPO questa guardia: uno stream vecchio non
-                    // deve ammazzare il watchdog di quello corrente.
-                    if (_ui.value.sessionId != streamSid) return@chatStream
+                    // Callback di uno stream vecchio (run sostituita nel frattempo): ignora.
+                    // La guardia è su activeStreamSid, non sulla chat aperta: lo stream
+                    // può essersi chiuso mentre l'utente era su un'altra sessione e in
+                    // quel caso lo stato da assestare è in bgChat, non nella UI.
+                    if (activeStreamSid != streamSid) return@chatStream
                     streamWatchdog?.cancel()
-                    if (err != null) _ui.update { it.copy(banner = errorText(err)) }
-                    // Lo stream è chiuso: se il run non ha emesso done, assesta lo stato.
-                    _ui.update { st ->
-                        if (!st.chat.running) st else {
-                            val settled = st.chat.items.map {
+                    streamWatchdog = null
+                    eventSource = null
+                    activeStreamSid = null
+                    val settle: (ChatUiState) -> ChatUiState = { st ->
+                        if (!st.running) st else st.copy(
+                            items = st.items.map {
                                 if (it.state == "streaming" && it.text.isBlank()) it.copy(state = "failed") else it
-                            }
-                            st.copy(chat = st.chat.copy(items = settled, running = false))
-                        }
+                            },
+                            running = false,
+                        )
                     }
+                    val foreground = _ui.value.sessionId == streamSid
+                    if (foreground) {
+                        if (err != null) _ui.update { it.copy(banner = errorText(err)) }
+                        _ui.update { st -> st.copy(chat = settle(st.chat)) }
+                    }
+                    val bgWas = bgSid == streamSid
+                    val bgState = if (bgWas) bgChat else null
+                    if (bgWas) { bgSid = null; bgChat = null }
                     // Il run può essere continuato in background: storia e title cambiano lato server.
                     refreshJob?.cancel()
                     refreshJob = viewModelScope.launch {
                         delay(400)
-                        resyncMessages()
+                        if (foreground) resyncMessages() else refreshCachedMessages(streamSid)
                         refreshSessions()
                     }
+                    val failed = if (foreground) _ui.value.chat.error != null else bgState?.error != null
                     ChatService.finished(
                         getApplication(),
                         streamSid,
-                        _ui.value.sessionTitle ?: _ui.value.chat.items.lastOrNull { it.role == "assistant" }?.text?.take(80),
+                        if (foreground) {
+                            _ui.value.sessionTitle ?: _ui.value.chat.items.lastOrNull { it.role == "assistant" }?.text?.take(80)
+                        } else {
+                            bgState?.items?.lastOrNull { it.role == "assistant" }?.text?.take(80)
+                        },
                         // Notifica "completata" solo se il run è davvero andato a buon fine
                         // (con errore o run.failed è fuorviante: c'è già il banner) e solo se
-                        // l'app NON è in primo piano: se l'utente sta guardando lo streaming
-                        // la notifica è solo rumore.
-                        notify = hermesApp.settings.value.notifyDone && err == null &&
-                            _ui.value.chat.error == null &&
-                            !ProcessLifecycleOwner.get().lifecycle.currentState
-                                .isAtLeast(Lifecycle.State.STARTED),
+                        // l'utente NON sta guardando quella chat: app in background oppure
+                        // stream in background mentre l'utente è su un'altra sessione.
+                        notify = hermesApp.settings.value.notifyDone && err == null && !failed &&
+                            !(foreground && ProcessLifecycleOwner.get().lifecycle.currentState
+                                .isAtLeast(Lifecycle.State.STARTED)),
                     )
                 })
         }
@@ -551,18 +620,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         streamWatchdog = viewModelScope.launch {
             while (true) {
                 delay(5_000)
-                val st = _ui.value
-                if (!st.chat.running || st.sessionId != sid) break
-                if (System.currentTimeMillis() - st.chat.lastActivityTs > 900_000) {
+                if (activeStreamSid != sid) break
+                // La run può continuare in background: il watchdog osserva lo stato di
+                // QUELLO stream (chat aperta o bgChat), non per forza la chat aperta.
+                val st = if (_ui.value.sessionId == sid) _ui.value.chat
+                         else bgChat?.takeIf { bgSid == sid }
+                if (st == null || !st.running) break
+                if (System.currentTimeMillis() - st.lastActivityTs > 900_000) {
                     closeStream()
-                    _ui.update { s ->
-                        val settled = s.chat.items.map {
-                            if (it.state == "streaming") it.copy(state = "failed") else it
+                    if (_ui.value.sessionId == sid) {
+                        _ui.update { s ->
+                            val settled = s.chat.items.map {
+                                if (it.state == "streaming") it.copy(state = "failed") else it
+                            }
+                            s.copy(banner = "Nessun aggiornamento dal server: stream chiuso. Riapro la storia dal server.",
+                                chat = s.chat.copy(items = settled, running = false))
                         }
-                        s.copy(banner = "Nessun aggiornamento dal server: stream chiuso. Riapro la storia dal server.",
-                            chat = s.chat.copy(items = settled, running = false))
+                        resyncMessages()
                     }
-                    resyncMessages()
                     refreshSessions()
                     break
                 }
@@ -651,6 +726,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         streamWatchdog = null
         eventSource?.cancel()
         eventSource = null
+        activeStreamSid = null
+        bgSid = null
+        bgChat = null
     }
 
     override fun onCleared() {
