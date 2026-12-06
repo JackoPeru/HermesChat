@@ -18,7 +18,7 @@ data class MsgGen(
 )
 
 /** Telemetria live del motore mentre un run è in corso (live.tok_s reale, fase reale). */
-data class LiveGen(val tokS: Double?, val phase: String?, val drafting: String?)
+data class LiveGen(val tokS: Double?, val phase: String?, val drafting: String?, val promptRead: Int?, val promptTotal: Int?)
 
 /** What the inference engine reports about itself: the real model serving requests. */
 data class EngineInfo(val model: String, val drafting: String?)
@@ -41,6 +41,8 @@ object EngineMetrics {
             tokS = live?.num("tok_s"),
             phase = live?.str("phase"),
             drafting = eng?.str("drafting"),
+            promptRead = live?.int("prompt_read"),
+            promptTotal = live?.int("prompt_total"),
         )
     }
 

@@ -1255,14 +1255,22 @@ private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.h
     // `tick >= 0` legge lo stato: senza lettura la composizione non si iscrive e
     // l'unico trigger di recomposition restano i token in arrivo (stallo invisibile).
     val idleSec = if (lastActivityTs > 0 && tick >= 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
-    val stuck = idleSec > 20
+    // Il prefill è SILENZIOSO per progetto: durante il prompt l'SSE non emette byte
+    // (un caso reale: 66k token = 16 s senza un carattere). "Nessun segnale" è vero
+    // solo se anche le metriche engine dicono che il motore non sta lavorando.
+    val engineBusy = live != null && (live.phase != null || (live.promptRead ?: 0) > 0)
+    val stuck = idleSec > 20 && !engineBusy
     // Velocità reale dal motore (live.tok_s): se il motore non la espone, nessun numero.
     val speed = live?.tokS?.takeIf { it > 0 && live.phase != null }?.let {
         String.format(java.util.Locale.US, " · %.0f tok/s", it) +
             (if (live.phase == "prompt") " (prefill)" else "")
     }.orEmpty()
+    val prefill = live?.takeIf { it.phase == "prompt" }?.let { l ->
+        if ((l.promptTotal ?: 0) > 0 && (l.promptRead ?: 0) > 0) " ${l.promptRead}/${l.promptTotal} tok" else ""
+    }.orEmpty()
     val label = when {
         stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
+        !firstToken && live?.phase == "prompt" -> "Hermes sta leggendo il contesto (prefill)$prefill…"
         !firstToken && idleSec > 5 -> "Connessione al gateway…$speed"
         !firstToken -> "In attesa della risposta di Hermes…$speed"
         else -> "Hermes sta ragionando…$speed"
