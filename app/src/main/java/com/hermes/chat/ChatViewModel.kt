@@ -75,6 +75,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _liveGen = MutableStateFlow<LiveGen?>(null)
     val liveGen: StateFlow<LiveGen?> = _liveGen.asStateFlow()
 
+    // Job di generazione media attivi sul GPU manager: canvas con progresso reale (dal job store).
+    private val _genJobs = MutableStateFlow<List<GenJob>>(emptyList())
+    val genJobs: StateFlow<List<GenJob>> = _genJobs.asStateFlow()
+
     // Il chip modello mostra il motore REALE (engine.model da /metrics), non etichette configurate.
     private val _engine = MutableStateFlow<EngineInfo?>(null)
     val engine: StateFlow<EngineInfo?> = _engine.asStateFlow()
@@ -118,6 +122,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
                     telemetryJob?.cancel()
                     _liveGen.value = null
+                    _genJobs.value = emptyList()
                     attachRunMetrics()
                     if (ev.type == "run.failed") {
                         _ui.update { it.copy(banner = it.chat.error ?: "Il run è fallito sul server.") }
@@ -176,9 +181,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) {
                     _liveGen.value = null
                 }
+                try {
+                    _genJobs.value = EngineMetrics.genJobs(c.genJobs())
+                } catch (_: Exception) {
+                    // Hub senza /v1/engine/gen-jobs: canvas spento, telemetria intatta.
+                    _genJobs.value = emptyList()
+                }
                 delay(1_200)
             }
             _liveGen.value = null
+            _genJobs.value = emptyList()
         }
     }
 

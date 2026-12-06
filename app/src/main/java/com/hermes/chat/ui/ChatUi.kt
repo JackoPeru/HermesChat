@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -605,6 +606,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val ui by vm.ui.collectAsState()
     val ttsActive by vm.ttsPlaying.collectAsState()
     val liveGen by vm.liveGen.collectAsState()
+    val genJobs by vm.genJobs.collectAsState()
     val settings by vm.settings.collectAsState()
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
@@ -696,6 +698,9 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         item(key = "run-status") {
                             RunStatusLine(ui.chat.lastActivityTs, ui.chat.firstToken, liveGen)
                         }
+                        // Generazione media in corso sul GPU manager → canvas con % reale
+                        // (sopra la riga di stato: è l'output che sta nascendo).
+                        item(key = "gen-canvas") { GenerationCanvas(genJobs) }
                     }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
                         MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it })
@@ -1290,5 +1295,81 @@ private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.h
             style = MaterialTheme.typography.bodySmall,
             color = if (stuck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Canvas di generazione stile ChatGPT: mentre un job media gira sul GPU manager mostro
+ * progresso reale (campo progress del job store: progress_state per nodo completato /
+ * nodi totali — mai una stima). Se non c'è un job attivo non si disegna nulla: la
+ * percentuale esiste solo se il sampler la sta davvero producendo.
+ */
+@Composable
+private fun GenerationCanvas(jobs: List<com.hermes.chat.GenJob>) {
+    val job = jobs.firstOrNull { it.status == "running" } ?: jobs.firstOrNull() ?: return
+    val shape = RoundedCornerShape(18.dp)
+    // Il manager riporta salti per nodo (~5-8%): interpolo per una scansione continua.
+    val frac by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = job.progress.toFloat(),
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 600),
+        label = "genProgress",
+    )
+    // Sfondo "che respira": gradient che deriva lentamente = segnale visibile che la GPU lavora.
+    // Stesso pattern di tick della riga di stato: niente API infinite-transition (non sul classpath).
+    var driftTick by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { delay(80); driftTick++ } }
+    val phase = ((driftTick % 150) / 150f)  // ciclo 12 s
+    val drift = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f // ping-pong 0→1→0
+    val c1 = androidx.compose.ui.graphics.Color.hsl(258f - drift * 40f, 0.55f, 0.30f)
+    val c2 = androidx.compose.ui.graphics.Color.hsl(200f + drift * 40f, 0.55f, 0.20f)
+    val kindLabel = if (job.kind == "video") "Generazione video" else "Generazione immagine"
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().height(190.dp).clip(shape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2)))
+                .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f), shape),
+        ) {
+            val wPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
+            // Banda di luce che attraversa il canvas (shimmer): cuore del "canva animato".
+            val band = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                colors = listOf(
+                    androidx.compose.ui.graphics.Color.Transparent,
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                    androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                startX = drift * wPx * 2f - wPx, endX = drift * wPx * 2f - wPx + wPx * 0.6f,
+            )
+            Box(Modifier.fillMaxSize().background(band))
+            Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    kindLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (job.status == "running") "${(frac * 100).toInt()}%" else "In coda…",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+                Spacer(Modifier.height(10.dp))
+                // Barra disegnata a mano: nessuna dipendenza da overload di API material3.
+                Box(
+                    Modifier.width(160.dp).height(4.dp)
+                        .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f), CircleShape),
+                ) {
+                    Box(
+                        Modifier.width(160.dp * frac).fillMaxHeight()
+                            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f), CircleShape),
+                    )
+                }
+            }
+        }
     }
 }

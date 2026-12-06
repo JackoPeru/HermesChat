@@ -156,6 +156,13 @@ class GatewayClient(config: AppConfig) {
             ?: throw GatewayException(-1, "metrics: risposta non valida")
     }
 
+    /** GET /v1/engine/gen-jobs → job di generazione media attivi sul GPU manager ({} → lista vuota lato UI). */
+    suspend fun genJobs(): kotlinx.serialization.json.JsonObject = withContext(Dispatchers.IO) {
+        val body = execute(authed(Request.Builder().url(urlRoot("v1/engine/gen-jobs"))).build())
+        ApiJson.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+            ?: throw GatewayException(-1, "gen-jobs: risposta non valida")
+    }
+
     /** GET /v1/hub/bots → registro bot dell'hub (default + specialisti). */
     suspend fun hubBots(): List<BotInfo> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/hub/bots"))).build()

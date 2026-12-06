@@ -23,6 +23,9 @@ data class LiveGen(val tokS: Double?, val phase: String?, val drafting: String?,
 /** What the inference engine reports about itself: the real model serving requests. */
 data class EngineInfo(val model: String, val drafting: String?)
 
+/** Un job di generazione media ACTIVE sul GPU manager (dal job store, non stimato). */
+data class GenJob(val kind: String, val status: String, val progress: Double)
+
 object EngineMetrics {
 
     private fun JsonObject.num(key: String): Double? =
@@ -52,6 +55,16 @@ object EngineMetrics {
         val model = eng.str("model") ?: return null
         return EngineInfo(model = model, drafting = eng.str("drafting"))
     }
+
+    /** Job di generazione attivi (canvas con %): il gateway filtra già solo queued/running. */
+    fun genJobs(m: JsonObject): List<GenJob> =
+        (m["jobs"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map {
+            GenJob(
+                kind = it.str("kind") ?: "image",
+                status = it.str("status") ?: "queued",
+                progress = (it.num("progress") ?: 0.0).coerceIn(0.0, 1.0),
+            )
+        } ?: emptyList()
 
     /**
      * Metriche della chiamata che ha prodotto l'ultima risposta del run: l'entry più
