@@ -1038,7 +1038,8 @@ private fun ChatComposer(
                             .background(Color(0x1FFFFFFF)),
                     ) {
                         coil.compose.AsyncImage(
-                            dataUrl,
+                            // Anteprima: l'allegato è un data URL, Coil non conosce lo schema.
+                            attachmentImageModel(dataUrl),
                             contentDescription = "allegato",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,

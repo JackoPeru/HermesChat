@@ -60,9 +60,28 @@ val LocalGatewayClient = staticCompositionLocalOf<GatewayClient?> { null }
 
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic")
 
+/**
+ * Degli allegati l'app non vede mai file su disco: restano data URL base64 (ImagePickerCodec
+ * li comprime in memoria). Coil conosce http/file/content/resource e il proxy dei media ma NON
+ * lo schema `data:`: passato così com'è disegna il canvas vuoto dell'immagine senza errore.
+ * Si decodifica qui: Coil accetta ByteArray come modello di prima classe.
+ */
+fun attachmentImageModel(url: String): Any {
+    if (!url.startsWith("data:")) return url
+    val comma = url.indexOf(',')
+    if (comma < 0) return url
+    return try {
+        android.util.Base64.decode(url.substring(comma + 1), android.util.Base64.DEFAULT)
+    } catch (t: Throwable) {
+        // base64 marcio: si lascia provare Coil invece di fingersi che non c'è immagine.
+        url
+    }
+}
+
 @Composable
 fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}) {
     val pal = chatPalette()
+    val gateway = LocalGatewayClient.current
     // Parsing memoizzato per (id, text): senza key ogni recomposition causata da
     // scroll/tts/tema fa tokenizzare di nuovo tutto il markdown del bubble.
     val blocks = remember(msg.id, msg.text) { parseMarkdown(msg.text) }
@@ -82,7 +101,16 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         msg.attachments.forEachIndexed { i, url ->
                             coil.compose.AsyncImage(
-                                url,
+                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                    // mediaUrl ri-àncora alla base attuale l'host congelato nelle
+                                    // JSON di history; attachmentImageModel decodifica i data URL locali.
+                                    .data(attachmentImageModel(gateway?.mediaUrl(url) ?: url))
+                                    .apply {
+                                        gateway?.let {
+                                            headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue()))
+                                        }
+                                    }
+                                    .build(),
                                 contentDescription = "immagine ${i + 1}",
                                 modifier = Modifier
                                     .size(width = 230.dp, height = 170.dp)
@@ -232,7 +260,9 @@ private fun MessageBlocks(blocks: List<Blk>) {
 
         is Blk.Image -> AsyncImage(
             model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                .data(block.url)
+                // Anche il markdown può portare /v1/media/ relativi o host congelati: stessa
+                // ri-ancoraggio degli allegati.
+                .data(client?.mediaUrl(block.url) ?: block.url)
                 .apply { client?.let { headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue())) } }
                 .build(),
             contentDescription = block.alt.ifBlank { "immagine" },

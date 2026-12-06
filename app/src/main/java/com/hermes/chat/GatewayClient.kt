@@ -269,8 +269,17 @@ class GatewayClient(config: AppConfig) {
     /** URL assoluto per il media proxy del gateway (host-level: MAI sotto /p/<profile>). */
     fun mediaUrl(rawPath: String): String {
         val trimmed = rawPath.trim()
+        // data: URLs are pixels inline: no network, no host, nothing to resolve.
+        if (trimmed.startsWith("data:")) return trimmed
         if (trimmed.startsWith("/v1/media/")) return root + trimmed.removePrefix("/")
-        if (trimmed.startsWith("http")) return trimmed
+        if (trimmed.startsWith("http")) {
+            // A media URL saved while on another network (LAN IP, Tailscale IP, proxy loopback)
+            // freezes a host that dies with that network. The media id is host-independent:
+            // re-anchor any /v1/media/ URL onto the CURRENT base before loading it.
+            val marker = trimmed.indexOf("/v1/media/")
+            if (marker >= 0) return root + trimmed.substring(marker)
+            return trimmed
+        }
         // MEDIA:/abs/path → /v1/media/<basename>?root=<dir> (risoluzione roots del gateway).
         val path = trimmed.removePrefix("file://")
         val slash = path.lastIndexOf('/')
