@@ -1,11 +1,11 @@
 {
-  "versionCode": 125,
-  "versionName": "0.1.0-gh125",
-  "tagName": "hermeschat-125",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-125/HermesChat-125.apk",
-  "assetSize": 4072071,
-  "sha256": "b9d44832e1c1778423146561ba5d47d64126677514127c175f1260f0e399e0a4",
-  "signature": "MEUCIEQN8PF3zXKj6t4Ne/EOUZu5TlcFv2CXu5hSgC5iM+pEAiEAzxJ6b/FDEWkyppiYc7Nhq4Qm0nc76jqz/PBWl8tAvOc=",
-  "publishedAt": "2026-12-06T01:55:33Z",
-  "notes": ["Status line: il prefill non è mai \"nessun segnale\". engineBusy da /v1/engine/metrics (phase/prompt_read) sopprime il rosso; label esplicita \"leggendo il contesto (prefill) N/M tok\". Il rosso resta solo se il motore risulta davvero inattivo"]
+  "versionCode": 126,
+  "versionName": "0.1.0-gh126",
+  "tagName": "hermeschat-126",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-126/HermesChat-126.apk",
+  "assetSize": 4088455,
+  "sha256": "c86f5be7014a4a976bca24ef3c6e407c1714c65e8893caf33569f60d09b3b958",
+  "signature": "MEYCIQC838rTcbGlJHyPNMnwFOJdgHEbWUnMpPqVIQpOS4PDRwIhAOpt/v3aqQosZDQ4tuZvTn/lA95u9xuh4Nf9yVdo/vxV",
+  "publishedAt": "2026-12-06T02:22:58Z",
+  "notes": ["Canvas di generazione con % reale: /v1/engine/gen-jobs -> GenerationCanvas"]
 }
