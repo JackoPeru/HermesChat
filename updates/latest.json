@@ -1,11 +1,11 @@
 {
-  "versionCode": 121,
-  "versionName": "0.1.0-gh121",
-  "tagName": "hermeschat-121",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-121/HermesChat-121.apk",
+  "versionCode": 122,
+  "versionName": "0.1.0-gh122",
+  "tagName": "hermeschat-122",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-122/HermesChat-122.apk",
   "assetSize": 4072071,
-  "sha256": "7a0eedd80b251af27a26530e980a6fb706989f2d110e5dca5c4817839763a8cf",
-  "signature": "MEUCIQDmc1PJlkXW/0E5TJQtKo1iwM1FFrRS0HqZLY7e3N1IzgIgCDo2+Lr0E0Z51msYYCRAkURGrsd8rk1BXpO+RS4N+rI=",
-  "publishedAt": "2026-12-05T23:48:14Z",
-  "notes": ["Chat: pulsante 'scendi all'ultima risposta' quando si sale sopra l'ultimo messaggio"]
+  "sha256": "e140a16d11889de57cad8962780370469349546690f4de8e6ce6d1664ae257c1",
+  "signature": "MEUCIC1/8/AP8AA70BNOxM+mJ5tv2+9rFIfk8ug1kTKmRgB6AiEAmPdsXi2p7/+CRUdJ2dlpNFkI4zdzbQ0GC6htHhulEw0=",
+  "publishedAt": "2026-12-06T00:18:36Z",
+  "notes": ["Chat: lo stream live sopravvive al cambio chat (stato in bgChat + riaggancio)"]
 }
