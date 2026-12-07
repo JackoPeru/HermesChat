@@ -1,11 +1,11 @@
 {
-  "versionCode": 126,
-  "versionName": "0.1.0-gh126",
-  "tagName": "hermeschat-126",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-126/HermesChat-126.apk",
-  "assetSize": 4088455,
-  "sha256": "c86f5be7014a4a976bca24ef3c6e407c1714c65e8893caf33569f60d09b3b958",
-  "signature": "MEYCIQC838rTcbGlJHyPNMnwFOJdgHEbWUnMpPqVIQpOS4PDRwIhAOpt/v3aqQosZDQ4tuZvTn/lA95u9xuh4Nf9yVdo/vxV",
-  "publishedAt": "2026-12-06T02:22:58Z",
-  "notes": ["Canvas di generazione con % reale: /v1/engine/gen-jobs -> GenerationCanvas"]
+  "versionCode": 127,
+  "versionName": "0.1.0-gh127",
+  "tagName": "hermeschat-127",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-127/HermesChat-127.apk",
+  "assetSize": 4088459,
+  "sha256": "f110a73a6e5ea123fd1e55a376a97a685f074e24928f5dee5be2b2a36d8901d4",
+  "signature": "MEUCIEA9Oecr4EnRaBQPRPZt1IXC6OTseBIKq7dLZPv4R7wDAiEA3U+rKKRV4nUxR4Kbq4cABs918rjzL6J9GpvtAnF6bQE=",
+  "publishedAt": "2026-12-07T12:20:07Z",
+  "notes": ["v119: reasoning streaming live, run multi-chat senza kill al cambio"]
 }
