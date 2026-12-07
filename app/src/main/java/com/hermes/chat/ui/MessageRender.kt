@@ -156,6 +156,45 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                // Il ragionamento arriva token per token nel campo `reasoning` (evento
+                // assistant.reasoning) mentre il modello sta ancora generating: è la
+                // unica cosa visibile durante la fase di prefill. Resta d'appoggio,
+                // quindi collassabile: aperto di default SOLO mentre il run è in
+                // corso (l'utente lo vuole leggere mentre cresce), in storico chiuso.
+                if (msg.reasoning.isNotBlank()) {
+                    val exp = remember(msg.id) { mutableStateOf(msg.state == "streaming") }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .clickable { exp.value = !exp.value }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.ExpandMore, if (exp.value) "comprimi" else "espandi",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                if (msg.state == "streaming" && msg.text.isBlank()) "Ragionamento in corso…" else "Ragionamento",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (exp.value) {
+                            Text(
+                                msg.reasoning,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                }
                 MessageBlocks(blocks, onImage)
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)

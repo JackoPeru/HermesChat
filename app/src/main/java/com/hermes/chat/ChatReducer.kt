@@ -19,6 +19,7 @@ data class UiMsg(
     val ts: Double = 0.0,
     val attachments: List<String> = emptyList(), // data URL / http URL di immagini
     val gen: MsgGen? = null, // contatori reali del motore per questa risposta
+    val reasoning: String = "", // catena dei delta assistant.reasoning (pensiero live)
 )
 
 data class ChatUiState(
@@ -45,6 +46,7 @@ object Reducer {
                     // Suffisso d'indice: se il gateway omette/duplica l'id, la chiave UI resta unica.
                     id = "hist-${row.id}-$i", role = row.role, text = textOf(row.content),
                     ts = row.timestamp, attachments = imagesOf(row.content),
+                    reasoning = (row.reasoning_content ?: row.reasoning).orEmpty(),
                 )
             }
             .filter { it.text.isNotBlank() || it.attachments.isNotEmpty() }
@@ -88,10 +90,42 @@ object Reducer {
             if (delta.isNotEmpty()) next.copy(firstToken = true) else next
         }
 
+        "assistant.reasoning" -> {
+            // Delta del pensiero in streaming: si accodano al reasoning del messaggio
+            // assistant streaming (stesso target di assistant.delta). Non si crea una
+            // riga nuova: reasoning senza risposta non ha appoggio in UI.
+            val delta = ev.delta ?: return state
+            if (delta.isEmpty()) return state
+            val targetId = ev.messageId
+            val idx = state.items.indexOfLast {
+                it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
+            }
+            if (idx < 0) return state
+            val updated = state.items.toMutableList()
+            updated[idx] = updated[idx].let { it.copy(reasoning = it.reasoning + delta) }
+            // Un delta di pensiero è un token reale: il motore sta generando, la UI
+            // deve uscire dallo stato "connette" come fa per assistant.delta.
+            state.copy(items = updated, firstToken = true)
+        }
+
         "assistant.commentary" -> {
             val text = ev.text ?: return state
             if (text.isBlank()) state
             else state.copy(items = state.items + UiMsg(id = "commentary-${state.items.size}", role = "commentary", text = text))
+        }
+
+        "reasoning.available" -> {
+            // Forma legacy (run-events): preview del pensiero a fine fase, cap 500
+            // char. Con i delta assistant.reasoning sarebbe una duplicazione: la
+            // usiamo solo se nessun delta è arrivato (server vecchio).
+            val preview = ev.text ?: ev.delta
+            val idx = state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
+            if (idx < 0 || preview.isNullOrEmpty() || state.items[idx].reasoning.isNotBlank()) state
+            else {
+                val updated = state.items.toMutableList()
+                updated[idx] = updated[idx].copy(reasoning = preview)
+                state.copy(items = updated)
+            }
         }
 
         "tool.started" -> state.copy(items = state.items + UiMsg(
@@ -99,9 +133,24 @@ object Reducer {
             text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
         ))
 
-        "tool.progress" -> state.copy(items = state.items.mapIndexed { i, m ->
-            if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text + " · " + ev.preview.take(120)) else m
-        })
+        "tool.progress" -> {
+            // Un ``reasoning.available`` di fine fase arriva come tool.progress "_thinking".
+            // Con i delta assistant.reasoning è una duplicazione: lo usiamo come fallback
+            // solo se nessun delta è arrivato (server vecchio), riempiendo il reasoning
+            // del messaggio streaming invece di creare una riga tool finta.
+            if (ev.toolName == "_thinking") {
+                val idx = state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
+                val preview = ev.preview ?: ev.delta
+                if (idx < 0 || preview.isNullOrEmpty() || state.items[idx].reasoning.isNotBlank()) state
+                else {
+                    val updated = state.items.toMutableList()
+                    updated[idx] = updated[idx].copy(reasoning = preview)
+                    state.copy(items = updated)
+                }
+            } else state.copy(items = state.items.mapIndexed { i, m ->
+                if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text + " · " + ev.preview.take(120)) else m
+            })
+        }
 
         "tool.failed" -> state.copy(items = state.items.mapIndexed { i, m ->
             if (i == state.items.lastIndex && m.role == "tool") m.copy(state = "failed") else m

@@ -49,6 +49,10 @@ data class MsgRow(
     val content: JsonElement? = null,
     val tool_name: String? = null,
     val timestamp: Double = 0.0,
+    // Il gateway persista il reasoning del turno (chiavi verificate su /api/sessions/<id>/messages):
+    // senza questo la riapertura di una chat perde il blocco "Ragionamento".
+    val reasoning_content: String? = null,
+    val reasoning: String? = null,
 )
 
 @Serializable
