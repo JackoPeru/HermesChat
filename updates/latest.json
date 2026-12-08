@@ -1,11 +1,11 @@
 {
-  "versionCode": 128,
-  "versionName": "0.1.0-gh128",
-  "tagName": "hermeschat-128",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-128/HermesChat-128.apk",
-  "assetSize": 4088455,
-  "sha256": "54b02ad57b83a7ac79ed7151386f9f90e4daf67b6861ecdcd283bff716a204f6",
-  "signature": "MEQCIBbpqIrYa3oCsf60c1QKnNfbRJpb7DZ4csy0/fXp97gUAiBOhoksR0ZMLRMNH001dJU0EKjlWsaiwRFjb/0W806nHA==",
-  "publishedAt": "2026-12-08T02:01:54Z",
-  "notes": ["render GFM tables: pipe rows become real Table blocks (header, alignment, escaped pipes, streaming-safe)"]
+  "versionCode": 129,
+  "versionName": "0.1.0-gh129",
+  "tagName": "hermeschat-129",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-129/HermesChat-129.apk",
+  "assetSize": 4170495,
+  "sha256": "3d1d284b284bc794a84fdcec0d68f792fa289471c7264622923e183e01901579",
+  "signature": "MEUCIBf5CdQcSnboImNorZZslaH1fUUy0F3W0m7V7LJxl6XVAiEAkgUKd3k+/hRMSp0H1n1KpsHKCkclWEtEZDv8GA3CCDc=",
+  "publishedAt": "2026-12-08T14:48:51Z",
+  "notes": ["merge: Hermes Link HLK/0.1 integrato in main (modulo link, LinkScreen, E2E instrumentato)", "link: E2E instrumentato reale verso gateway (LinkGatewayIntegrationTest 1/1 VERDE su GM1900 via Tailscale+relay) + fix transizione PAIRING da IDLE; esiti host reali: device_info/resources 9-12ms, terminal capability_denied", "link: allineato al contratto reale del gateway — sessione creata dal gateway (sid non client), approvazioni via /approval/{id}+decision, poll GET /v1/link/approvals, chiave Link dedicata separata dal token hub, esecutore locale device_info/resources con valori reali, hb con did corretto (62 unit test verdi)", "link: modulo Hermes Link HLK/0.1 lato Android — codec+validazione reject-only (62 unit test), state machine, client WS, service foreground, ViewModel/Repository, LinkScreen + integrazione drawer/manifest"]
 }
