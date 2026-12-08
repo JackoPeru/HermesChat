@@ -2,11 +2,13 @@ package com.hermes.chat
 
 /**
  * Parser markdown minimale, puro JVM (testabile): basta a heading, grassetto,
- * corsivo, code inline, code fence, elenchi puntati, link, immagini markdown e
- * righe MEDIA: del gateway. Non è CommonMark completo: è sufficiente ai prompt
- * e volutamente economico da riusare ad ogni batch di delta in streaming.
+ * corsivo, code inline, code fence, elenchi puntati, tabelle GFM, link,
+ * immagini markdown e righe MEDIA: del gateway. Non è CommonMark completo: è
+ * sufficiente ai prompt e volutamente economico da riusare ad ogni batch di
+ * delta in streaming.
  */
 enum class SpanStyle { BOLD, ITALIC, CODE, LINK }
+enum class Align { LEFT, CENTER, RIGHT }
 
 data class Span(val text: String, val styles: Set<SpanStyle> = emptySet(), val link: String? = null)
 
@@ -17,6 +19,43 @@ sealed interface Blk {
     data class CodeBlock(val lang: String?, val body: String) : Blk
     data class Image(val url: String, val alt: String) : Blk
     data class MediaRef(val path: String) : Blk
+    data class Table(
+        val header: List<List<Span>>,
+        val rows: List<List<List<Span>>>,
+        val align: List<Align>,
+    ) : Blk
+}
+
+/** Celle di una riga di tabella separate da '|' fuori dai code span. */
+private fun splitTableRow(line: String): List<String> {
+    var s = line.trim()
+    if (s.startsWith("|")) s = s.substring(1)
+    if (s.endsWith("|")) s = s.dropLast(1)
+    val buf = StringBuilder()
+    val out = mutableListOf<String>()
+    var inCode = false
+    for (c in s) {
+        when {
+            c == '`' -> { inCode = !inCode; buf.append(c) }
+            c == '|' && !inCode -> { out.add(buf.toString()); buf.setLength(0) }
+            else -> buf.append(c)
+        }
+    }
+    out.add(buf.toString())
+    return out.map { it.trim() }
+}
+
+/** Non-null solo se la riga è il separatore di una tabella (---|:--:|---:). */
+private fun tableSeparator(line: String): List<Align>? {
+    if (!line.contains('|') || !line.contains('-')) return null
+    return splitTableRow(line).map { c ->
+        if (!Regex("^:?-+:?$").matches(c)) return null
+        when {
+            c.startsWith(":") && c.endsWith(":") -> Align.CENTER
+            c.endsWith(":") -> Align.RIGHT
+            else -> Align.LEFT
+        }
+    }
 }
 
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
@@ -47,7 +86,13 @@ fun parseMarkdown(src: String): List<Blk> {
         codeLang = null
     }
 
-    for (raw in src.lines()) {
+    // Iterazione a indice: la tabella deve guardare avanti (riga separatore)
+    // prima di decidere, e consuma tutte le righe successive.
+    val lines = src.lines()
+    var li = 0
+    while (li < lines.size) {
+        val raw = lines[li]
+        li++
         val line = raw.trimEnd()
         if (line.startsWith("```")) {
             if (inCode) {
@@ -65,14 +110,20 @@ fun parseMarkdown(src: String): List<Blk> {
             continue
         }
 
-        MEDIA_LINE_RE.find(line)?.let { m ->
-            flushPara()
-            blocks.add(Blk.MediaRef(m.groupValues[1].trim()))
+        if (MEDIA_LINE_RE.find(line)?.let { m ->
+                flushPara()
+                blocks.add(Blk.MediaRef(m.groupValues[1].trim()))
+                true
+            } == true
+        ) {
             continue
         }
-        IMAGE_RE.find(line)?.let { m ->
-            flushPara()
-            blocks.add(Blk.Image(m.groupValues[2], m.groupValues[1]))
+        if (IMAGE_RE.find(line)?.let { m ->
+                flushPara()
+                blocks.add(Blk.Image(m.groupValues[2], m.groupValues[1]))
+                true
+            } == true
+        ) {
             continue
         }
 
@@ -88,6 +139,25 @@ fun parseMarkdown(src: String): List<Blk> {
             flushPara()
             blocks.add(Blk.Bullet(bullet.groupValues[1].length / 2, parseInline(bullet.groupValues[2])))
             continue
+        }
+
+        // Tabella GFM: riga con '|' seguita da riga separatore (---|:--:|---).
+        // In streaming appare appena arriva il separatore: il parse è integrale
+        // sul testo corrente, quindi l'header non "trabocca" nel paragrafo.
+        if (line.contains('|') && li < lines.size) {
+            val align = tableSeparator(lines[li].trim())
+            if (align != null) {
+                flushPara()
+                val header = splitTableRow(line).map { parseInline(it) }
+                val rows = mutableListOf<List<List<Span>>>()
+                li++ // la riga separatore
+                while (li < lines.size && lines[li].isNotBlank() && lines[li].contains('|')) {
+                    rows.add(splitTableRow(lines[li]).map { parseInline(it) })
+                    li++
+                }
+                blocks.add(Blk.Table(header, rows, align))
+                continue
+            }
         }
 
         if (line.isBlank()) {

@@ -323,6 +323,72 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}) {
         )
 
         is Blk.MediaRef -> MediaCard(rawPath = block.path, onImage = onImage)
+
+        is Blk.Table -> TableView(block)
+    }
+}
+
+/**
+ * Tabella GFM. Layout a colonne con peso proporzionale alla lunghezza del
+ * contenuto (su mobile le colonne strette restano leggibili e il testo lungo
+ * va a capo). Bordo/arrotondamento come i CodeBlockView per coerenza visiva.
+ */
+@Composable
+private fun TableView(block: Blk.Table) {
+    val cols = block.header.size
+    if (cols == 0) return
+    fun cellText(cell: List<com.hermes.chat.Span>?): String = cell?.joinToString("") { it.text } ?: ""
+    // Larghezze proporzionali al contenuto, con un tetto per colonna: meglio
+    // testo che va a capo che una tabella che spinge fuori dallo schermo.
+    val weight = FloatArray(cols) { i ->
+        (2 + maxOf(
+            cellText(block.header.getOrNull(i)).length,
+            block.rows.maxOfOrNull { r -> cellText(r.getOrNull(i)).length } ?: 0,
+        )).coerceIn(4, 24).toFloat()
+    }
+    fun alignOf(i: Int) = when (block.align.getOrElse(i) { com.hermes.chat.Align.LEFT }) {
+        com.hermes.chat.Align.CENTER -> androidx.compose.ui.text.style.TextAlign.Center
+        com.hermes.chat.Align.RIGHT -> androidx.compose.ui.text.style.TextAlign.End
+        com.hermes.chat.Align.LEFT -> androidx.compose.ui.text.style.TextAlign.Start
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+    ) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 7.dp)) {
+            repeat(cols) { i ->
+                Text(
+                    spansToAnnotated(block.header.getOrElse(i) { emptyList() }),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = alignOf(i),
+                    modifier = Modifier.weight(weight[i]),
+                )
+            }
+        }
+        block.rows.forEachIndexed { rIdx, row ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (rIdx % 2 == 1) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                        else Modifier
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                repeat(cols) { i ->
+                    Text(
+                        spansToAnnotated(row.getOrElse(i) { emptyList() }),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = alignOf(i),
+                        modifier = Modifier.weight(weight[i]),
+                    )
+                }
+            }
+        }
     }
 }
 

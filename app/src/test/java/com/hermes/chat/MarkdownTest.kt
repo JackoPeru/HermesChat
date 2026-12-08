@@ -50,4 +50,43 @@ class MarkdownTest {
         assertTrue(spans.any { it.link == "mailto:a@b.c" })
         assertTrue(spans.any { it.text.contains("javascript:void0") })
     }
+
+    @Test
+    fun `gfm table becomes Table block with cells`() {
+        val md = "Ecco:\n\n| Nome | Stato |\n|---|---|\n| alpha | ok |\n| beta | ko |\n\ndopo"
+        val t = parseMarkdown(md).filterIsInstance<Blk.Table>().single()
+        assertEquals(2, t.header.size)
+        assertEquals("Nome", t.header[0].joinToString("") { it.text })
+        assertEquals(2, t.rows.size)
+        assertEquals("alpha", t.rows[0][0].joinToString("") { it.text })
+        assertEquals("ko", t.rows[1][1].joinToString("") { it.text })
+        // niente paragrafo con le pipe crude in giro
+        assertTrue(parseMarkdown(md).filterIsInstance<Blk.Paragraph>()
+            .none { p -> p.spans.any { it.text.contains("|") } })
+    }
+
+    @Test
+    fun `table alignment markers and pipes inside code spans`() {
+        val md = "| a | b |\n|:---:|---:|\n| `x|y` | 5 |"
+        val t = parseMarkdown(md).filterIsInstance<Blk.Table>().single()
+        assertEquals(Align.CENTER, t.align[0])
+        assertEquals(Align.RIGHT, t.align[1])
+        // il pipe dentro il code span non divide la cella
+        assertEquals("x|y", t.rows[0][0].joinToString("") { it.text })
+        assertEquals(2, t.rows[0].size)
+    }
+
+    @Test
+    fun `partial table renders while streaming once separator arrived`() {
+        val md = "| Col1 | Col2 |\n|---|---|\n| uno | d"
+        val t = parseMarkdown(md).filterIsInstance<Blk.Table>().single()
+        assertEquals(1, t.rows.size)
+        assertEquals("d", t.rows[0][1].joinToString("") { it.text })
+    }
+
+    @Test
+    fun `plain text with a pipe is not a table`() {
+        val md = "uso il pipe | nel testo normale\ne continuo qui"
+        assertTrue(parseMarkdown(md).none { it is Blk.Table })
+    }
 }
