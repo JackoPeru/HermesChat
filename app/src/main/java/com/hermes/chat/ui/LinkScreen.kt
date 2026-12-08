@@ -1,0 +1,384 @@
+package com.hermes.chat.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hermes.chat.link.LinkApproval
+import com.hermes.chat.link.LinkSessionState
+import com.hermes.chat.link.LinkTimelineKind
+import com.hermes.chat.link.LinkViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Schermata "Link": sessione HLK verso il gateway Link, approvazioni, emergency
+ * stop. Stessi mattoncini di SettingsScreen (sezione su Surface scura, righe
+ * info): nessuna lib di navigazione, si apre con un flag in MainScaffold come
+ * le Impostazioni.
+ *
+ * Onestà prima di tutto: la card dispositivo mostra SOLO dati arrivati davvero
+ * dal gateway (GET /v1/link/status|capabilities); finché non arrivano c'è
+ * scritto NOT VERIFIED, mai finti valori. La Live View è un placeholder
+ * dichiarato: l'implementazione (media plane HLK §4) è la fase successiva.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LinkScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val vm: LinkViewModel = viewModel()
+    val state by vm.ui.collectAsState()
+    var urlDraft by remember { mutableStateOf(state.gatewayUrl) }
+    var urlSaved by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(WindowInsets.systemBars.asPaddingValues()),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "indietro") }
+                Text("Link", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 6.dp))
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { vm.refresh() }) { Icon(Icons.Default.Refresh, "aggiorna stato") }
+            }
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = 16.dp),
+            ) {
+                state.lastError?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 6.dp, top = 8.dp),
+                    )
+                }
+
+                // ------------------------------------------ connessione --
+                LinkSection("Gateway Link") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            "L'endpoint WS (/v1/link/ws) e le route HTTP (/v1/link/*) sono sullo " +
+                                "stesso gateway: qui va l'URL base, la chiave è quella già " +
+                                "configurata in Impostazioni.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = urlDraft, onValueChange = { urlDraft = it },
+                            label = { Text("URL gateway Link") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        urlSaved?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                vm.saveUrl(urlDraft)
+                                urlSaved = "Salvato."
+                            }) { Text("Salva") }
+                            Button(onClick = { vm.connect() }, enabled = state.canConnect) {
+                                Text("Connetti")
+                            }
+                            OutlinedButton(onClick = { vm.disconnect() }, enabled = state.canDisconnect) {
+                                Text("Disconnetti")
+                            }
+                        }
+                    }
+                }
+
+                // ------------------------------------------ sessione --
+                LinkSection("Sessione") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(10.dp).clip(CircleShape)
+                                .background(sessionColor(state.session)),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(sessionLabel(state.session), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                when (state.session) {
+                                    LinkSessionState.REVOKED ->
+                                        "revocata: per ripartire serve una nuova sessione/pairing"
+                                    LinkSessionState.ERROR ->
+                                        "errore: riconnessione possibile solo su richiesta (pulsante Connetti)"
+                                    LinkSessionState.IDLE -> "nessuna sessione verso il gateway Link"
+                                    else -> state.sessionId
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    LinkInfoRow("Session id", state.sessionId.ifBlank { "—" })
+                    LinkInfoRow("Conversation id", state.conversationId.ifBlank { "—" })
+                    LinkInfoRow("Device id", state.deviceId)
+                }
+
+                // ---------------------------------------- dispositivo --
+                LinkSection("Dispositivo") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        val status = state.status
+                        if (status == null) {
+                            Text(
+                                "NOT VERIFIED — card dispositivo non ancora popolata: nessun " +
+                                    "status arrivato dal gateway (riprova: pulsante aggiorna in alto).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            Text("Ultimo status grezzo ricevuto:", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                status.toString().take(2000),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        val caps = state.capabilities
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            caps?.toString()?.take(1000)
+                                ?: "NOT VERIFIED — capacità non ancora ricevute dal gateway.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (caps == null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // --------------------------------------- approvazioni --
+                LinkSection("Approvazioni") {
+                    if (state.approvals.isEmpty()) {
+                        Text(
+                            "Nessuna approvazione in attesa.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        state.approvals.forEach { ap -> ApprovalRow(ap, vm) }
+                    }
+                }
+
+                // ------------------------------------------ live view --
+                LinkSection("Live View") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Usb, null, Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "NOT VERIFIED — implementazione prevista fase successiva",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+
+                // ------------------------------------------- timeline --
+                LinkSection("Timeline operazioni") {
+                    if (state.timeline.isEmpty()) {
+                        Text(
+                            "Nessuna operazione in questa sessione.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            state.timeline.asReversed().forEach { ev ->
+                                Row(Modifier.padding(vertical = 3.dp)) {
+                                    Text(
+                                        TIME_FMT.format(Date(ev.tsMs)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        ev.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (ev.kind == LinkTimelineKind.ERROR ||
+                                            ev.kind == LinkTimelineKind.STOP
+                                        ) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            // Emergency Stop SEMPRE visibile (fuori dallo scroll), anche con
+            // sessione già revocata: il pulsante resta, l'azione è idempotente.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Button(
+                    onClick = { vm.emergencyStop() },
+                    enabled = state.canEmergencyStop,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.Black,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text("EMERGENCY STOP", style = MaterialTheme.typography.titleSmall) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------- mattoncini --
+
+@Composable
+private fun LinkSection(title: String, content: @Composable () -> Unit) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
+    )
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column { content() }
+    }
+}
+
+@Composable
+private fun LinkInfoRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false),
+        )
+    }
+}
+
+@Composable
+private fun ApprovalRow(ap: LinkApproval, vm: LinkViewModel) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+    ) {
+        Text(ap.op, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "id ${ap.id} · hash ${ap.argsHash.ifBlank { "—" }} · " +
+                if (ap.expiresAtEpochSec != null) "scade ${TIME_FMT.format(Date(ap.expiresAtEpochSec.toLong() * 1000))}"
+                else "senza scadenza dichiarata",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.approve(ap.id) }) { Text("Approve") }
+            OutlinedButton(
+                onClick = { vm.deny(ap.id) },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Deny") }
+        }
+    }
+}
+
+private fun sessionColor(state: LinkSessionState): Color = when (state) {
+    LinkSessionState.ACTIVE -> Color(0xFF4CC38A)
+    LinkSessionState.PAIRING -> Color(0xFFE0B341)
+    LinkSessionState.REVOKED -> Color(0xFFFF8A80)
+    LinkSessionState.ERROR -> Color(0xFFFF8A80)
+    LinkSessionState.IDLE -> Color(0xFF6B6B70)
+}
+
+private fun sessionLabel(state: LinkSessionState): String = when (state) {
+    LinkSessionState.IDLE -> "Idle"
+    LinkSessionState.PAIRING -> "Pairing…"
+    LinkSessionState.ACTIVE -> "Attiva"
+    LinkSessionState.REVOKED -> "Revocata"
+    LinkSessionState.ERROR -> "Errore"
+}
+
+private val TIME_FMT = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

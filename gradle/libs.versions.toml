@@ -40,6 +40,7 @@ androidx-fragment = { group = "androidx.fragment", name = "fragment", version.re
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version = "1.7.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
