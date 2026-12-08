@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- USB host: nessuna uses-permission esiste per l'host USB (il permesso è
+         dinamico via ACTION_USB_PERMISSION in AdbHostManager); serve la feature. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Lo streaming SSE non è "data transfer" nel senso di dataSync: su Android 15+
          dataSync ha un tetto di 6h/24h con kill a scadenza. specialUse non ha tetto. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -44,6 +48,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="chat_streaming" />
         </service>
+        <!-- Sessione Hermes Link attiva: il tipo corretto è connectedDevice
+             (collegamento con un device), non specialUse. -->
+        <service
+            android:name=".link.LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- Push FCM opaco: payload solo id, contenuto preso dall'hub. -->
         <service
             android:name=".HermesPushService"

@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -156,6 +157,7 @@ fun MainScaffold(app: HermesChatApp) {
     // standard), non la chat.
     BackHandler(enabled = ui.sessionId != null && !drawerState.isOpen) { vm.newChat() }
     var showSettings by remember { mutableStateOf(false) }
+    var showLink by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
@@ -197,6 +199,7 @@ fun MainScaffold(app: HermesChatApp) {
                     onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
                     onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
+                    onLink = { showLink = true; scope.launch { drawerState.close() } },
                     onDelete = { vm.deleteSession(it) },
                     onRename = { id -> renameTarget = sessions.firstOrNull { it.id == id } },
                     onPin = { id -> sessions.firstOrNull { it.id == id }?.let { vm.updateSession(it.id, pinned = !it.pinned) } },
@@ -218,6 +221,9 @@ fun MainScaffold(app: HermesChatApp) {
     if (showSettings) {
         SettingsScreen(app = app, vm = vm, onBack = { showSettings = false })
     }
+    if (showLink) {
+        LinkScreen(onBack = { showLink = false })
+    }
 }
 
 // ---------------------------------------------------------------- drawer --
@@ -236,6 +242,7 @@ private fun DrawerContent(
     onNewChat: () -> Unit,
     onSelect: (String) -> Unit,
     onSettings: () -> Unit,
+    onLink: () -> Unit,
     onDelete: (String) -> Unit,
     onRename: (String) -> Unit,
     onPin: (String) -> Unit,
@@ -441,6 +448,33 @@ private fun DrawerContent(
                         )
                     }
                 }
+            }
+        }
+        // Link: sessione HLK verso il gateway (device collegati, approvazioni).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onLink)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Usb, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Link", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Dispositivo, approvazioni, emergency stop",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         // Rigka profilo in fondo al drawer (come ChatGPT): apre le impostazioni.

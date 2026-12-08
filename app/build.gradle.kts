@@ -38,6 +38,7 @@ android {
         targetSdk = 36
         versionCode = envVersionCode ?: 1
         versionName = envVersionName ?: "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         if (hasStableSigning) {
@@ -102,4 +103,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.backdrop)
     testImplementation(libs.junit)
+    // Test-only (non finisce nell'APK): runner per il singolo instrumented test
+    // sulla feature usb.host. Nessuna dipendenza runtime nuova per l'app.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
