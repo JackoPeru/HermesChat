@@ -119,6 +119,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
         // Il consenso locale è già avvenuto: è l'utente che ha premuto Connect.
+        // (La sessione nasce IDLE nel gateway: la prima transizione legale è PAIRING.)
+        runCatching { repo.transition(sid, "PAIRING") }
+            .onFailure { e -> banner("transizione pairing: ${e.message}") }
         runCatching { repo.transition(sid, "AWAITING_CONSENT") }
             .onFailure { e -> banner("transizione consenso: ${e.message}") }
         runCatching { repo.transition(sid, "CONNECTING") }
