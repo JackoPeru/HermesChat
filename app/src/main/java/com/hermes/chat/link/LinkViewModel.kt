@@ -4,7 +4,6 @@ import android.app.Application
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.hermes.chat.HermesChatApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,10 +60,10 @@ data class LinkUiState(
 
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val hermesApp = app as HermesChatApp
-    private val repo = LinkRepository(app) { gatewayToken() }
+    private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
     private val machine = LinkStateMachine()
-    private val client = LinkClient(viewModelScope)
+    /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
+    private var client: LinkClient? = null
 
     private val _ui = MutableStateFlow(LinkUiState(gatewayUrl = repo.linkUrl()))
     val ui: StateFlow<LinkUiState> = _ui.asStateFlow()
@@ -78,7 +77,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ?: "unknown"
         )
 
-    private suspend fun gatewayToken(): String = hermesApp.configStore.load().token
+    private suspend fun linkKey(): String = repo.linkKey()
 
     // ------------------------------------------------------------ azioni UI --
 
@@ -88,7 +87,14 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { e -> banner(e.message ?: "URL non valido") }
     }
 
-    /** Unica via di riattivazione dopo un errore: richiesta utente esplicita. */
+    fun saveKey(key: String) {
+        repo.saveLinkKey(key)
+        _ui.update { s -> s.copy(lastError = null) }
+    }
+
+    /** Unica via di riattivazione dopo un errore: richiesta utente esplicita.
+     *  Flusso reale HLK/0.1: sessione creata dal gateway, transizioni dichiarate
+     *  dal telefono (punto di mediazione), transport WS con il sid del gateway. */
     fun connect() = viewModelScope.launch {
         if (!machine.canApply(LinkEvent.ConnectRequested)) {
             banner("connessione non possibile dallo stato ${machine.state}")
@@ -99,16 +105,33 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             banner("URL gateway Link non configurato")
             return@launch
         }
-        val token = gatewayToken()
-        if (token.isBlank()) {
-            banner("chiave gateway non configurata: impostarla in Impostazioni")
+        val key = linkKey()
+        if (key.isBlank()) {
+            banner("chiave del gateway Link non configurata: impostarla qui nella sezione Link")
             return@launch
         }
         machine.apply(LinkEvent.ConnectRequested)
         publish()
-        timeline(LinkTimelineKind.CONNECT, "connessione a $url (${client.sessionId})")
+        val sid = runCatching { repo.createSession(deviceId, DEFAULT_LEVEL) }
+            .getOrElse { e ->
+                applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
+                banner("creazione sessione: ${e.message}")
+                return@launch
+            }
+        // Il consenso locale è già avvenuto: è l'utente che ha premuto Connect.
+        runCatching { repo.transition(sid, "AWAITING_CONSENT") }
+            .onFailure { e -> banner("transizione consenso: ${e.message}") }
+        runCatching { repo.transition(sid, "CONNECTING") }
+            .onFailure { e -> banner("transizione connecting: ${e.message}") }
+        timeline(LinkTimelineKind.CONNECT, "sessione $sid creata dal gateway, trasporto in corso")
         LinkService.start(getApplication())
-        runCatching { client.connect(url, deviceId, token, handler) }
+        val c = LinkClient(
+            scope = viewModelScope,
+            gatewaySid = sid,
+            ops = PhoneOps(getApplication()),
+        )
+        client = c
+        runCatching { c.connect(url, deviceId, key, handler) }
             .onFailure { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
             }
@@ -117,8 +140,13 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Disconnessione volontaria: NON è una revoca, si torna a IDLE. */
     fun disconnect() = viewModelScope.launch {
         if (!machine.canApply(LinkEvent.DisconnectRequested)) return@launch
+        val c = client
+        if (c == null) {
+            applyEvent(LinkEvent.DisconnectRequested)
+            return@launch
+        }
         localCloseInFlight = true
-        client.closeCleanly(deviceId) // onSessionEnded completerà la transizione
+        c.closeCleanly(deviceId) // onSessionEnded completerà la transizione
         timeline(LinkTimelineKind.SESSION, "disconnessione richiesta")
     }
 
@@ -131,7 +159,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         if (machine.state == LinkSessionState.REVOKED) return
         viewModelScope.launch {
             applyEvent(LinkEvent.Revoked("emergency stop"))
-            client.revoke("emergency stop")
+            client?.revoke("emergency stop")
             LinkService.stop(getApplication())
             _ui.update { s -> s.copy(approvals = emptyList()) }
             timeline(LinkTimelineKind.STOP, "EMERGENCY STOP: sessione revocata")
@@ -145,7 +173,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun resolveApproval(approvalId: String, approved: Boolean) = viewModelScope.launch {
         val approval = _ui.value.approvals.firstOrNull { it.id == approvalId } ?: return@launch
-        runCatching { repo.approval(approval.op, null, approved) }
+        runCatching { repo.resolveApproval(approval.id, approved) }
             .onSuccess {
                 _ui.update { s -> s.copy(approvals = s.approvals.filterNot { it.id == approvalId }) }
                 timeline(
@@ -156,7 +184,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { e -> banner("approvazione non registrata: ${e.message}") }
     }
 
-    /** Aggiorna card dispositivo + capacità via HTTP (mai simulati). */
+    /** Card dispositivo + capacità + pending approvals: sempre dal gateway reale. */
     fun refresh() = viewModelScope.launch {
         runCatching { repo.status() }
             .onSuccess { status -> _ui.update { s -> s.copy(status = status, lastError = null) } }
@@ -164,6 +192,18 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.capabilities() }
             .onSuccess { caps -> _ui.update { s -> s.copy(capabilities = caps) } }
             .onFailure { e -> banner("capabilities: ${e.message}") }
+        runCatching { repo.pendingApprovals() }
+            .onSuccess { pending ->
+                val now = System.currentTimeMillis()
+                _ui.update { s ->
+                    val known = s.approvals.associateBy { it.id }
+                    s.copy(approvals = (pending.map { p ->
+                        known[p.id] ?: LinkApproval(p.id, p.op, p.argsHash, p.expiresAt, now)
+                    } + s.approvals.filter { a -> pending.none { it.id == a.id } })
+                        .sortedBy { it.receivedAtMs })
+                }
+            }
+            .onFailure { e -> banner("approvals: ${e.message}") }
     }
 
     fun dismissBanner() = _ui.update { s -> s.copy(lastError = null) }
@@ -173,12 +213,40 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     private val handler = object : LinkClient.Handler {
         override fun onOpen() {
             applyEvent(LinkEvent.SessionEstablished)
-            timeline(LinkTimelineKind.SESSION, "sessione attiva sid=${client.sessionId}")
+            timeline(LinkTimelineKind.SESSION, "trasporto aperto, negoziazione capacità")
+            // Il telefono dichiara le transizioni finali (reason=phone): senza
+            // queste la sessione resterebbe CONNECTING e gli op sarebbero rifiutati.
+            viewModelScope.launch {
+                val sid = client?.sessionId ?: return@launch
+                runCatching { repo.transition(sid, "NEGOTIATING_CAPABILITIES") }
+                    .onFailure { e -> banner("transizione negotiating: ${e.message}") }
+                runCatching { repo.transition(sid, "ACTIVE") }
+                    .onSuccess { timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid") }
+                    .onFailure { e -> banner("transizione active: ${e.message}") }
+            }
         }
 
         override fun onServerFrame(env: HlkEnvelope) {
             when (env.type) {
-                HlkType.EVT -> timeline(LinkTimelineKind.SESSION, "evt ${env.op?.wire ?: "senza op"} seq=${env.seq}")
+                HlkType.EVT -> {
+                    // approval.requested arriva qui (contratto gateway): la lista
+                    // live si popola anche dal poll REST in refresh().
+                    if (env.reason == "approval.requested") {
+                        val res = env.result as? JsonObject ?: return
+                        val id = (res["approval_id"] as? JsonPrimitive)?.content ?: return
+                        val op = (res["op"] as? JsonPrimitive)?.content ?: "unknown"
+                        val argsHash = (res["args_hash"] as? JsonPrimitive)?.content ?: ""
+                        val expiresAt = (res["expires_at"] as? JsonPrimitive)?.doubleOrNull
+                        _ui.update { s ->
+                            if (s.approvals.any { it.id == id }) s else s.copy(
+                                approvals = s.approvals + LinkApproval(id, op, argsHash, expiresAt, System.currentTimeMillis()),
+                            )
+                        }
+                        timeline(LinkTimelineKind.APPROVAL, "richiesta approvazione: $op ($id)")
+                    } else {
+                        timeline(LinkTimelineKind.SESSION, "evt ${env.reason ?: env.op?.wire ?: "senza op"} seq=${env.seq}")
+                    }
+                }
                 HlkType.ACK -> Unit // conferma hb: il dettaglio non interessa la UI
                 else -> Unit
             }
@@ -238,7 +306,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { s ->
             s.copy(
                 session = machine.state,
-                sessionId = client.sessionId,
+                sessionId = client?.sessionId ?: "",
                 conversationId = repo.conversationId(),
                 deviceId = deviceId,
             )
@@ -256,5 +324,8 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TIMELINE_MAX = 200
+        /** Level richiesto dal telefono: il più permissivo dei soli-read; le
+         * ops sensibili restano dietro approvazione (default-deny del gateway). */
+        private const val DEFAULT_LEVEL = "diagnostics"
     }
 }

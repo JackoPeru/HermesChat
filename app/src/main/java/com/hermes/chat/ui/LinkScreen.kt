@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +80,8 @@ fun LinkScreen(onBack: () -> Unit) {
     val vm: LinkViewModel = viewModel()
     val state by vm.ui.collectAsState()
     var urlDraft by remember { mutableStateOf(state.gatewayUrl) }
+    // La chiave salvata non viene mai rimessa nel campo: si inserisce solo.
+    var keyDraft by remember { mutableStateOf("") }
     var urlSaved by remember { mutableStateOf<String?>(null) }
 
     Box(
@@ -120,8 +123,8 @@ fun LinkScreen(onBack: () -> Unit) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(
                             "L'endpoint WS (/v1/link/ws) e le route HTTP (/v1/link/*) sono sullo " +
-                                "stesso gateway: qui va l'URL base, la chiave è quella già " +
-                                "configurata in Impostazioni.",
+                                "stesso gateway Link: qui vanno URL base e la CHIAVE dedicata del " +
+                                "gateway Link (non il token dell'app: credenziali diverse, scope diverso).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -130,6 +133,16 @@ fun LinkScreen(onBack: () -> Unit) {
                             value = urlDraft, onValueChange = { urlDraft = it },
                             label = { Text("URL gateway Link") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = keyDraft, onValueChange = { keyDraft = it },
+                            label = { Text("Chiave gateway Link") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                            ),
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         urlSaved?.let {
@@ -141,6 +154,7 @@ fun LinkScreen(onBack: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 vm.saveUrl(urlDraft)
+                                vm.saveKey(keyDraft)
                                 urlSaved = "Salvato."
                             }) { Text("Salva") }
                             Button(onClick = { vm.connect() }, enabled = state.canConnect) {

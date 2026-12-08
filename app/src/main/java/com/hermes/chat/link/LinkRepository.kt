@@ -5,9 +5,11 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,6 +53,13 @@ class LinkRepository(
 
     fun linkUrl(): String = prefs.getString(KEY_URL, "") ?: ""
 
+    /** Chiave SPECIFICA del Link Gateway: mai il token hub (API_SERVER_KEY). */
+    fun linkKey(): String = prefs.getString(KEY_LINKKEY, "") ?: ""
+
+    fun saveLinkKey(key: String) {
+        prefs.edit().putString(KEY_LINKKEY, key.trim()).apply()
+    }
+
     fun saveLinkUrl(url: String) {
         val trimmed = url.trim()
         require(trimmed.isEmpty() || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
@@ -77,18 +86,59 @@ class LinkRepository(
     suspend fun capabilities(): JsonObject = get("v1/link/capabilities")
 
     /**
-     * POST /v1/link/approval {conversation_id, op, args, approved}: il campo
-     * `approved` distingue approve/deny (contratto del task §HTTP API: body
-     * {conversation_id,op,args}; l'estensione booleana è l'unica aggiunta e va
-     * verificata alla prima integrazione reale col gateway).
+     * POST /v1/link/sessions: la sessione nasce dal GATEWAY, non dal telefono.
+     * Ritorna il sid reale da usare sul transport WS (era il gap n.1 trovato in
+     * revisione: l'app generava un sid proprio che il gateway non conosceva).
      */
-    suspend fun approval(op: String, args: JsonObject?, approved: Boolean): JsonObject =
-        post("v1/link/approval", JsonObject(linkedMapOf(
+    suspend fun createSession(deviceId: String, level: String): String {
+        val resp = post("v1/link/sessions", JsonObject(linkedMapOf(
+            "device_id" to JsonPrimitive(deviceId),
             "conversation_id" to JsonPrimitive(conversationId()),
-            "op" to JsonPrimitive(op),
-            "args" to (args ?: JsonObject(emptyMap())),
-            "approved" to JsonPrimitive(approved),
+            "level" to JsonPrimitive(level),
         )))
+        return (resp["sid"] as? JsonPrimitive)?.content
+            ?: throw LinkApiException(0, "creazione sessione senza sid dal gateway")
+    }
+
+    /** POST /v1/link/sessions/{sid}/state: il telefono è il punto di mediazione,
+     *  quindi è lui che dichiara le transizioni (reason="phone" nel contratto). */
+    suspend fun transition(sid: String, state: String): JsonObject =
+        post("v1/link/sessions/$sid/state", JsonObject(linkedMapOf(
+            "state" to JsonPrimitive(state),
+            "reason" to JsonPrimitive("phone"),
+        )))
+
+    /** GET /v1/link/approvals: pending per la conversazione (era il gap n.3:
+     *  gli eventi approval.requested vanno solo al socket dell'esecutore). */
+    suspend fun pendingApprovals(): List<LinkApprovalDto> =
+        get("v1/link/approvals")["approvals"]
+            ?.let { it as? JsonArray }
+            ?.mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                val id = (o["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+                LinkApprovalDto(
+                    id = id,
+                    op = (o["op"] as? JsonPrimitive)?.content ?: "unknown",
+                    argsHash = (o["args_hash"] as? JsonPrimitive)?.content ?: "",
+                    expiresAt = (o["expires_at"] as? JsonPrimitive)?.doubleOrNull,
+                )
+            } ?: emptyList()
+
+    /**
+     * POST /v1/link/approval/{id} {decision}: rotta REALE del gateway (era il
+     * gap n.2: qui si usava POST /v1/link/approval con body op/approved).
+     */
+    suspend fun resolveApproval(approvalId: String, approved: Boolean): JsonObject =
+        post("v1/link/approval/$approvalId", JsonObject(linkedMapOf(
+            "decision" to JsonPrimitive(if (approved) "approve" else "reject"),
+        )))
+
+    data class LinkApprovalDto(
+        val id: String,
+        val op: String,
+        val argsHash: String,
+        val expiresAt: Double?,
+    )
 
     /** POST /v1/link/disconnect {conversation_id}: emergency stop, immediato. */
     suspend fun disconnect(): JsonObject = post(
@@ -144,6 +194,7 @@ class LinkRepository(
 
     companion object {
         private const val KEY_URL = "link_base_url"
+        private const val KEY_LINKKEY = "link_gateway_key"
         private const val KEY_CONVERSATION = "link_conversation_id"
         private val JSON_MT = "application/json; charset=utf-8".toMediaType()
         const val CONNECT_TIMEOUT_S = 10L

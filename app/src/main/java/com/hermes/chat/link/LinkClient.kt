@@ -35,6 +35,11 @@ class LinkClient(
         .connectTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS) // WS: l'inattività è coperta dalla lease, non da OkHttp
         .build(),
+    /** Sid emesso dal gateway (POST /v1/link/sessions). Se null, non possiamo
+     *  connettere: HLK/0.1 non ammette sid inventati dal client (gap n.1). */
+    private val gatewaySid: String? = null,
+    /** Esecutore locale dei pochi op che il telefono esegue davvero (PhoneOps). */
+    private val ops: PhoneOps? = null,
 ) {
 
     /** Callback del transport verso l'alto (ViewModel). Threading: thread OkHttp. */
@@ -48,7 +53,9 @@ class LinkClient(
         fun onSessionEnded(code: HlkErrorCode, reason: String?)
     }
 
-    private val sid = "ls-" + UUID.randomUUID().toString().replace("-", "").take(16)
+    private val sid: String = requireNotNull(gatewaySid) {
+        "HLK/0.1: il sid nasce dal gateway (POST /v1/link/sessions), mai dal client"
+    }
     private var ws: WebSocket? = null
     private var handler: Handler? = null
     private var hbJob: Job? = null
@@ -56,6 +63,7 @@ class LinkClient(
     private val lastInboundMs = AtomicLong(0)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<HlkEnvelope>>()
     @Volatile private var closedLocally = false
+    @Volatile private var boundDid: String = ""
 
     val sessionId: String get() = sid
 
@@ -70,6 +78,7 @@ class LinkClient(
         if (ws != null) throw HlkException(HlkErrorCode.INVALID_STATE, "connessione già attiva per $sid")
         if (bearer.isBlank()) throw HlkException(HlkErrorCode.NOT_AUTHORIZED, "chiave Link vuota")
         this.handler = handler
+        this.boundDid = did
         closedLocally = false
         val httpUrl = gatewayBaseUrl.trim().ensureTrailingSlash()
             .toHttpUrl() // fail-fast su URL malformato: IllegalArgumentException del wrapper OkHttp
@@ -101,7 +110,38 @@ class LinkClient(
                     return
                 }
                 when (env.type) {
-                    HlkType.REQ -> this@LinkClient.handler?.onServerRequest(env)
+                    HlkType.REQ -> {
+                        val op = env.op
+                        // req di un op: il transport DEVE rispondere con lo stesso
+                        // cid, altrimenti l'agente prende un 504. Prima l'esecutore
+                        // locale reale (device_info/resources), poi l'handler.
+                        if (op != null && op != HlkOp.REQUEST_PERMISSION && ops?.handles(op) == true) {
+                            runCatching { ops.execute(op) }
+                                .onSuccess { result ->
+                                    sendQuiet(HlkEnvelope(
+                                        type = HlkType.RESP, sid = sid, cid = env.cid, did = didOf(env),
+                                        ts = epochSeconds(), seq = nextSeq(), ok = true, result = result,
+                                    ))
+                                }
+                                .onFailure { e ->
+                                    val code = (e as? HlkException)?.code ?: HlkErrorCode.INTERNAL
+                                    sendQuiet(HlkEnvelope(
+                                        type = HlkType.ERR, sid = sid, cid = env.cid, did = didOf(env),
+                                        ts = epochSeconds(), seq = nextSeq(), ok = false,
+                                        error = HlkError(code, e.message ?: "errore locale"),
+                                    ))
+                                }
+                        } else if (op != null && op != HlkOp.REQUEST_PERMISSION && op != HlkOp.DISCONNECT) {
+                            // Esito onesto e immediato: non lasciamo l'agente in timeout.
+                            sendQuiet(HlkEnvelope(
+                                type = HlkType.ERR, sid = sid, cid = env.cid, did = didOf(env),
+                                ts = epochSeconds(), seq = nextSeq(), ok = false,
+                                error = HlkError(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non eseguito dal telefono"),
+                            ))
+                        } else {
+                            this@LinkClient.handler?.onServerRequest(env)
+                        }
+                    }
                     HlkType.RESP, HlkType.ERR -> completePending(env)
                     HlkType.ACK, HlkType.EVT -> this@LinkClient.handler?.onServerFrame(env)
                     HlkType.HB -> sendQuiet(HlkEnvelope(
@@ -203,7 +243,7 @@ class LinkClient(
                 }
                 val hb = HlkEnvelope(
                     type = HlkType.HB, sid = sid, cid = newCid(),
-                    did = sid, ts = epochSeconds(), seq = nextSeq(),
+                    did = boundDid, ts = epochSeconds(), seq = nextSeq(),
                 )
                 if (!current.send(Hlk.encode(hb))) {
                     failSession(HlkErrorCode.DEVICE_UNREACHABLE, "send hb rifiutata")
@@ -239,6 +279,7 @@ class LinkClient(
     }
 
     private fun nextSeq(): Long = seq.incrementAndGet()
+    private fun didOf(env: HlkEnvelope): String = env.did
     private fun newCid(): String = "c-" + UUID.randomUUID().toString().replace("-", "").take(16)
     private fun epochSeconds(): Double = nowMs() / 1000.0
 
