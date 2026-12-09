@@ -314,7 +314,6 @@ private fun DrawerContent(
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NavTile(Modifier.weight(1f), Icons.Default.Usb, "Link", 0, onLink)
-                NavTile(Modifier.weight(1f), Icons.Default.Settings, "Impostazioni", 0, onSettings)
             }
             Spacer(Modifier.height(10.dp))
             Row(
@@ -479,8 +478,35 @@ private fun DrawerContent(
                 }
             }
         }
-        // Inbox/Attività/Link/Impostazioni stanno in alto (NavTile): qui sotto
-        // resta solo la fine del contenuto del drawer.
+        // Impostazioni in fondo al drawer (come ChatGPT): la riga profilo apre le impostazioni.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onSettings)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Wordmark(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Impostazioni", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Gateway, chat, aggiornamenti",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.Default.Settings, null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     if (pendingDelete != null) {
