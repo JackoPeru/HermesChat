@@ -1,11 +1,11 @@
 {
-  "versionCode": 134,
-  "versionName": "0.1.0-gh134",
-  "tagName": "hermeschat-134",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-134/HermesChat-134.apk",
-  "assetSize": 4239351,
-  "sha256": "4fb19bd61929f38d9d6bf830abc43b849620bc853c7e97517a1874d3e13dfdd9",
-  "signature": "MEUCIQCjZTUdqd20XeSbUTttJF5OtaQcyXZQTLBxRktLBFbNUQIgKoRuGRspjq2KSrXWW2ySlkF/gPh7HvbVESbQvFRGu84=",
-  "publishedAt": "2026-12-09T18:29:12Z",
-  "notes": ["link: modalità Attacco nella schermata Link (profilo pre-autorizzato con un solo consenso)"]
+  "versionCode": 135,
+  "versionName": "0.1.0-gh135",
+  "tagName": "hermeschat-135",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-135/HermesChat-135.apk",
+  "assetSize": 4239355,
+  "sha256": "bee58f47449151025bd35f7a818a556da0c815a06c87bb254faf91cd6a4dbc1f",
+  "signature": "MEUCIFt+uyD7JxPdVXijHtItYzIQ4HkzYysDdZoL5A7qmmcsAiEArABjbsxwDkvSKvtatdTZ42OGpAHmiwwTKBflrt78JXs=",
+  "publishedAt": "2026-12-09T19:03:08Z",
+  "notes": ["Notifiche hub: solo gli errori fanno banner, il resto resta in tendina"]
 }
