@@ -1,11 +1,11 @@
 {
-  "versionCode": 133,
-  "versionName": "0.1.0-gh133",
-  "tagName": "hermeschat-133",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-133/HermesChat-133.apk",
-  "assetSize": 4203263,
-  "sha256": "ed2ae9501e33ba33b3ca4c644f8ec03c66808f6c765b374f81a33d64b98b5bf9",
-  "signature": "MEUCICWCdbOHH61h5oCvODMbdtg12d5psLz8IMqewg5ONIbcAiEA5xqkMsVnlSK0xq5Et3yCgRpvi5/gWBUrdz41rLAHU88=",
-  "publishedAt": "2026-12-09T17:36:55Z",
-  "notes": ["Risposte: fonti citabili dal run + chip follow-up del gateway (stile ChatGPT)"]
+  "versionCode": 134,
+  "versionName": "0.1.0-gh134",
+  "tagName": "hermeschat-134",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-134/HermesChat-134.apk",
+  "assetSize": 4239351,
+  "sha256": "4fb19bd61929f38d9d6bf830abc43b849620bc853c7e97517a1874d3e13dfdd9",
+  "signature": "MEUCIQCjZTUdqd20XeSbUTttJF5OtaQcyXZQTLBxRktLBFbNUQIgKoRuGRspjq2KSrXWW2ySlkF/gPh7HvbVESbQvFRGu84=",
+  "publishedAt": "2026-12-09T18:29:12Z",
+  "notes": ["link: modalità Attacco nella schermata Link (profilo pre-autorizzato con un solo consenso)"]
 }
