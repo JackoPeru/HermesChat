@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +27,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -252,29 +257,55 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
     }
 }
 
-/** Riga strumento comprimibile: "terminal ▾" + output on-demand. */
+/**
+ * Tool call in stile ChatGPT: card compatta con stato (spinner mentre gira,
+ * icona + nome fermo a fine), tap per espandere l'output completo.
+ */
 @Composable
 private fun ToolChip(msg: UiMsg) {
     val failed = msg.state == "failed"
-    Row(
-        Modifier
+    val running = msg.state == "streaming"
+    val expanded = remember(msg.id) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clickable { expanded.value = !expanded.value },
     ) {
-        Icon(
-            Icons.AutoMirrored.Filled.List, null,
-            modifier = Modifier.size(14.dp),
-            tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            msg.text,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (running) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp), strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.List, null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (failed) MaterialTheme.colorScheme.error
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                msg.text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (failed) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded.value) 8 else 1,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Default.ExpandMore, if (expanded.value) "comprimi" else "espandi",
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -370,13 +401,13 @@ private fun TableView(block: Blk.Table) {
             }
         }
         block.rows.forEachIndexed { rIdx, row ->
+            // Stile ChatGPT: righe separate da filetti (niente zebra).
+            if (rIdx > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (rIdx % 2 == 1) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                        else Modifier
-                    )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 repeat(cols) { i ->
@@ -396,6 +427,14 @@ private fun TableView(block: Blk.Table) {
 private fun CodeBlockView(block: Blk.CodeBlock) {
     val clipboard = LocalClipboardManager.current
     val pal = chatPalette()
+    val lines = block.body.lines()
+    // Come ChatGPT: i blocchi lunghi (oltre 25 righe) partono compressi e il
+    // codice scorre in orizzontale invece di spingere la larghezza della chat.
+    // remember SENZA key: la body cambia a ogni token durante lo streaming, e
+    // rifare la key riazzererebbe la scelta dell'utente. LaCollapse iniziale si
+    // decide alla prima composizione di questo blocco.
+    val collapsed = remember { mutableStateOf(lines.size > 25) }
+    val scrollState = rememberScrollState()
     Column(
         Modifier
             .fillMaxWidth()
@@ -413,17 +452,35 @@ private fun CodeBlockView(block: Blk.CodeBlock) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+            if (lines.size > 25) {
+                Text(
+                    if (collapsed.value) "Mostra tutto (+${lines.size - 12})" else "Comprimi",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { collapsed.value = !collapsed.value }.padding(end = 10.dp),
+                )
+            }
             Icon(
                 Icons.Default.ContentCopy, "copia",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp).clickable { clipboard.setText(AnnotatedString(block.body)) },
             )
         }
-        Text(
-            block.body,
-            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
-            modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
-        )
+        if (collapsed.value) {
+            Text(
+                lines.take(12).joinToString("\n"),
+                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+                modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+            )
+        } else {
+            Box(Modifier.horizontalScroll(scrollState)) {
+                Text(
+                    block.body,
+                    style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+                    modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+                )
+            }
+        }
     }
 }
 

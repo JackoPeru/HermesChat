@@ -305,6 +305,18 @@ private fun DrawerContent(
                 Text("Nuova chat", style = MaterialTheme.typography.titleSmall)
             }
             Spacer(Modifier.height(10.dp))
+            // Navigazione in ALTO del drawer (come l'app ChatGPT): 2x2 compatta,
+            // una riga di icona+label, senza sottotitoli. Le chat restano libere.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NavTile(Modifier.weight(1f), Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
+                NavTile(Modifier.weight(1f), Icons.Default.History, "Attività", 0, onActivity)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NavTile(Modifier.weight(1f), Icons.Default.Usb, "Link", 0, onLink)
+                NavTile(Modifier.weight(1f), Icons.Default.Settings, "Impostazioni", 0, onSettings)
+            }
+            Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -467,126 +479,8 @@ private fun DrawerContent(
                 }
             }
         }
-        // Inbox: cron del bot + risultati hub. Badge rossa se un job è in errore.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onInbox)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Inbox", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Cron programmati, risultati e avvisi",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (jobAlerts > 0) {
-                Box(
-                    Modifier.clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text("$jobAlerts", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onError)
-                }
-            }
-        }
-        // Attività: le run in corso seguite dall'app (vista live).
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onActivity)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.History, null, Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Attività", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Run in corso da questa app",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        // Link: sessione HLK verso il gateway (device collegati, approvazioni).
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onLink)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Usb, null, Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Link", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Dispositivo, approvazioni, emergency stop",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        // Rigka profilo in fondo al drawer (come ChatGPT): apre le impostazioni.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onSettings)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Wordmark(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Impostazioni", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Gateway, chat, aggiornamenti",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(Icons.Default.Settings, null, Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Inbox/Attività/Link/Impostazioni stanno in alto (NavTile): qui sotto
+        // resta solo la fine del contenuto del drawer.
     }
 
     if (pendingDelete != null) {
@@ -1348,6 +1242,42 @@ private suspend fun compressImageToDataUrl(ctx: Context, uri: Uri): String? =
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         }.getOrNull()
     }
+
+/** Tile di navigazione del drawer (in alto, stile ChatGPT): icona + label + badge. */
+@Composable
+private fun NavTile(
+    modifier: Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    badge: Int,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(15.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (badge > 0) {
+                Spacer(Modifier.width(5.dp))
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                ) {
+                    Text("$badge", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onError)
+                }
+            }
+        }
+    }
+}
 
 private fun relativeTime(epochSeconds: Double): String {
     if (epochSeconds <= 0) return ""
