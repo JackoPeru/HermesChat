@@ -146,6 +146,55 @@ class LinkRepository(
         JsonObject(linkedMapOf("conversation_id" to JsonPrimitive(conversationId()))),
     )
 
+    // -------------------------------------------- profili attack (modalità attacco) --
+
+    /**
+     * POST /v1/link/sessions/{sid}/profile: grant pre-autorizzato scope-limited.
+     * L'assolutizzazione della scadenza è locale (now + expires_in_s): il gateway
+     * dichiara il restante, non un epoch — coerente con list_profiles.
+     */
+    suspend fun grantProfile(sid: String, scopes: List<String>, ttlS: Int): LinkActiveProfile {
+        val resp = post("v1/link/sessions/$sid/profile", JsonObject(linkedMapOf(
+            "scopes" to JsonArray(scopes.map { JsonPrimitive(it) }),
+            "ttl_s" to JsonPrimitive(ttlS),
+        )))
+        val pid = (resp["profile_id"] as? JsonPrimitive)?.content
+            ?: throw LinkApiException(0, "grant profilo senza profile_id dal gateway")
+        val remaining = (resp["expires_in_s"] as? JsonPrimitive)?.doubleOrNull ?: ttlS.toDouble()
+        return LinkActiveProfile(pid, scopes, System.currentTimeMillis() + (remaining * 1000).toLong())
+    }
+
+    /** POST /v1/link/sessions/{sid}/profile/{pid}/renew: solo su richiesta esplicita. */
+    suspend fun renewProfile(sid: String, profileId: String): LinkActiveProfile {
+        val resp = post("v1/link/sessions/$sid/profile/$profileId/renew", JsonObject(emptyMap()))
+        val remaining = (resp["expires_in_s"] as? JsonPrimitive)?.doubleOrNull
+            ?: throw LinkApiException(0, "renew senza expires_in_s dal gateway")
+        val scopes = (profilesCache[sid] ?: emptyList()).firstOrNull { it.id == profileId }?.scopes
+            ?: emptyList()
+        return LinkActiveProfile(profileId, scopes, System.currentTimeMillis() + (remaining * 1000).toLong())
+    }
+
+    /** Cache ultimo elenco profili letto per sid: serve solo a conservare gli
+     * scope nel refresh locale, non è mai fonte di verità sulla scadenza. */
+    private val profilesCache = java.util.concurrent.ConcurrentHashMap<String, List<LinkActiveProfile>>()
+
+    /** GET /v1/link/sessions/{sid}/profile: solo profili attivi attestati. */
+    suspend fun profiles(sid: String): List<LinkActiveProfile> =
+        parseProfiles(get("v1/link/sessions/$sid/profile"), System.currentTimeMillis())
+            .also { profilesCache[sid] = it }
+
+    /** DELETE /v1/link/sessions/{sid}/profile/{pid}: revoca esplicita, immediata. */
+    suspend fun revokeProfile(sid: String, profileId: String): Boolean =
+        (delete("v1/link/sessions/$sid/profile/$profileId")["revoked"] as? JsonPrimitive)?.content == "true"
+
+    private suspend fun delete(path: String): JsonObject = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(baseUrl(path).build())
+            .header("Authorization", "Bearer ${bearer()}")
+            .delete().build()
+        execute(request)
+    }
+
     private suspend fun get(path: String): JsonObject = withContext(Dispatchers.IO) {
         val url = baseUrl(path).addQueryParameter("conversation_id", conversationId()).build()
         val request = Request.Builder().url(url).header("Authorization", "Bearer ${bearer()}").get().build()
@@ -201,3 +250,20 @@ class LinkRepository(
         const val READ_TIMEOUT_S = 10L
     }
 }
+
+/**
+ * Parsing del payload list_profiles del gateway:
+ * `{"profiles":[{"profile_id","scopes":[…],"expires_in_s","renewals"}]}`.
+ * Funzione pura con `nowMs` iniettato: testabile in JVM senza orologi reali.
+ * Elementi senza id → saltati (mai inventati).
+ */
+internal fun parseProfiles(obj: JsonObject, nowMs: Long): List<LinkActiveProfile> =
+    ((obj["profiles"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        val pid = (o["profile_id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+        val scopes = (o["scopes"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+            ?: emptyList()
+        val remaining = (o["expires_in_s"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
+        if (remaining <= 0.0) return@mapNotNull null // già scaduto per il gateway: non mostriamo vita falsa
+        LinkActiveProfile(pid, scopes, nowMs + (remaining * 1000).toLong())
+    }

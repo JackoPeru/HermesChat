@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,9 +57,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hermes.chat.link.LinkApproval
+import com.hermes.chat.link.LinkUiState
 import com.hermes.chat.link.LinkSessionState
 import com.hermes.chat.link.LinkTimelineKind
 import com.hermes.chat.link.LinkViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -200,6 +204,9 @@ fun LinkScreen(onBack: () -> Unit) {
                     LinkInfoRow("Device id", state.deviceId)
                 }
 
+                // ------------------------------------------ attacco --
+                AttackSection(state, vm)
+
                 // ---------------------------------------- dispositivo --
                 LinkSection("Dispositivo") {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -312,6 +319,114 @@ fun LinkScreen(onBack: () -> Unit) {
                     ),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("EMERGENCY STOP", style = MaterialTheme.typography.titleSmall) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------- attacco --
+
+/**
+ * Modalità Attacco: UN solo consenso (scope e TTL mostrati nel dialogo), poi
+ * zero dialoghi per op finché il profilo del gateway è attivo. Il conto alla
+ * rovescia è calcolato sull'unica fonte di verità disponibile lato telefono
+ * (expires_in_s assolutizzato alla risposta); la revoca vera la conferma il
+ * gateway. I risultati delle attack run arrivano nella timeline via
+ * evt attack.completed.
+ */
+@Composable
+private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
+    LinkSection("Attacco") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (state.session != LinkSessionState.ACTIVE) {
+                Text(
+                    "Richiede una sessione Link attiva: il profilo pre-autorizzato " +
+                        "vive solo dentro una sessione eseguibile.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            var nowMs = remember { System.currentTimeMillis() }
+            val live = state.liveAttackProfiles(nowMs)
+            if (live.isNotEmpty()) {
+                // ticker 1s SOLO mentre c'è un profilo attivo: nessun lavoro inutile
+                LaunchedEffect(live.size) {
+                    while (true) {
+                        delay(1000)
+                        nowMs = System.currentTimeMillis()
+                    }
+                }
+                live.forEach { p ->
+                    val remainS = ((p.expiresAtMs - nowMs) / 1000).coerceAtLeast(0)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Profilo attivo: ${p.scopes.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "TTL residuo %02d:%02d · ${p.id}".format(remainS / 60, remainS % 60),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(onClick = { vm.renewAttack(p.id) },
+                            enabled = remainS > 0) { Text("Rinnova") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { vm.revokeAttack(p.id) },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Revoca") }
+                    }
+                }
+            } else {
+                Text(
+                    "Un solo dialogo di conferma, poi ops eseguite senza approvazioni " +
+                        "per ${LinkViewModel.ATTACK_TTL_S / 60} minuti (rinnovabile " +
+                        "esplicitamente). Scope concessi: " +
+                        "${LinkViewModel.ATTACK_SCOPES.joinToString(", ")}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                var confirm by remember { mutableStateOf(false) }
+                Button(onClick = { confirm = true }) { Text("Avvia sessione attacco") }
+                if (confirm) {
+                    AlertDialog(
+                        onDismissRequest = { confirm = false },
+                        title = { Text("Profilo attacco") },
+                        text = {
+                            Column {
+                                Text("Concedi all'agente, per " +
+                                    "${LinkViewModel.ATTACK_TTL_S / 60} minuti e SOLO " +
+                                    "su questa sessione:")
+                                Spacer(Modifier.height(8.dp))
+                                LinkViewModel.ATTACK_SCOPES.forEach {
+                                    Text("• $it", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Nessun accesso a file e credenziali; revocabile " +
+                                        "sempre da qui.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                confirm = false
+                                vm.startAttack()
+                            }) { Text("Concedi") }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { confirm = false }) { Text("Annulla") }
+                        },
+                    )
+                }
             }
         }
     }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -33,6 +34,14 @@ data class LinkApproval(
     val receivedAtMs: Long,
 )
 
+/** Profilo attack attivo: nasce dal grant del gateway; la scadenza è assolutizzata
+ *  localmente al momento della risposta (now + expires_in_s), mai inventata. */
+data class LinkActiveProfile(
+    val id: String,
+    val scopes: List<String>,
+    val expiresAtMs: Long,
+)
+
 enum class LinkTimelineKind { CONNECT, SESSION, APPROVAL, ERROR, STOP }
 
 data class LinkTimelineEvent(val tsMs: Long, val kind: LinkTimelineKind, val text: String)
@@ -45,6 +54,8 @@ data class LinkUiState(
     val deviceId: String = "",
     val approvals: List<LinkApproval> = emptyList(),
     val timeline: List<LinkTimelineEvent> = emptyList(),
+    /** Profili attack dichiarati attivi dal gateway (fonte: grant/list Profiles). */
+    val attackProfiles: List<LinkActiveProfile> = emptyList(),
     /** Ultimo payload status/capabilities dal gateway (JsonObject grezzo). */
     val status: JsonObject? = null,
     val capabilities: JsonObject? = null,
@@ -56,6 +67,11 @@ data class LinkUiState(
             session == LinkSessionState.ERROR
     val canConnect: Boolean get() = session == LinkSessionState.IDLE || session == LinkSessionState.ERROR
     val canDisconnect: Boolean get() = session == LinkSessionState.ACTIVE
+
+    /** Profili non ancora scaduti secondo l'orologio locale: la UI mostra solo
+     *  questi; la revoca vera la decide il gateway. */
+    fun liveAttackProfiles(nowMs: Long = System.currentTimeMillis()): List<LinkActiveProfile> =
+        attackProfiles.filter { it.expiresAtMs > nowMs }
 }
 
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
@@ -164,7 +180,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             applyEvent(LinkEvent.Revoked("emergency stop"))
             client?.revoke("emergency stop")
             LinkService.stop(getApplication())
-            _ui.update { s -> s.copy(approvals = emptyList()) }
+            _ui.update { s -> s.copy(approvals = emptyList(), attackProfiles = emptyList()) }
             timeline(LinkTimelineKind.STOP, "EMERGENCY STOP: sessione revocata")
             runCatching { repo.disconnect() }
                 .onFailure { e -> banner("disconnect HTTP non riuscito: ${e.message}") }
@@ -207,9 +223,70 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             .onFailure { e -> banner("approvals: ${e.message}") }
+        // profili attack: mai vita locale inventata — se il sid non c'è più, vuoti.
+        val sid = client?.sessionId
+        if (sid != null && machine.state == LinkSessionState.ACTIVE) {
+            runCatching { repo.profiles(sid) }
+                .onSuccess { list -> _ui.update { s -> s.copy(attackProfiles = list) } }
+                .onFailure { e -> banner("profili attack: ${e.message}") }
+        } else {
+            _ui.update { s -> s.copy(attackProfiles = emptyList()) }
+        }
     }
 
     fun dismissBanner() = _ui.update { s -> s.copy(lastError = null) }
+
+    // ------------------------------------------------- modalità attacco --
+
+    /**
+     * Grant pre-autorizzato per la modalità attacco: UN solo consenso esplicito
+     * (la UI mostra scope e TTL prima di chiamare qui), zero dialoghi per op
+     * finché il profilo copre l'op. Richiede sessione ACTIVE: mai profili su
+     * sessioni non eseguibili.
+     */
+    fun startAttack() = viewModelScope.launch {
+        val sid = client?.sessionId
+        if (sid == null || machine.state != LinkSessionState.ACTIVE) {
+            banner("serva una sessione Link attiva prima di avviare l'attacco")
+            return@launch
+        }
+        runCatching { repo.grantProfile(sid, ATTACK_SCOPES, ATTACK_TTL_S) }
+            .onSuccess { p ->
+                _ui.update { s ->
+                    s.copy(attackProfiles = s.attackProfiles.filterNot { it.id == p.id } + p,
+                           lastError = null)
+                }
+                timeline(LinkTimelineKind.SESSION,
+                    "profilo attacco ${p.id} concesso: ${p.scopes.joinToString()}",)
+            }
+            .onFailure { e -> banner("grant profilo: ${e.message}") }
+    }
+
+    /** Renew esplicito (mai automatico): il limite durevole anti perenne-yes. */
+    fun renewAttack(profileId: String) = viewModelScope.launch {
+        val sid = client?.sessionId ?: return@launch
+        runCatching { repo.renewProfile(sid, profileId) }
+            .onSuccess { p ->
+                _ui.update { s ->
+                    s.copy(attackProfiles = s.attackProfiles.map {
+                        if (it.id == p.id) p else it })
+                }
+                timeline(LinkTimelineKind.SESSION, "profilo attacco $profileId rinnovato")
+            }
+            .onFailure { e -> banner("rinnovo profilo: ${e.message}") }
+    }
+
+    /** Revoca: locale è immediata, ma l'esito vero è quello che conferma il gateway. */
+    fun revokeAttack(profileId: String) = viewModelScope.launch {
+        val sid = client?.sessionId ?: return@launch
+        runCatching { repo.revokeProfile(sid, profileId) }
+            .onSuccess { ok ->
+                _ui.update { s -> s.copy(attackProfiles = s.attackProfiles.filterNot { it.id == profileId }) }
+                timeline(LinkTimelineKind.STOP,
+                    if (ok) "profilo attacco $profileId revocato" else "profilo $profileId già terminale")
+            }
+            .onFailure { e -> banner("revoca profilo: ${e.message}") }
+    }
 
     // -------------------------------------------------- transport handler --
 
@@ -246,6 +323,14 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         }
                         timeline(LinkTimelineKind.APPROVAL, "richiesta approvazione: $op ($id)")
+                    } else if (env.reason == "attack.completed") {
+                        // esito attack run pushato dal gateway: solo fatti dal payload.
+                        val res = env.result as? JsonObject
+                        val kind = res?.get("kind")?.jsonPrimitive?.content ?: "?"
+                        val lines = (res?.get("lines") as? JsonArray)?.size ?: 0
+                        val trunc = res?.get("truncated")?.jsonPrimitive?.content == "true"
+                        timeline(LinkTimelineKind.SESSION,
+                            "attack $kind: $lines risultati" + if (trunc) " (troncati a 200)" else "")
                     } else {
                         timeline(LinkTimelineKind.SESSION, "evt ${env.reason ?: env.op?.wire ?: "senza op"} seq=${env.seq}")
                     }
@@ -301,6 +386,8 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (machine.state == LinkSessionState.REVOKED || machine.state == LinkSessionState.IDLE) {
             LinkService.stop(getApplication())
+            // nessuna vita residua dichiarata dopo la fine della sessione
+            _ui.update { s -> s.copy(attackProfiles = emptyList()) }
         }
         publish()
     }
@@ -330,5 +417,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         /** Level richiesto dal telefono: il più permissivo dei soli-read; le
          * ops sensibili restano dietro approvazione (default-deny del gateway). */
         private const val DEFAULT_LEVEL = "diagnostics"
+        /** Scope minimi dell'attacco: run server-side + shell sul telefono, senza
+         * scrittura file. Sono ESATTAMENTE quelli mostrati nel dialogo di conferma. */
+        val ATTACK_SCOPES: List<String> = listOf("network.read", "terminal.execute")
+        const val ATTACK_TTL_S = 600
     }
 }
