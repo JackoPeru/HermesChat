@@ -58,6 +58,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -158,6 +160,9 @@ fun MainScaffold(app: HermesChatApp) {
     BackHandler(enabled = ui.sessionId != null && !drawerState.isOpen) { vm.newChat() }
     var showSettings by remember { mutableStateOf(false) }
     var showLink by remember { mutableStateOf(false) }
+    var showInbox by remember { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(false) }
+    val jobAlerts by vm.jobAlerts.collectAsState()
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
@@ -200,6 +205,9 @@ fun MainScaffold(app: HermesChatApp) {
                     onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
                     onLink = { showLink = true; scope.launch { drawerState.close() } },
+                    onInbox = { showInbox = true; scope.launch { drawerState.close() } },
+                    onActivity = { showActivity = true; scope.launch { drawerState.close() } },
+                    jobAlerts = jobAlerts,
                     onDelete = { vm.deleteSession(it) },
                     onRename = { id -> renameTarget = sessions.firstOrNull { it.id == id } },
                     onPin = { id -> sessions.firstOrNull { it.id == id }?.let { vm.updateSession(it.id, pinned = !it.pinned) } },
@@ -224,6 +232,12 @@ fun MainScaffold(app: HermesChatApp) {
     if (showLink) {
         LinkScreen(onBack = { showLink = false })
     }
+    if (showInbox) {
+        InboxScreen(client = runtime?.client, vm = vm, onBack = { showInbox = false })
+    }
+    if (showActivity) {
+        ActivityScreen(vm = vm, onBack = { showActivity = false })
+    }
 }
 
 // ---------------------------------------------------------------- drawer --
@@ -243,6 +257,9 @@ private fun DrawerContent(
     onSelect: (String) -> Unit,
     onSettings: () -> Unit,
     onLink: () -> Unit,
+    onInbox: () -> Unit,
+    onActivity: () -> Unit,
+    jobAlerts: Int,
     onDelete: (String) -> Unit,
     onRename: (String) -> Unit,
     onPin: (String) -> Unit,
@@ -448,6 +465,70 @@ private fun DrawerContent(
                         )
                     }
                 }
+            }
+        }
+        // Inbox: cron del bot + risultati hub. Badge rossa se un job è in errore.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onInbox)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Inbox", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Cron programmati, risultati e avvisi",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (jobAlerts > 0) {
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text("$jobAlerts", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onError)
+                }
+            }
+        }
+        // Attività: le run in corso seguite dall'app (vista live).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onActivity)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.History, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Attività", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Run in corso da questa app",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         // Link: sessione HLK verso il gateway (device collegati, approvazioni).

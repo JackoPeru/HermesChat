@@ -217,6 +217,28 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    /** Storico inbox (anche già letti): la badge unread resta al poller, qui si consultano. */
+    suspend fun hubNoticeHistory(limit: Int = 60): List<NoticeRow> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(urlRoot("v1/hub/notifications?limit=$limit")).get()).build()
+        runCatching { ApiJson.json.decodeFromString(NoticesPage.serializer(), execute(req)).items }
+            .getOrDefault(emptyList())
+    }
+
+    /** GET /api/jobs: i cron del bot ATTIVO (route profilata, come le chat). */
+    suspend fun listJobs(): List<JobRow> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/jobs")).get()).build()
+        runCatching { ApiJson.json.decodeFromString(JobsPage.serializer(), execute(req)).jobs }
+            .getOrDefault(emptyList())
+    }
+
+    /** POST /api/jobs/{id}/<action>, action in run|pause|resume. */
+    suspend fun jobAction(id: String, action: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/jobs/$id/$action"))
+            .post("{}".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
     /** GET /v1/hub/push-config → true se il server ha FCM configurato. */
     suspend fun hubPushConfigured(): Boolean = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/hub/push-config")).get()).build()

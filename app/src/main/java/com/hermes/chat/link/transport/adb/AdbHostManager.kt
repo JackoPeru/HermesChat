@@ -69,7 +69,9 @@ class AdbHostManager(private val context: Context) {
         context.registerReceiver(
             receiver,
             IntentFilter(action),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            // Il broadcast di esito arriva da system_server: con NOT_EXPORTED non
+            // raggiungerebbe mai il receiver (permesso sempre "negato").
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
         mgr.requestPermission(
             device,

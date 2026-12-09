@@ -80,10 +80,37 @@ data class NoticeRow(
     val created_at: Double? = null,
     val severity: String? = null,
     val payload: NoticePayload? = null,
+    // Lettura shared con il desktop: il gateway normalizza read_at (epoch), i vecchi
+    // item hanno il boolean legacy "read". Lo storico inbox li mostra entrambi.
+    val read: Boolean? = null,
+    val read_at: Double? = null,
 )
 
 @Serializable
 data class NoticesPage(val items: List<NoticeRow> = emptyList())
+
+// --- Cron jobs (GET/POST /api/jobs) ---------------------------------------
+// Shape verificata sul gateway v1.0.0 live (2026-12-09): le route sono sotto
+// /p/<profile>/api/jobs come tutte le route chat. I campi tempo sono ISO string;
+// ApiJson è isLenient, quindi anche un eventuale epoch numerico deserializza.
+
+@Serializable
+data class JobRow(
+    val id: String = "",
+    val name: String = "",
+    val enabled: Boolean = true,
+    val state: String = "",
+    val schedule_display: String? = null,
+    val model: String? = null,
+    val last_status: String? = null,
+    val last_run_at: String? = null,
+    val next_run_at: String? = null,
+    val failure_streak: Int = 0,
+    val last_error: String? = null,
+)
+
+@Serializable
+data class JobsPage(val jobs: List<JobRow> = emptyList())
 
 /**
  * Estrae testo da content plain o multimodale (array di parti {type:text}).

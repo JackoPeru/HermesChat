@@ -22,6 +22,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.sse.EventSource
 import java.io.File
 
+/** Riga della vista Attività: una run seguita dall'app (LiveRun) proiettata per la UI. */
+data class ActivityRow(
+    val sid: String,
+    val title: String,
+    val runId: String?,
+    /** epoch ms dell'ultimo segnale della run. */
+    val startedAt: Long,
+    val tool: String?,
+)
+
 data class ChatScreenState(
     val sessionId: String? = null,
     val sessionTitle: String? = null,
@@ -64,8 +74,43 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var chat: ChatUiState = ChatUiState()
         var watchdog: Job? = null
         var collector: Job? = null
+        // Vista attività: ultimo tool in esecuzione nella run (solo display).
+        @Volatile var currentTool: String? = null
     }
     private val live = HashMap<String, LiveRun>()
+
+    /** Snapshot delle run seguite dall'app (vista Attività). Aggiornato sugli eventi. */
+    private val _activity = MutableStateFlow<List<ActivityRow>>(emptyList())
+    val activity: StateFlow<List<ActivityRow>> = _activity.asStateFlow()
+
+    private fun publishActivity() {
+        val sessionsNow = _sessions.value
+        _activity.value = live.values.map { r ->
+            ActivityRow(
+                sid = r.sid,
+                title = _ui.value.let { st ->
+                    if (st.sessionId == r.sid) st.sessionTitle else null
+                } ?: sessionsNow.firstOrNull { it.id == r.sid }?.title ?: "chat",
+                runId = r.chat.runId,
+                startedAt = r.chat.lastActivityTs,
+                tool = r.currentTool,
+            )
+        }.sortedByDescending { it.startedAt }
+    }
+
+    /** Stop di una run da la vista Attività (non per forza la chat aperta). */
+    fun stopActivity(sid: String) {
+        val runId = live[sid]?.chat?.runId ?: return
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { c.stopRun(runId) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Stop fallito: ${errorText(e)}") } }
+        }
+    }
+
+    /** Job del bot attivo in errore/falliti ripetuti: alimenta la badge nel drawer. */
+    private val _jobAlerts = MutableStateFlow(0)
+    val jobAlerts: StateFlow<Int> = _jobAlerts.asStateFlow()
     private var refreshJob: Job? = null
     private var player: MediaPlayer? = null
     private var ttsFile: File? = null
@@ -144,7 +189,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             delay(10_000)
             while (true) {
                 if (hermesApp.settings.value.hubNotices) {
-                    client()?.let { HubNotifier.pollAndNotify(hermesApp, it) }
+                    client()?.let { c ->
+                        HubNotifier.pollAndNotify(hermesApp, c)
+                        // Badge Inbox: cron del bot attivo in errore o con streak di
+                        // fallimenti. Un fetch da 40 righe al minuto non pesa nulla;
+                        // se fallisce (bot senza route jobs) lascia l'ultimo valore.
+                        runCatching { c.listJobs() }.onSuccess { jobs ->
+                            _jobAlerts.value = jobs.count {
+                                it.last_status == "error" || it.failure_streak > 0
+                            }
+                        }
+                    }
                 }
                 delay(60_000)
             }
@@ -155,7 +210,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun startCollector(run: LiveRun) {
         run.collector = viewModelScope.launch {
             run.bus.collect { ev ->
+                // Meta per la vista Attività: tool corrente della run (display only).
+                when (ev.type) {
+                    "tool.started" -> { run.currentTool = ev.toolName; publishActivity() }
+                    "run.completed", "run.failed", "run.cancelled" -> run.currentTool = null
+                }
                 run.chat = Reducer.apply(run.chat, ev)
+                if (ev.type == "run.started") publishActivity()
                 if (_ui.value.sessionId != run.sid) return@collect
                 _ui.update { it.copy(chat = run.chat) }
                 if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
@@ -184,6 +245,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         run.watchdog = null
         run.source = null
         if (current === run) live.remove(run.sid)
+        publishActivity()
         run.chat = if (!run.chat.running) run.chat else run.chat.copy(
             items = run.chat.items.map {
                 if (it.state == "streaming" && it.text.isBlank()) it.copy(state = "failed") else it
@@ -223,6 +285,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closeRun(run: LiveRun) {
         if (live[run.sid] === run) live.remove(run.sid)
+        publishActivity()
         run.watchdog?.cancel()
         run.collector?.cancel()
         run.source?.cancel()
@@ -599,6 +662,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val run = LiveRun(sid)
         run.chat = seed
         live[sid] = run
+        publishActivity()
         startCollector(run)
         run.watchdog = startWatchdog(run)
         ChatService.start(getApplication())
