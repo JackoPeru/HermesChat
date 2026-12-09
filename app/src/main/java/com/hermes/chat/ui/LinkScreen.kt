@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -347,7 +348,7 @@ private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
                 )
                 return@Column
             }
-            var nowMs = remember { System.currentTimeMillis() }
+            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             val live = state.liveAttackProfiles(nowMs)
             if (live.isNotEmpty()) {
                 // ticker 1s SOLO mentre c'è un profilo attivo: nessun lavoro inutile
