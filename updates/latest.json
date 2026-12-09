@@ -1,11 +1,11 @@
 {
-  "versionCode": 132,
-  "versionName": "0.1.0-gh132",
-  "tagName": "hermeschat-132",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-132/HermesChat-132.apk",
+  "versionCode": 133,
+  "versionName": "0.1.0-gh133",
+  "tagName": "hermeschat-133",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-133/HermesChat-133.apk",
   "assetSize": 4203263,
-  "sha256": "d81f7c832a1a0ebdb3797155f891f6cc3ab8bf6be0f43cbe8d9e506b963c462b",
-  "signature": "MEQCIBnzoU7kE8aq9LAuAyyMhbeJsjNA54EO1+toIt0Ln9b3AiBNLWZTM7uL7yn7xD43IzoIQlleD3QdEc3tACk2gEhHgg==",
-  "publishedAt": "2026-12-09T15:52:08Z",
-  "notes": ["Drawer: Impostazioni torna in fondo (riga profilo), nav in alto"]
+  "sha256": "ed2ae9501e33ba33b3ca4c644f8ec03c66808f6c765b374f81a33d64b98b5bf9",
+  "signature": "MEUCICWCdbOHH61h5oCvODMbdtg12d5psLz8IMqewg5ONIbcAiEA5xqkMsVnlSK0xq5Et3yCgRpvi5/gWBUrdz41rLAHU88=",
+  "publishedAt": "2026-12-09T17:36:55Z",
+  "notes": ["Risposte: fonti citabili dal run + chip follow-up del gateway (stile ChatGPT)"]
 }
