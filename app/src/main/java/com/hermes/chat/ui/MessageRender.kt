@@ -66,6 +66,7 @@ import coil.request.ImageRequest
 import com.hermes.chat.Blk
 import com.hermes.chat.GatewayClient
 import com.hermes.chat.SpanStyle as S
+import com.hermes.chat.SourceRef
 import com.hermes.chat.UiMsg
 import com.hermes.chat.parseMarkdown
 
@@ -92,7 +93,7 @@ fun attachmentImageModel(url: String): Any {
 }
 
 @Composable
-fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}, onImage: (String) -> Unit = {}) {
+fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}, onImage: (String) -> Unit = {}, onFollowup: (String) -> Unit = {}) {
     val pal = chatPalette()
     val gateway = LocalGatewayClient.current
     // Parsing memoizzato per (id, text): senza key ogni recomposition causata da
@@ -251,7 +252,84 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         }
                     }
                 }
+                // Fonti del turno (allegate dal gateway a run.completed) e chip
+                // follow-up: compaiono solo sulla risposta appena finita, come in ChatGPT.
+                if (msg.sources.isNotEmpty()) {
+                    SourcesBlock(msg.sources)
+                }
+                if (msg.followups.isNotEmpty()) {
+                    FollowupChips(msg.followups, onFollowup)
+                }
 
+            }
+        }
+    }
+}
+
+/**
+ * Fonti web del turno in stile ChatGPT: pillole numerate, tap = apri la fonte.
+ * Lo scroll orizzontale regge anche 8 fonti senza comprimere il testo.
+ */
+@Composable
+private fun SourcesBlock(sources: List<SourceRef>) {
+    val uriHandler = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("FONTI", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            sources.forEachIndexed { i, s ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.clickable { uriHandler.openUri(s.url) },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("${i + 1}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                        Text(s.title.take(42), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Chip follow-up suggeriti dal gateway (GET /v1/runs/{id}/followups): tap = invia
+ * quel prompt come turno normale. Nessuna inventiva locale: se il server non li
+ * genera, la sezione non esiste.
+ */
+@Composable
+private fun FollowupChips(items: List<String>, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { text ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .clickable { onPick(text) },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("→", color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(text, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
             }
         }
     }

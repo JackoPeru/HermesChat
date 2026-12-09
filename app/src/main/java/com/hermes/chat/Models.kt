@@ -163,7 +163,17 @@ data class StreamEvent(
     val toolName: String? = null,
     val preview: String? = null,
     val interrupted: Boolean = false,
+    // Fonti web del turno: il gateway le raccoglie dai tool web_search/web_extract
+    // e le allega all'evento run.completed (forma verificata gateway ≥ slimming).
+    val sources: List<SourceRef> = emptyList(),
 )
+
+/** Fonte citabile allegata dal gateway al run terminato. */
+data class SourceRef(val url: String, val title: String)
+
+fun followupsOf(el: JsonElement?): List<String> =
+    ((el as? JsonObject)?.get("followups") as? JsonArray)?.mapNotNull { primText(it) }
+        ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
 
 fun parseSseData(raw: String): StreamEvent? {
     val obj = runCatching { ApiJson.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
@@ -178,6 +188,12 @@ fun parseSseData(raw: String): StreamEvent? {
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),
         interrupted = (obj["interrupted"] as? JsonPrimitive)?.booleanOrNull == true,
+        sources = (obj["sources"] as? JsonArray)?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val u = primText(o["url"]) ?: return@mapNotNull null
+            // title vuoto (stringa o mancante) → fallback URL: il chip non resta mai senza testo.
+            SourceRef(u, primText(o["title"])?.takeIf { it.isNotBlank() } ?: u)
+        }?.take(8).orEmpty(),
     )
 }
 

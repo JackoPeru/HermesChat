@@ -20,6 +20,10 @@ data class UiMsg(
     val attachments: List<String> = emptyList(), // data URL / http URL di immagini
     val gen: MsgGen? = null, // contatori reali del motore per questa risposta
     val reasoning: String = "", // catena dei delta assistant.reasoning (pensiero live)
+    // Decorazioni post-run (arrivano dopo il settle: stessa via di gen): fonti web
+    // del turno e chip di follow-up suggeriti dal gateway.
+    val sources: List<SourceRef> = emptyList(),
+    val followups: List<String> = emptyList(),
 )
 
 data class ChatUiState(

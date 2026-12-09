@@ -239,6 +239,14 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    /** GET /v1/runs/{id}/followups: chip suggeriti per l'ultimo turno (best-effort,
+     * il gateway risponde [] se non può generare — mai un errore per il client). */
+    suspend fun runFollowups(runId: String): List<String> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("v1/runs/$runId/followups")).get()).build()
+        runCatching { followupsOf(ApiJson.json.parseToJsonElement(execute(req))) }
+            .getOrDefault(emptyList())
+    }
+
     /** GET /v1/hub/push-config → true se il server ha FCM configurato. */
     suspend fun hubPushConfigured(): Boolean = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/hub/push-config")).get()).build()

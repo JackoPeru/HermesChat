@@ -227,7 +227,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     if (ev.type == "run.failed") {
                         _ui.update { it.copy(banner = it.chat.error ?: "Il run è fallito sul server.") }
                     }
-                    if (ev.type == "run.completed") maybeAutoSpeak()
+                    if (ev.type == "run.completed") {
+                        maybeAutoSpeak()
+                        // Fonti + follow-up only on the successful turn (same timing
+                        // discipline as metrics: after the 400ms history resync).
+                        attachRunDecorations(run, ev.runId ?: run.chat.runId, ev.sources)
+                    }
                 }
             }
         }
@@ -337,6 +342,38 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Decorazioni post-risposta in stile ChatGPT: fonti web del turno (già nel
+     * run.completed) + chip follow-up (GET /v1/runs/{id}/followups). Stessa
+     * disciplina temporale di attachRunMetrics: dopo il resync a 400ms, così le
+     * decorazioni sopravvivono al refresh della storia. Se nel frattempo l'utente
+     * ha già rilanciato (chat.running) o cambiato chat, non si applica nulla.
+     */
+    private fun attachRunDecorations(run: LiveRun, runId: String?, sources: List<SourceRef>) = viewModelScope.launch {
+        delay(600)
+        fun decorate(update: (UiMsg) -> UiMsg) {
+            if (_ui.value.sessionId != run.sid) return
+            _ui.update { st ->
+                if (st.chat.running) return@update st
+                val idx = st.chat.items.indexOfLast { it.role == "assistant" && it.state != "streaming" }
+                if (idx < 0) st else {
+                    val updated = st.chat.items.toMutableList()
+                    updated[idx] = update(updated[idx])
+                    st.copy(chat = st.chat.copy(items = updated))
+                }
+            }
+        }
+        if (sources.isNotEmpty()) decorate { m -> if (m.sources.isEmpty()) m.copy(sources = sources) else m }
+        val rid = runId ?: return@launch
+        val c = client() ?: return@launch
+        try {
+            val list = c.runFollowups(rid)
+            if (list.isNotEmpty()) decorate { m -> m.copy(followups = list) }
+        } catch (_: Exception) {
+            // Hub senza route followups (gateway vecchio): niente chip, resto intatto.
         }
     }
 
