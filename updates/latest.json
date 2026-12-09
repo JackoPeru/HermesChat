@@ -1,11 +1,11 @@
 {
-  "versionCode": 135,
-  "versionName": "0.1.0-gh135",
-  "tagName": "hermeschat-135",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-135/HermesChat-135.apk",
+  "versionCode": 136,
+  "versionName": "0.1.0-gh136",
+  "tagName": "hermeschat-136",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-136/HermesChat-136.apk",
   "assetSize": 4239355,
-  "sha256": "bee58f47449151025bd35f7a818a556da0c815a06c87bb254faf91cd6a4dbc1f",
-  "signature": "MEUCIFt+uyD7JxPdVXijHtItYzIQ4HkzYysDdZoL5A7qmmcsAiEArABjbsxwDkvSKvtatdTZ42OGpAHmiwwTKBflrt78JXs=",
-  "publishedAt": "2026-12-09T19:03:08Z",
-  "notes": ["Notifiche hub: solo gli errori fanno banner, il resto resta in tendina"]
+  "sha256": "7799a7881e55a8b16c9ecbc54e7a6a6854519330ac001427941b93affc76e1dc",
+  "signature": "MEUCIQDghpRlMVugeGve1avcZiKOOziq0+eEaaw1KDMNvyyGpgIgP+0F9pLbU39ptCJKrN3HEFYrq49EtaDgavto2HNemFs=",
+  "publishedAt": "2026-12-09T20:05:24Z",
+  "notes": ["link: fix countdown TTL profilo attacco (nowMs non era uno State: ticker senza ricomposizione)"]
 }
