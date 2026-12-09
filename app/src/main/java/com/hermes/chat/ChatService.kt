@@ -158,3 +158,21 @@ internal fun ensureHighChannel(nm: NotificationManager, id: String, name: String
         },
     )
 }
+
+/**
+ * Speculare a ensureHighChannel: l'importance di un canale esistente è immutabile,
+ * quindi per rendere silenzioso un canale creato HIGH va cancellato e ricreato a
+ * LOW una sola volta (LOW = nessuna testa-a-vista, nessun suono, solo tendina).
+ * L'utente che voleva quel canale a HIGH perde l'impostazione: è la richiesta
+ * esplicita ("non aprirmi l'app mentre uso il telefono"), non un trade-off.
+ */
+internal fun ensureQuietChannel(nm: NotificationManager, id: String, name: String, description: String?) {
+    val existing = nm.getNotificationChannel(id)
+    if (existing != null && existing.importance <= NotificationManager.IMPORTANCE_LOW) return
+    if (existing != null) nm.deleteNotificationChannel(id)
+    nm.createNotificationChannel(
+        NotificationChannel(id, name, NotificationManager.IMPORTANCE_LOW).apply {
+            description?.let { this.description = it }
+        },
+    )
+}

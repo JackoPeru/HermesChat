@@ -1,5 +1,8 @@
 // Hub inbox: le notifiche che i bot/cron pubblicano sul gateway (/v1/hub/notifications)
 // arrivano come notification Android in tempo reale, e il tap apre la chat del run.
+// Rumore: gli avvisi routine (severity info) stanno in tendina SENZA banner né suono
+// (Matteo: l'app "si apre" mentre usa il telefono per fatti suoi). Solo error/critical/
+// warning ottengono il banner (canale separato a HIGH, non modificabile in-place).
 //
 // Due vie, entrambe idempotenti perché la lettura è MARCATA SERVER-SIDE (read_at):
 //  - loop a 60 s dentro il ChatViewModel quando l'app è viva (notifiche in tempo);
@@ -36,7 +39,9 @@ data class HubNotice(
 
 object HubNotifier {
     private const val CHANNEL_ID = "hermes_hub"
+    private const val ALERT_CHANNEL_ID = "hermes_hub_alert"
     private const val WORK_NAME = "hub-inbox-poll"
+    private val CRITICAL_SEVERITIES = setOf("error", "critical", "warning")
 
     /** Retrodata: più vecchio di così è rumore di fondo, si marca letto in silenzio. */
     private const val MAX_AGE_MS = 48L * 3600_000L
@@ -44,8 +49,11 @@ object HubNotifier {
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // HIGH = banner heads-up: con DEFAULT il telefono vibra e basta.
-        ensureHighChannel(nm, CHANNEL_ID, "Avvisi dei bot", "Notifiche dei cron e dei bot in esecuzione sul server.")
+        // LOW = solo tendina, niente banner/suono: un avviso di cron non deve
+        // interrompere ciò che l'utente sta facendo sul telefono.
+        ensureQuietChannel(nm, CHANNEL_ID, "Avvisi dei bot", "Notifiche dei cron e dei bot in esecuzione sul server: solo in tendina, senza banner.")
+        // I banner sono riservati alle severity critiche.
+        ensureHighChannel(nm, ALERT_CHANNEL_ID, "Avvisi critici dei bot", "Solo errori dei cron e dei bot: questi sì che fanno banner.")
     }
 
     /** Pianifica il poll quando l'app è chiusa (idempotente: unique KEEP). */
@@ -109,14 +117,18 @@ object HubNotifier {
             context, n.id.hashCode(), launch,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val nB = NotificationCompat.Builder(context, CHANNEL_ID)
+        val nB = NotificationCompat.Builder(
+            context,
+            // Banner solo per severity critiche: il canale LOW non fa né suono né heads-up.
+            if (n.severity.lowercase() in CRITICAL_SEVERITIES) ALERT_CHANNEL_ID else CHANNEL_ID,
+        )
             .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(n.title)
             .setContentText(n.message.take(120))
             .setStyle(NotificationCompat.BigTextStyle().bigText(n.message))
             .setAutoCancel(true)
             .setContentIntent(pending)
-        if (n.severity == "error") nB.setPriority(NotificationCompat.PRIORITY_HIGH)
+        if (n.severity.lowercase() in CRITICAL_SEVERITIES) nB.setPriority(NotificationCompat.PRIORITY_HIGH)
         pm.notify(n.id.hashCode(), nB.build())
     }
 }
