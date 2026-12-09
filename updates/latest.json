@@ -1,11 +1,11 @@
 {
-  "versionCode": 130,
-  "versionName": "0.1.0-gh130",
-  "tagName": "hermeschat-130",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-130/HermesChat-130.apk",
+  "versionCode": 131,
+  "versionName": "0.1.0-gh131",
+  "tagName": "hermeschat-131",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-131/HermesChat-131.apk",
   "assetSize": 4203263,
-  "sha256": "577a430ba7b49c447023c69820caf2f32e62e4f510061714e9f22842e6df53ad",
-  "signature": "MEUCIAwRY1bgBsaXbb1JIEUAxiHS1bcQ6+8fBxWR2wGWDFl4AiEA4t3+huK71OIZswffYZsq8lzwPbw4asdgvWiERHgsfWo=",
-  "publishedAt": "2026-12-09T15:34:52Z",
-  "notes": ["Inbox (cron + risultati hub) e vista Attività (run live) nel drawer"]
+  "sha256": "3d10b518cbcbd1d8a5d497a0bebe2a02c8a01d017d5880f255a84c94f03ff551",
+  "signature": "MEUCIQCIHfG0LUTrn7cgrOs4jHXm9ddAlnzCphGtpv7x57BKCQIgbV1dAZtnUjHbCARjBECoTb/nZ73nEEc0jRsbiOLMyYA=",
+  "publishedAt": "2026-12-09T15:47:14Z",
+  "notes": ["Drawer: nav in alto (tile 2x2) + risposte in stile ChatGPT"]
 }
