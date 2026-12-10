@@ -1,11 +1,11 @@
 {
-  "versionCode": 146,
-  "versionName": "0.1.0-gh146",
-  "tagName": "hermeschat-146",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-146/HermesChat-146.apk",
+  "versionCode": 147,
+  "versionName": "0.1.0-gh147",
+  "tagName": "hermeschat-147",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-147/HermesChat-147.apk",
   "assetSize": 5098730,
-  "sha256": "0ec4fd5413636249da986052ff3d21110c293f0ed88b7e1df3f001c5237c4142",
-  "signature": "MEUCIGpYQRUv3cviROUmmmiRjJyRQcuGAaNM7Z7vLvbpCl4hAiEA67E0hA2RzEQGSwpiS2Hiwh/yUDGtv7JDzGv5AQht20U=",
-  "publishedAt": "2026-12-10T21:53:15Z",
-  "notes": ["feat: real prefill speed and counters from the engine's live metrics"]
+  "sha256": "933885b0b72503ac12a298c7ec80e10efa2dd177f923cf5060cbb08b8c0c6439",
+  "signature": "MEYCIQCLilrAyLW0RSS5pqXW4ykvqRu9CMjgd/BPaFdRhYqfowIhALQpixakD/EKQXrLXWeNZDMA0DwHTaaXQW+A7FlDo68g",
+  "publishedAt": "2026-12-10T22:03:29Z",
+  "notes": ["fix: engine-live prefill fallback never overrides a run that is producing (global metrics block)"]
 }
