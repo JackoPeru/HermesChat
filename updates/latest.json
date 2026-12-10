@@ -4,8 +4,8 @@
   "tagName": "hermeschat-142",
   "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-142/HermesChat-142.apk",
   "assetSize": 5082346,
-  "sha256": "f93ea5cf1a80578253df4ef3353ce1fa2333cc6c901cc6509cf7e77561bf8bb3",
-  "signature": "MEQCIDCrmEd+107LNdqMme2kqtMXqxfl5/k8mhch4w04jqo4AiBOJXT2D4NGZ60Wu2IegIqreSH7X+hX4MKsThQaBIcFgg==",
-  "publishedAt": "2026-12-10T18:59:15Z",
+  "sha256": "8db2b6793f0068173fe6f60a9ee0e4bba1fc60f68f1ee69a33869c82d6d4ddf1",
+  "signature": "MEQCIDKnkg9ie5UafC6+tt9mSjir38KpKDexSlHV+CKf8A1gAiBMp21rNMFBAopSPx1BgT4Af+O2hnkecfe2yoCHgOOyFQ==",
+  "publishedAt": "2026-12-10T19:01:49Z",
   "notes": ["fix(net): entry domain per IP LAN 192.168.1.6 — OkHttp verifica il cleartext sugli hostname, il solo cidr non copre gli IP literali", "feat(net): cleartext consentito su LAN 192.168.1.0/24 per device senza Tailscale (Quest)"]
 }
