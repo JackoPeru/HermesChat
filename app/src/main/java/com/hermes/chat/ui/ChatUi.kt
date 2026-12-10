@@ -1366,9 +1366,14 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
         !chat.runEventSeen -> "Connessione al gateway…"
         // Fase dichiarata da un evento: più specifica del generico "sta ragionando".
         chat.activeTool != null -> "Tool in esecuzione: ${chat.activeTool}"
-        // Prefill dichiarato da run.phase OPPURE già visibile nel motore: il motore è
-        // sempre la fonte dei numeri, l'evento del gateway solo dell'etichetta.
-        chat.phase == "prefill" || live?.phase == "prefill" -> {
+        // Prefill: l'evento run.phase del run (per-run, affidabile) vince sempre. La
+        // clausola engine è un fallback: il blocco live del motore è GLOBALE (parallel=3),
+        // quindi un prefill di ALTRO (rigenerazione titolo, secondo turno) non deve
+        // riscrivere l'etichetta mentre QUESTO run sta producendo. Via libera solo se
+        // il run non ha ancora token recenti (idle > 2s o nessun token visto).
+        chat.phase == "prefill"
+            || (live?.phase == "prefill" && chat.phase == null
+                && (!chat.firstToken || idleSec > 2)) -> {
             val phaseSec = when {
                 (live?.phaseElapsedS ?: 0.0) > 0 -> live!!.phaseElapsedS!!.toLong()
                 chat.phaseTs > 0 -> (now - chat.phaseTs) / 1000
