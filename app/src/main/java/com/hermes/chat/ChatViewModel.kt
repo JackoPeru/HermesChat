@@ -175,13 +175,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // polling; qui vive l'ultimo snapshot (mai un valore ricostruito a mano).
     private val _activityFeed = MutableStateFlow<ActivitySnapshot?>(null)
     val activitySnapshot: StateFlow<ActivitySnapshot?> = _activityFeed.asStateFlow()
-    // Toggle "Ricerca profonda" del composer. Default spento; vive finché l'utente
-    // non la spegne o non invia: dopo l'invio torna spenta (è del turno, non della
-    // chat), e il body porta "research": true solo quando è accesa.
-    private val _research = MutableStateFlow(false)
-    val research: StateFlow<Boolean> = _research.asStateFlow()
+    // Toggle "Ricerca profonda" del composer: stato del SINGOLO turno, spento di
+    // default. Viene catturata DENTRO send() con snapshotAndClear(), non passata
+    // dalla UI: così nessuna call-site può dimenticarla e il toggle si rispegne a
+    // ogni avvio di run, qualunque esito la run abbia (fallita/interrotta inclusa).
+    private val researchTurn = TurnToggle()
+    val research: StateFlow<Boolean> = researchTurn.state
 
-    fun toggleResearch() { _research.value = !_research.value }
+    fun toggleResearch() = researchTurn.toggle()
 
     private val _activityError = MutableStateFlow<String?>(null)
     val activityError: StateFlow<String?> = _activityError.asStateFlow()
@@ -791,7 +792,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     c.listProjects()
                 }
             }.onSuccess { rows -> setProjects(rows.filter { it.id.isNotBlank() }) }
-                .onFailure { e -> _ui.update { it.copy(banner = "Spostamento chat fallito: ${errorText(e)}") } }
+                .onFailure { e ->
+                    // Un link fallito a metà (unlink riuscito, link no) lascierebbe la
+                    // mappa locale più avanti del gateway: si rilegge, come per le altre
+                    // scritture fallite.
+                    _ui.update { it.copy(banner = "Spostamento chat fallito: ${errorText(e)}") }
+                    refreshProjects()
+                }
         }
     }
 
@@ -824,11 +831,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * Invio. attachments sono data URL image/jpeg già compressi: il gateway li
      * accetta come parti multimodali native (verificato su _normalize_multimodal_content).
      *
-     * research = "Ricerca profonda" accesa per QUESTO turno (il toggle non resta
-     * acceso al turno dopo). project_id: la chat di un progetto parla SEMPRE col
-     * progetto — l'id si prende dalla mappa derivata dai session_ids del gateway.
+     * research = il toggle "Ricerca profonda" del composer, catturato qui all'invio
+     * (del SINGOLO turno: si rispegne subito, anche se la run poi fallisce).
+     * project_id: la chat di un progetto parla SEMPRE col progetto — l'id si prende
+     * dalla mappa derivata dai session_ids del gateway, mai da archivi locali.
      */
-    fun send(text: String, attachments: List<String> = emptyList(), research: Boolean = false) {
+    fun send(text: String, attachments: List<String> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
         viewModelScope.launch {
@@ -887,8 +895,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // closeStream() incondizionato di prima era il "se cambio chat mi killa
             // l'altra avviata prima" (mollava la run in background a ogni nuovo invio).
             live[sid]?.let { closeRun(it) }
+            // Snapshot PRIMA di startRun: da qui il toggle è spento per definizione,
+            // qualunque esito abbia la run (fallita/interrotta compresa).
+            val research = researchTurn.snapshotAndClear()
             startRun(c, sid!!, messageJson, seed, projectId, research)
-            if (research) _research.value = false
         }
     }
 
@@ -1129,6 +1139,25 @@ fun errorText(t: Throwable): String = when (t) {
         else -> "Errore gateway HTTP ${t.code}: ${t.message}"
     }
     else -> t.message ?: "errore sconosciuto"
+}
+
+/**
+ * Toggle di un SINGOLO turno (oggi: "Ricerca profonda"). spento di default;
+ * `snapshotAndClear()` lo legge e lo spegne nello stesso punto in cui la run
+ * parte: il toggle non può restare acceso dopo un invio, e nessuna UI può
+ * "dimenticarsi" di passarlo (la regola del turno vive qui, nei test).
+ */
+internal class TurnToggle(initial: Boolean = false) {
+    private val _state = MutableStateFlow(initial)
+    val state: StateFlow<Boolean> = _state.asStateFlow()
+
+    fun toggle() { _state.value = !_state.value }
+
+    fun snapshotAndClear(): Boolean {
+        val v = _state.value
+        if (v) _state.value = false
+        return v
+    }
 }
 
 // Status terminativi di un run (stesso set di _session_active_run del gateway): con

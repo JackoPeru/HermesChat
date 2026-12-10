@@ -457,6 +457,19 @@ class GatewayClient(config: AppConfig) {
     /** Header per il caricamento immagini (Coil interceptor). */
     fun authHeaderValue(): String = "Bearer $token"
 
+    /**
+     * Media URL APRIBILE FUORI DALL'APP (browser, condividi): /v1/media chiede
+     * l'auth, e il gateway accetta la chiave anche via query `?token=` (verificato
+     * sul gateway live il 2026-12-11: senza header né token → 401). Il Bearer
+     * header non esiste fuori dall'app, quindi il link aperto dalla card report
+     * porta il token: un link che apre è meglio di un link che fa 401.
+     */
+    fun mediaUrlWithToken(rawPath: String): String {
+        val u = mediaUrl(rawPath)
+        if (u.startsWith("data:") || token.isBlank()) return u
+        return u + (if (u.contains('?')) "&" else "?") + "token=" + token
+    }
+
     companion object {
         private val JSON = "application/json".toMediaType()
 

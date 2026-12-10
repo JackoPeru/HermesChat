@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +44,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,9 +61,11 @@ import com.hermes.chat.EngineMetrics
 import com.hermes.chat.cronRows
 import com.hermes.chat.engineSection
 import com.hermes.chat.genJobRows
+import com.hermes.chat.isoToMillis
+import com.hermes.chat.relFuture
+import com.hermes.chat.relPast
 import com.hermes.chat.runRows
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
 import java.util.Locale
 
 /**
@@ -91,11 +97,29 @@ fun ActivityScreen(vm: ChatViewModel, onBack: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var stale by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    // "Polling solo mentre la schermata è in primo piano" vale davvero: il ciclo
+    // gira solo col lifecycle RESUMED. Uscire dalla composizione (back) o mandare
+    // l'app in background (home) lo ferma; al ritorno riparte con un giro subito.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumed = true
+                Lifecycle.Event.ON_PAUSE -> resumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(resumed) {
+        if (!resumed) return@LaunchedEffect
         while (true) {
             now = System.currentTimeMillis()
-            // Un giro per volta. Se la schermata esce dalla composizione, questo
-            // ciclo esce con lei: nessun poll a schermata chiusa.
+            // Un giro per volta: il ciclo muore con la composizione o alla pausa.
             stale = vm.refreshActivity() != null
             delay(ACTIVITY_POLL_MS)
         }
@@ -445,42 +469,4 @@ private fun statusColor(status: String) = when (status) {
 private fun fmtDur(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s < 60) "$s s" else "${s / 60} min ${"%02d".format(s % 60)} s"
-}
-
-/** ISO del gateway → epoch ms; null se il formato non è prevedibile. */
-private fun isoToMillis(s: String?): Long? {
-    val t = s?.takeIf { it.length >= 16 && it[10] == 'T' } ?: return null
-    return try {
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ROOT).parse(t.substring(0, 16))?.time
-    } catch (_: Exception) {
-        null
-    }
-}
-
-/** "tra 2 h" / "tra 5 min" per un momento futuro; null se passato o imprevedibile. */
-private fun relFuture(iso: String?, now: Long): String? {
-    val ms = isoToMillis(iso) ?: return null
-    val delta = ms - now
-    if (delta <= 0) return null
-    val min = delta / 60_000
-    return when {
-        min < 1 -> "tra poco"
-        min < 60 -> "tra $min min"
-        min < 2880 -> "tra ${min / 60} h"
-        else -> "tra ${min / 1440} g"
-    }
-}
-
-/** "12 min fa" per un momento passato; null se futuro o imprevedibile. */
-private fun relPast(iso: String?, now: Long): String? {
-    val ms = isoToMillis(iso) ?: return null
-    val delta = now - ms
-    if (delta < 0) return null
-    val min = delta / 60_000
-    return when {
-        min < 1 -> "adesso"
-        min < 60 -> "$min min fa"
-        min < 1440 -> "${min / 60} h fa"
-        else -> "${min / 1440} g fa"
-    }
 }

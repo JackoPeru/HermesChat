@@ -592,7 +592,7 @@ private fun DocCard(doc: com.hermes.chat.DocRef) {
     val pal = chatPalette()
     val uriHandler = LocalUriHandler.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val url = client.mediaUrl(doc.mediaUrl)
+    val url = client.mediaUrlWithToken(doc.mediaUrl)
     Column(
         Modifier
             .fillMaxWidth()
