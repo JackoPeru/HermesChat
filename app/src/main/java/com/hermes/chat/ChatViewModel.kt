@@ -144,14 +144,71 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val slashCommands: StateFlow<List<SlashRow>> = _slashCommands.asStateFlow()
     private var slashLoading = false
 
-    // Progetti solo lato app (l'hub non li ha): sezione sopra le chat nel drawer.
-    private val _projects = MutableStateFlow<List<Project>>(emptyList())
-    val projects: StateFlow<List<Project>> = _projects.asStateFlow()
+    // Progetti: ora vivono sul gateway (GET/POST /api/projects). La mappa
+    // sessione→progetto è derivata dai loro session_ids: nessun archivio locale.
+    private val _projects = MutableStateFlow<List<ProjectDto>>(emptyList())
+    val projects: StateFlow<List<ProjectDto>> = _projects.asStateFlow()
     private val _projMap = MutableStateFlow<Map<String, String>>(emptyMap())
     val projMap: StateFlow<Map<String, String>> = _projMap.asStateFlow()
     private val _projectFilter = MutableStateFlow<String?>(null)
     val projectFilter: StateFlow<String?> = _projectFilter.asStateFlow()
     private var pendingProject: String? = null
+    private var projectsLoading = false
+
+    /** Il progetto a cui appartiene una sessione (nil = chat libera). */
+    fun projectOf(sessionId: String?): String? = projectOfSession(_projects.value, sessionId)
+
+    /** Unica via che scrive i progetti: la mappa deriva sempre dalla stessa lista. */
+    private fun setProjects(list: List<ProjectDto>) {
+        _projects.value = list
+        _projMap.value = sessionProjectMap(list)
+        viewModelScope.launch { hermesApp.configStore.saveProjectsCache(list) }
+    }
+
+    /** Applica alla lista la risposta del gateway (upsert per id). */
+    private fun upsertProject(p: ProjectDto) {
+        val cur = _projects.value
+        setProjects(if (cur.any { it.id == p.id }) cur.map { if (it.id == p.id) p else it } else listOf(p) + cur)
+    }
+
+    // Feed attività globale (GET /api/activity): lo chiede la schermata, con il suo
+    // polling; qui vive l'ultimo snapshot (mai un valore ricostruito a mano).
+    private val _activityFeed = MutableStateFlow<ActivitySnapshot?>(null)
+    val activitySnapshot: StateFlow<ActivitySnapshot?> = _activityFeed.asStateFlow()
+    // Toggle "Ricerca profonda" del composer. Default spento; vive finché l'utente
+    // non la spegne o non invia: dopo l'invio torna spenta (è del turno, non della
+    // chat), e il body porta "research": true solo quando è accesa.
+    private val _research = MutableStateFlow(false)
+    val research: StateFlow<Boolean> = _research.asStateFlow()
+
+    fun toggleResearch() { _research.value = !_research.value }
+
+    private val _activityError = MutableStateFlow<String?>(null)
+    val activityError: StateFlow<String?> = _activityError.asStateFlow()
+
+    /** Un giro di polling (5 s) della schermata Attività. Ritorna l'errore, se c'è. */
+    suspend fun refreshActivity(): String? {
+        val c = client() ?: return "Gateway non configurato."
+        val r = runCatching { withContext(Dispatchers.IO) { c.activity() } }
+        if (r.isSuccess) {
+            _activityFeed.value = r.getOrThrow()
+            _activityError.value = null
+            return null
+        }
+        val msg = errorText(r.exceptionOrNull() ?: RuntimeException("activity non riuscita"))
+        _activityError.value = msg
+        return msg
+    }
+
+    /** Stop di una run vista nel feed attività (run_id del gateway, non dell'app). */
+    fun stopRunById(runId: String) {
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.stopRun(runId) } }
+                .onFailure { e -> _ui.update { it.copy(banner = "Stop fallito: ${errorText(e)}") } }
+            refreshActivity()
+        }
+    }
 
     // Preferenze utente live (dalla schermata Impostazioni).
     val settings = hermesApp.settings
@@ -161,22 +218,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // che riduce sugli eventi dello stream di QUELLA sessione. È ciò che permette a
         // più run in corso su chat diverse di vivere contemporaneamente.
         restoreCacheThenSync()
-        // Stato bot e progetti persistiti: ripristina dall'AppRuntime (config) e DataStore.
+        // Stato bot e progetti: il bot si ripristina dall'AppRuntime (config); i
+        // progetti partono dalla cache dell'ultima risposta del gateway e vengono
+        // subito riletti (la cache è il primo paint, mai la fonte).
         viewModelScope.launch {
             hermesApp.runtime.collect { rt -> _bot.value = rt?.config?.botProfile ?: "" }
         }
         viewModelScope.launch {
-            hermesApp.configStore.loadProjects().let {
-                _projects.value = it.first
-                _projMap.value = it.second
-            }
+            _projects.value = hermesApp.configStore.loadProjectsCache()
+            _projMap.value = sessionProjectMap(_projects.value)
         }
-        // Avvio: attendi l'inizializzazione del runtime, poi carica l'identità reale del motore.
         viewModelScope.launch {
             repeat(12) {
                 if (client() != null) {
                     refreshEngine()
                     loadBots()
+                    refreshProjects()
                 }
                 if (_engine.value != null) return@launch
                 delay(2_000)
@@ -582,14 +639,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.sessionId != null) newChat()
         _sessions.value = emptyList()
         hermesApp.cacheStore.clearSessions()
-        _projMap.update { m -> m.filterKeys { it !in ids } }
-        persistProjects()
         viewModelScope.launch {
             val failed = ids.count { id -> runCatching { c.deleteSession(id) }.isFailure }
             if (failed > 0) {
                 _ui.update { it.copy(banner = "$failed di ${ids.size} chat non eliminate (il resto sì): lista ricaricata dal server.") }
             }
             refreshSessions()
+            // Le chat cancellate escono anche dai progetti: è il gateway la fonte della
+            // mappa, quindi si rilegge dopo il bulk delete.
+            refreshProjects()
         }
     }
 
@@ -618,35 +676,159 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setProjectFilter(id: String?) { _projectFilter.value = id }
 
-    fun createProject(name: String) {
-        val n = name.trim()
-        if (n.isEmpty()) return
-        _projects.update { it + Project("p" + System.currentTimeMillis().toString(36), n) }
-        persistProjects()
+    /**
+     * GET /api/projects. La lista è globale (store hub), non del bot: si legge una
+     * sola volta per runtime. In caso di errore resta l'ultima lista buona (o la
+     * cache del gateway letta all'avvio): un hub spento non cancella i progetti.
+     */
+    fun refreshProjects() {
+        val c = client() ?: return
+        if (projectsLoading) return
+        projectsLoading = true
+        viewModelScope.launch {
+            try {
+                runCatching { withContext(Dispatchers.IO) { c.listProjects() } }
+                    .onSuccess { rows ->
+                        val valid = rows.filter { it.id.isNotBlank() }
+                        setProjects(valid)
+                        migrateLegacyProjects(valid.isEmpty())
+                    }
+            } finally {
+                projectsLoading = false
+            }
+        }
+    }
+
+    /**
+     * I progetti creati nell'app prima degli endpoint progetti esistono solo nel
+     * DataStore: una volta sola (flag) vengono creati sul gateway e le loro chat
+     * riagganciate. Solo se il gateway non ha ancora progetti, per non creare
+     * doppioni con quelli già presenti sul server.
+     */
+    private suspend fun migrateLegacyProjects(gatewayEmpty: Boolean) {
+        if (!gatewayEmpty) return
+        val store = hermesApp.configStore
+        if (store.projectsMigrationDone()) return
+        val (legacy, legacyMap) = withContext(Dispatchers.IO) { store.loadLegacyProjects() }
+        if (legacy.isEmpty()) return
+        // Il flag si mette PRIMA di scrivere: una creazione a metà non deve poter
+        // duplicare i progetti al giro successivo.
+        store.markProjectsMigrationDone()
+        val c = client() ?: return
+        val created = ArrayList<ProjectDto>()
+        var failed = 0
+        for (lp in legacy) {
+            val p = runCatching { withContext(Dispatchers.IO) { c.createProject(lp.name, "", null) } }.getOrNull()
+            if (p == null) { failed++; continue }
+            created += p
+            for (sid in legacyMap.entries.filter { it.value == lp.id }.map { it.key }) {
+                runCatching { withContext(Dispatchers.IO) { c.linkProjectSession(p.id, sid) } }
+                    .onSuccess { i -> created.replaceAll { if (i.id == p.id) i else it } }
+            }
+        }
+        if (created.isNotEmpty()) setProjects(_projects.value + created)
+        if (failed > 0) _ui.update { it.copy(banner = "$failed progetti locali non migrati sul gateway.") }
+    }
+
+    /** Crea un progetto sul gateway (titolo + istruzioni, colore opzionale). */
+    fun createProject(title: String, instructions: String = "", color: String? = null) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.createProject(t, instructions.trim(), color?.takeIf { it.isNotBlank() }) } }
+                .onSuccess { p -> upsertProject(p) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Creazione progetto fallita: ${errorText(e)}") } }
+        }
+    }
+
+    /**PATCH /api/projects/{id}: aggiorna solo i campi passati. */
+    fun updateProject(
+        id: String,
+        title: String? = null,
+        instructions: String? = null,
+        color: String? = null,
+    ) {
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    c.updateProject(
+                        id,
+                        title?.trim(),
+                        instructions?.trim(),
+                        color?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+                .onSuccess { p -> upsertProject(p) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Aggiornamento progetto fallito: ${errorText(e)}") }; refreshProjects() }
+        }
     }
 
     fun deleteProject(id: String) {
-        _projects.update { ps -> ps.filterNot { it.id == id } }
-        _projMap.update { m -> m.filterValues { it != id } }
+        val c = client() ?: return
         if (_projectFilter.value == id) _projectFilter.value = null
-        persistProjects()
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.deleteProject(id) } }
+                .onSuccess { _projects.update { ps -> ps.filterNot { it.id == id } }; setProjects(_projects.value) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Eliminazione progetto fallita: ${errorText(e)}") }; refreshProjects() }
+        }
     }
 
-    /** Assegna (projectId = null: rimuove) una sessione a un progetto. */
+    /** Assegna (projectId = null: rimuove) una sessione a un progetto sul gateway. */
     fun assignProject(sessionId: String, projectId: String?) {
-        _projMap.update { m -> if (projectId == null) m - sessionId else m + (sessionId to projectId) }
-        persistProjects()
+        val c = client() ?: return
+        val current = _projMap.value[sessionId]
+        if (current == projectId) return
+        viewModelScope.launch {
+            // Dopo unlink/link si rilegge la lista: la mappa sessione→progetto è
+            // sempre quella del gateway, mai una scrittura locale.
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    if (current != null) c.unlinkProjectSession(current, sessionId)
+                    if (projectId != null) c.linkProjectSession(projectId, sessionId)
+                    c.listProjects()
+                }
+            }.onSuccess { rows -> setProjects(rows.filter { it.id.isNotBlank() }) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Spostamento chat fallito: ${errorText(e)}") } }
+        }
     }
 
-    private fun persistProjects() = viewModelScope.launch {
-        hermesApp.configStore.saveProjects(_projects.value, _projMap.value)
+    /**
+     * Upload di un file di testo scelto da SAF. Il corpo viaggia come `data_url`
+     * base64: è la forma che il gateway si aspetta (stessa dei media allegati), e
+     * la codifica sta qui, non nella UI.
+     */
+    fun uploadProjectFile(projectId: String, filename: String, mime: String, bytes: ByteArray) {
+        val c = client() ?: return
+        val dataUrl = "data:$mime;base64," +
+            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.uploadProjectFile(projectId, filename, mime, dataUrl) } }
+                .onSuccess { p -> upsertProject(p) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Caricamento file fallito: ${errorText(e)}") } }
+        }
+    }
+
+    fun deleteProjectFile(projectId: String, fileId: String) {
+        val c = client() ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { c.deleteProjectFile(projectId, fileId) } }
+                .onSuccess { p -> upsertProject(p) }
+                .onFailure { e -> _ui.update { it.copy(banner = "Eliminazione file fallita: ${errorText(e)}") } }
+        }
     }
 
     /**
      * Invio. attachments sono data URL image/jpeg già compressi: il gateway li
      * accetta come parti multimodali native (verificato su _normalize_multimodal_content).
+     *
+     * research = "Ricerca profonda" accesa per QUESTO turno (il toggle non resta
+     * acceso al turno dopo). project_id: la chat di un progetto parla SEMPRE col
+     * progetto — l'id si prende dalla mappa derivata dai session_ids del gateway.
      */
-    fun send(text: String, attachments: List<String> = emptyList()) {
+    fun send(text: String, attachments: List<String> = emptyList(), research: Boolean = false) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
         viewModelScope.launch {
@@ -654,6 +836,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // sid letto DENTRO il coroutine: se l'utente ha cambiato sessione mentre
             // lo start era in coda, si scrive in quella giusta.
             var sid = _ui.value.sessionId
+            var projectId: String? = null
             if (sid == null) {
                 runCatching { c.createSession(trimmed.ifEmpty { "Chat da HermesChat" }.take(48)).also { row ->
                     _sessions.update { listOf(row) + it.filterNot { s -> s.id == row.id } }
@@ -662,11 +845,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }.onSuccess { sid = it.id }
                 _ui.update { it.copy(sessionId = sid, sessionTitle = trimmed.take(48)) }
-                // Chat avviata da un progetto: la nuova sessione ci finisce dentro.
+                // Chat avviata da un progetto: la nuova sessione ci finisce dentro,
+                // E il progetto parla al turno stesso (project_id nel body).
                 pendingProject?.let { pid ->
-                    sid?.let { assignProject(it, pid) }
+                    sid?.let { s ->
+                        projectId = pid
+                        assignProject(s, pid)
+                    }
                     pendingProject = null
                 }
+            } else {
+                projectId = projectOf(sid)
             }
             _ui.update { it.copy(chat = Reducer.appendUser(it.chat, trimmed, attachments), banner = null) }
             // Seed della run = stato della chat DOPO l'append dell'utente, catturato
@@ -698,7 +887,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // closeStream() incondizionato di prima era il "se cambio chat mi killa
             // l'altra avviata prima" (mollava la run in background a ogni nuovo invio).
             live[sid]?.let { closeRun(it) }
-            startRun(c, sid!!, messageJson, seed)
+            startRun(c, sid!!, messageJson, seed, projectId, research)
+            if (research) _research.value = false
         }
     }
 
@@ -706,8 +896,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * Avvia lo stream di una run. Lo stato della conversazione vive nel LiveRun
      * (chat iniziale = stato attuale della sessione, con l'utente appena aggiunto);
      * la UI è solo una proiezione del LiveRun della chat aperta.
+     *
+     * projectId/research finiscono nel body di chat/stream SOLO se valorizzati
+     * (GatewayClient.chatBody): la chat di un progetto passa sempre il suo progetto,
+     * la ricerca profonda è solo del turno in cui l'utente l'ha accesa.
      */
-    private fun startRun(c: GatewayClient, sid: String, messageJson: String, seed: ChatUiState) {
+    private fun startRun(
+        c: GatewayClient,
+        sid: String,
+        messageJson: String,
+        seed: ChatUiState,
+        projectId: String? = null,
+        research: Boolean = false,
+    ) {
         val run = LiveRun(sid)
         run.chat = seed
         live[sid] = run
@@ -718,7 +919,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         startTelemetry()
         run.source = c.chatStream(sid, messageJson,
             onEvent = { ev -> run.bus.tryEmit(ev) },
-            onClosed = { err -> settleRun(run, err) })
+            onClosed = { err -> settleRun(run, err) },
+            projectId = projectId,
+            research = research)
     }
 
     /**

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,7 +117,7 @@ import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
-import com.hermes.chat.Project
+import com.hermes.chat.ProjectDto
 import com.hermes.chat.SessionRow
 import com.hermes.chat.UiMsg
 import com.hermes.chat.WavRecorder
@@ -196,7 +198,16 @@ fun MainScaffold(app: HermesChatApp) {
                     projects = projects,
                     projMap = projMap,
                     projectFilter = projectFilter,
-                    onNewProject = { vm.createProject(it) },
+                    onNewProject = { title, instructions, color ->
+                        vm.createProject(title, instructions, color)
+                    },
+                    onUpdateProject = { id, title, instructions, color ->
+                        vm.updateProject(id, title, instructions, color)
+                    },
+                    onUploadProjectFile = { id, filename, mime, bytes ->
+                        vm.uploadProjectFile(id, filename, mime, bytes)
+                    },
+                    onProjectDeleteFile = { id, fileId -> vm.deleteProjectFile(id, fileId) },
                     onSetProjectFilter = { vm.setProjectFilter(it) },
                     onDeleteProject = { vm.deleteProject(it) },
                     onAssign = { id, pid -> vm.assignProject(id, pid) },
@@ -245,10 +256,13 @@ fun MainScaffold(app: HermesChatApp) {
 @Composable
 private fun DrawerContent(
     sessions: List<SessionRow>,
-    projects: List<Project>,
+    projects: List<ProjectDto>,
     projMap: Map<String, String>,
     projectFilter: String?,
-    onNewProject: (String) -> Unit,
+    onNewProject: (title: String, instructions: String, color: String?) -> Unit,
+    onUpdateProject: (id: String, title: String, instructions: String, color: String?) -> Unit,
+    onUploadProjectFile: (id: String, filename: String, mime: String, bytes: ByteArray) -> Unit,
+    onProjectDeleteFile: (id: String, fileId: String) -> Unit,
     onSetProjectFilter: (String?) -> Unit,
     onDeleteProject: (String) -> Unit,
     onAssign: (String, String?) -> Unit,
@@ -270,9 +284,10 @@ private fun DrawerContent(
     var pendingDelete by remember { mutableStateOf<SessionRow?>(null) }
     var menuRow by remember { mutableStateOf<SessionRow?>(null) }
     var moveRow by remember { mutableStateOf<SessionRow?>(null) }
-    var projectMenu by remember { mutableStateOf<Project?>(null) }
+    var projectMenu by remember { mutableStateOf<ProjectDto?>(null) }
+    var editProject by remember { mutableStateOf<ProjectDto?>(null) }
+    var filesProject by remember { mutableStateOf<ProjectDto?>(null) }
     var newProjectDlg by remember { mutableStateOf(false) }
-    var newProjectName by remember { mutableStateOf("") }
     // Vista: progetto aperto → solo le sue chat; altrimenti le chat non assegnate.
     val scoped = remember(sessions, projMap, projectFilter) {
         if (projectFilter == null) sessions.filter { it.id !in projMap }
@@ -359,7 +374,7 @@ private fun DrawerContent(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(projects.firstOrNull { it.id == projectFilter }?.name ?: "Progetto",
+                        Text(projects.firstOrNull { it.id == projectFilter }?.title ?: "Progetto",
                             style = MaterialTheme.typography.titleSmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
@@ -386,10 +401,14 @@ private fun DrawerContent(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Il colore è una scelta dell'utente sul gateway: se c'è,
+                            // è l'etichetta visiva del progetto; altrimenti tono neutro.
                             Icon(Icons.Default.Folder, null, Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                tint = pr.color?.takeIf { it.isNotBlank() }
+                                    ?.let { parseHex(it) }
+                                    ?: MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
-                            Text(pr.name, style = MaterialTheme.typography.bodyMedium,
+                            Text(pr.title, style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false))
                             if (count > 0) {
@@ -558,46 +577,66 @@ private fun DrawerContent(
                 if (projMap.containsKey(row.id)) {
                     add(SheetRow("", "Rimuovi dal progetto", Icons.Default.Close))
                 }
-                projects.forEach { add(SheetRow(it.id, it.name, Icons.Default.Folder)) }
+                projects.forEach { add(SheetRow(it.id, it.title, Icons.Default.Folder)) }
             },
             onAction = { id -> onAssign(row.id, id.ifBlank { null }); moveRow = null },
             onDismiss = { moveRow = null },
         )
     }
 
-    // Menu lungo-press su un progetto: eliminazione (le chat restano, non assegnate).
+    // Menu lungo-press su un progetto: modifica, file, eliminazione.
     if (projectMenu != null) {
         val pr = projectMenu!!
-        HermesDialog(
+        ActionSheet(
+            title = pr.title,
+            rows = listOf(
+                SheetRow("edit", "Modifica", Icons.Default.Edit),
+                SheetRow("files", "File del progetto", Icons.Default.Description),
+                SheetRow("delete", "Elimina progetto", Icons.Default.Delete),
+            ),
+            onAction = { id ->
+                when (id) {
+                    "edit" -> editProject = pr
+                    "files" -> filesProject = pr
+                    "delete" -> onDeleteProject(pr.id)
+                }
+                projectMenu = null
+            },
             onDismiss = { projectMenu = null },
-            title = "Eliminare ${pr.name}?",
-            message = "Le chat restano nella lista, senza progetto.",
-            confirmLabel = "Elimina",
-            danger = true,
-            onConfirm = { onDeleteProject(pr.id); projectMenu = null },
+        )
+    }
+
+    if (editProject != null) {
+        val pr = editProject!!
+        ProjectEditorDialog(
+            existing = pr,
+            onDismiss = { editProject = null },
+            onSubmit = { title, instructions, color ->
+                onUpdateProject(pr.id, title, instructions, color)
+                editProject = null
+            },
+        )
+    }
+
+    if (filesProject != null) {
+        val pr = filesProject!!
+        // `projects` è la lista aggiornata dal gateway: dopo un upload/elimina la
+        // riga del file cambia qui, senza stati locali duplicati.
+        ProjectFilesDialog(
+            project = projects.firstOrNull { it.id == pr.id } ?: pr,
+            onDismiss = { filesProject = null },
+            onUpload = { name, mime, bytes -> onUploadProjectFile(pr.id, name, mime, bytes) },
+            onDeleteFile = { fileId -> onProjectDeleteFile(pr.id, fileId) },
         )
     }
 
     if (newProjectDlg) {
-        HermesDialog(
-            onDismiss = { newProjectDlg = false; newProjectName = "" },
-            title = "Nuovo progetto",
-            confirmLabel = "Crea",
-            onConfirm = {
-                if (newProjectName.isNotBlank()) {
-                    onNewProject(newProjectName)
-                    newProjectName = ""
-                    newProjectDlg = false
-                }
-            },
-            content = {
-                OutlinedTextField(
-                    value = newProjectName,
-                    onValueChange = { newProjectName = it },
-                    singleLine = true,
-                    label = { Text("Nome progetto") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        ProjectEditorDialog(
+            existing = null,
+            onDismiss = { newProjectDlg = false },
+            onSubmit = { title, instructions, color ->
+                onNewProject(title, instructions, color)
+                newProjectDlg = false
             },
         )
     }
@@ -643,6 +682,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val liveGen by vm.liveGen.collectAsState()
     val genJobs by vm.genJobs.collectAsState()
     val settings by vm.settings.collectAsState()
+    val research by vm.research.collectAsState()
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
@@ -958,6 +998,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
                 },
+                research = research,
+                onToggleResearch = { vm.toggleResearch() },
                 onSend = {
                     if (input.isNotBlank() || attachments.isNotEmpty()) {
                         vm.send(input, attachments.toList())
@@ -1054,6 +1096,8 @@ private fun ChatComposer(
     recording: Boolean = false,
     onMic: () -> Unit = {},
     onPickImage: () -> Unit = {},
+    research: Boolean = false,
+    onToggleResearch: () -> Unit = {},
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -1101,6 +1145,13 @@ private fun ChatComposer(
                     }
                 }
             }
+        }
+
+        // Ricerca profonda: toggle del SINGOLO turno (default spento). Accesa, il
+        // body di chat/stream porta "research": true e il gateway riporta un report
+        // con l'allegato markdown; spenta, il campo non compare nel body.
+        Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ResearchChip(on = research, onClick = onToggleResearch)
         }
 
         Row(
@@ -1268,6 +1319,31 @@ private suspend fun compressImageToDataUrl(ctx: Context, uri: Uri): String? =
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         }.getOrNull()
     }
+
+/** Chip del toggle "Ricerca profonda": spenta è un contorno, accesa si riempie. */
+@Composable
+private fun ResearchChip(on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val stroke = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .clip(shape)
+            .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+            .border(1.dp, stroke, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.TravelExplore, null, Modifier.size(15.dp), tint = tint)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (on) "Ricerca profonda attiva" else "Ricerca profonda",
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+        )
+    }
+}
 
 /** Tile di navigazione del drawer (in alto, stile ChatGPT): icona + label + badge. */
 @Composable

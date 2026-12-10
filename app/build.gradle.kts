@@ -38,8 +38,8 @@ android {
         applicationId = "com.hermes.chat"
         minSdk = 28
         targetSdk = 36
-        versionCode = envVersionCode ?: 144
-        versionName = envVersionName ?: "0.1.0-gh144"
+        versionCode = envVersionCode ?: 148
+        versionName = envVersionName ?: "0.1.0-gh148"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

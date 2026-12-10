@@ -1,6 +1,7 @@
 package com.hermes.chat
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,6 +17,8 @@ private val KEY_TOKEN = stringPreferencesKey("bearer")
 private val KEY_BOT = stringPreferencesKey("bot_profile")
 private val KEY_PROJECTS = stringPreferencesKey("projects_v1")
 private val KEY_PROJ_MAP = stringPreferencesKey("proj_map_v1")
+private val KEY_PROJECTS_CACHE = stringPreferencesKey("projects_cache_v2")
+private val KEY_MIGRATED = booleanPreferencesKey("projects_migrated_v2")
 private val KEY_SETTINGS = stringPreferencesKey("settings_v1")
 
 const val DEFAULT_BASE_URL = "http://hermes.tail85940c.ts.net:8642/"
@@ -58,10 +61,11 @@ class ConfigStore(private val ctx: Context) {
     }
 
     /**
-     * Progetti: l'hub non ha il concetto di progetto, quindi il grouping
-     * sessione→progetto vive solo nell'app (DataStore). JSON compatto.
+     * Progetti SOLO LOCALI (pre-HERMES_HUB_WORKSPACES_V1): letti una volta sola per
+     * migrarli sul gateway. Dopo la migrazione queste chiavi non si usano più — la
+     * mappa sessione→progetto arriva dai session_ids dei progetti sul server.
      */
-    suspend fun loadProjects(): Pair<List<Project>, Map<String, String>> {
+    suspend fun loadLegacyProjects(): Pair<List<Project>, Map<String, String>> {
         val data = ctx.chatStore.data.first()
         val list = try {
             projectsFromJson(data[KEY_PROJECTS] ?: "[]")
@@ -72,11 +76,29 @@ class ConfigStore(private val ctx: Context) {
         return list to map
     }
 
-    suspend fun saveProjects(projects: List<Project>, map: Map<String, String>) {
+    /**
+     * Cache dell'ultima lista progetti arrivata dal gateway: al primo paint la lista
+     * c'è anche se la rete è lenta, e viene sostituita dalla risposta reale.
+     */
+    suspend fun loadProjectsCache(): List<ProjectDto> {
+        val raw = ctx.chatStore.data.first()[KEY_PROJECTS_CACHE] ?: return emptyList()
+        return runCatching { ApiJson.json.decodeFromString(ProjectsList.serializer(), raw).projects }
+            .getOrDefault(emptyList())
+    }
+
+    suspend fun saveProjectsCache(projects: List<ProjectDto>) {
         ctx.chatStore.edit {
-            it[KEY_PROJECTS] = projectsToJson(projects)
-            it[KEY_PROJ_MAP] = mapToJson(map)
+            it[KEY_PROJECTS_CACHE] = ApiJson.json.encodeToString(
+                ProjectsList.serializer(), ProjectsList(projects = projects),
+            )
         }
+    }
+
+    /** Flag one-shot: la migrazione dei progetti locali parte una volta sola. */
+    suspend fun projectsMigrationDone(): Boolean = ctx.chatStore.data.first()[KEY_MIGRATED] == true
+
+    suspend fun markProjectsMigrationDone() {
+        ctx.chatStore.edit { it[KEY_MIGRATED] = true }
     }
 
     /** Config precompilata da `am start --es base_url ... --es token ...` (solo primo avvio). */

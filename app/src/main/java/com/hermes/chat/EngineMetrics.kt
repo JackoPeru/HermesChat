@@ -42,6 +42,21 @@ data class EngineInfo(val model: String, val drafting: String?)
 /** Un job di generazione media ACTIVE sul GPU manager (dal job store, non stimato). */
 data class GenJob(val kind: String, val status: String, val progress: Double)
 
+/** Motore come lo vede il feed attività (GET /api/activity → "engine"): stessi campi
+ *  `live` del /metrics, letti con la STESSA normalizzazione della telemetria chat. */
+data class ActivityEngine(
+    val state: String?,
+    /** Fase normalizzata: "prefill" | "generating" | raw sconosciuto | null. */
+    val phase: String?,
+    val parallel: Int?,
+    val running: Int?,
+    val promptRead: Int?,
+    val promptTotal: Int?,
+    val prefillTokS: Double?,
+    val tokS: Double?,
+    val elapsedS: Double?,
+)
+
 object EngineMetrics {
 
     private fun JsonObject.num(key: String): Double? =
@@ -52,25 +67,29 @@ object EngineMetrics {
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+    /**
+     * Fase del motore: stringhe OBSERVATE sul motore reale (exllamav3 0.1.67, probe live
+     * del 2026-12-10): "reading the prompt" durante il prefill, "thinking" in decodifica.
+     * Unica fonte dell'etichetta per chat E attività: normalizzare in due punti diversi
+     * vorrebbe dire due schermature che si contraddicono.
+     */
+    private fun normalizePhase(raw: String?): String? = when {
+        raw == null -> null
+        raw.contains("prompt") || raw.contains("reading") -> "prefill"
+        raw.contains("thinking") || raw.contains("generating") -> "generating"
+        else -> raw
+    }
+
     /** Telemetria live (null se il motore non la espone). */
     fun live(m: JsonObject): LiveGen {
         val live = m["live"] as? JsonObject
         val eng = m["engine"] as? JsonObject
-        // Stringhe di fase OBSERVATE sul motore reale (exllamav3 0.1.67, probe live del
-        // 2026-12-10): "reading the prompt" durante il prefill, "thinking" in decodifica.
         // Note dal probe: tok_s è null DURANTE il prefill (la velocità di lettura è in
         // prefill_tok_s_mean), prompt_read/total compaiono solo a pipeline partita
         // (prefill a 2 stage), prompt_tokens e reused sono presenti da subito.
-        val raw = live?.str("phase")
-        val phase = when {
-            raw == null -> null
-            raw.contains("prompt") || raw.contains("reading") -> "prefill"
-            raw.contains("thinking") || raw.contains("generating") -> "generating"
-            else -> raw
-        }
         return LiveGen(
             tokS = live?.num("tok_s"),
-            phase = phase,
+            phase = normalizePhase(live?.str("phase")),
             drafting = eng?.str("drafting"),
             promptRead = live?.int("prompt_read"),
             promptTotal = live?.int("prompt_total"),
@@ -78,6 +97,28 @@ object EngineMetrics {
             promptTokens = live?.int("prompt_tokens"),
             reused = live?.int("reused"),
             phaseElapsedS = live?.num("elapsed_s"),
+        )
+    }
+
+    /**
+     * Blocco "engine" del feed attività: è già l'oggetto `live` filtrato dal gateway
+     * (state/phase/parallel/running/prompt_read/prompt_total/prefill_tok_s_mean/tok_s/
+     * elapsed_s), non annidato. Vuoto o assente → null: la schermata non disegna la
+     * sezione, e nessun numero viene inventato.
+     */
+    fun activityEngine(engine: JsonObject?): ActivityEngine? {
+        val live = engine ?: return null
+        if (live.isEmpty()) return null
+        return ActivityEngine(
+            state = live.str("state"),
+            phase = normalizePhase(live.str("phase")),
+            parallel = live.int("parallel"),
+            running = live.int("running"),
+            promptRead = live.int("prompt_read"),
+            promptTotal = live.int("prompt_total"),
+            prefillTokS = live.num("prefill_tok_s_mean"),
+            tokS = live.num("tok_s"),
+            elapsedS = live.num("elapsed_s"),
         )
     }
 

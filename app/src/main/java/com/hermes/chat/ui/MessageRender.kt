@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -251,6 +253,11 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                             )
                         }
                     }
+                }
+                // Report della ricerca profonda (evento SSE research.deliverable):
+                // una card IN AGGIUNTA al testo, che resta la risposta normale.
+                if (msg.docs.isNotEmpty()) {
+                    msg.docs.forEach { DocCard(it) }
                 }
                 // Fonti del turno (allegate dal gateway a run.completed) e chip
                 // follow-up: compaiono solo sulla risposta appena finita, come in ChatGPT.
@@ -569,6 +576,75 @@ private fun CodeBlockView(block: Blk.CodeBlock) {
             }
         }
     }
+}
+
+/**
+ * Card di un documento prodotto dalla run — oggi il report della ricerca profonda,
+ * l'evento SSE `research.deliverable`. Il testo del report è GIÀ il contenuto del
+ * messaggio: questa card aggiunge l'accesso al file, non lo sostituisce.
+ * L'URL è il /v1/media/ relativo del gateway, risolto dal client come ogni altro
+ * media; nome e dimensione arrivano dal payload — se il gateway non dichiara la
+ * dimensione lo dice, non la inventa.
+ */
+@Composable
+private fun DocCard(doc: com.hermes.chat.DocRef) {
+    val client = LocalGatewayClient.current ?: return
+    val pal = chatPalette()
+    val uriHandler = LocalUriHandler.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val url = client.mediaUrl(doc.mediaUrl)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(pal.userBubble)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Description, null, modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(doc.filename, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (doc.size > 0) "report · ${fmtSize(doc.size)}"
+                    else "report · dimensione non dichiarata",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "apri",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri(url) } }.padding(8.dp),
+            )
+            Text(
+                "condividi",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable {
+                        val i = android.content.Intent(android.content.Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, url)
+                        runCatching { ctx.startActivity(android.content.Intent.createChooser(i, "Condividi report")) }
+                    }
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
+private fun fmtSize(n: Long): String = when {
+    n >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f MB", n / 1_048_576.0)
+    n >= 1024 -> String.format(java.util.Locale.US, "%.0f kB", n / 1024.0)
+    else -> "$n B"
 }
 
 @Composable

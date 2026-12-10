@@ -160,18 +160,20 @@ class GatewayClient(config: AppConfig) {
      * messageJson è il valore JSON già codificato di "message" (stringa o array di
      * parti multimodali OpenAI-shape). Il modello è deciso dal bot attivo: l'app
      * non manda mai un lock di modello.
+     *
+     * project_id/research sono i due campi opzionali del gateway (HERMES_HUB_
+     * WORKSPACES_V1): si aggiungono SOLO se valorizzati — un project_id vuoto o
+     * "research":false non deve comparire nel body.
      */
     fun chatStream(
         sessionId: String,
         messageJson: String,
         onEvent: (StreamEvent) -> Unit,
         onClosed: (Throwable?) -> Unit,
+        projectId: String? = null,
+        research: Boolean = false,
     ): EventSource {
-        val payload = buildString {
-            append("{\"message\":")
-            append(messageJson)
-            append(",\"continue_on_disconnect\":true}")
-        }
+        val payload = chatBody(messageJson, projectId, research)
         val req = authed(Request.Builder()
             .url(url("api/sessions/$sessionId/chat/stream"))
             .header("Accept", "text/event-stream")
@@ -189,6 +191,88 @@ class GatewayClient(config: AppConfig) {
                 onClosed(GatewayException(response?.code ?: -1, msg))
             }
         })
+    }
+
+    // ------------------------------------------------ progetti (HERMES_HUB_WORKSPACES_V1) --
+
+    /** GET /api/projects -> lista completa (ordinata dal gateway per updated_at). */
+    suspend fun listProjects(): List<ProjectDto> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/projects")).get()).build()
+        ApiJson.json.decodeFromString(ProjectsList.serializer(), execute(req)).projects
+    }
+
+    private fun projectResponse(body: String): ProjectDto =
+        ApiJson.json.decodeFromString(ProjectResponse.serializer(), body).project
+            ?: throw GatewayException(0, "Il gateway non ha restituito il progetto")
+
+    /** POST /api/projects {title, instructions, color?} -> 201 project. */
+    suspend fun createProject(title: String, instructions: String, color: String?): ProjectDto =
+        withContext(Dispatchers.IO) {
+            val fields = buildList {
+                add("\"title\":${jsonString(title)}")
+                add("\"instructions\":${jsonString(instructions)}")
+                if (!color.isNullOrBlank()) add("\"color\":${jsonString(color)}")
+            }
+            val req = authed(Request.Builder().url(url("api/projects"))
+                .post("{${fields.joinToString(",")}}".toRequestBody(JSON))).build()
+            projectResponse(execute(req))
+        }
+
+    /** PATCH /api/projects/{id}: solo i campi passati (title/instructions/color). */
+    suspend fun updateProject(id: String, title: String? = null, instructions: String? = null, color: String? = null): ProjectDto =
+        withContext(Dispatchers.IO) {
+            val fields = buildList {
+                title?.let { add("\"title\":${jsonString(it)}") }
+                instructions?.let { add("\"instructions\":${jsonString(it)}") }
+                color?.let { add("\"color\":${jsonString(it)}") }
+            }
+            val req = authed(Request.Builder().url(url("api/projects/$id"))
+                .patch("{${fields.joinToString(",")}}".toRequestBody(JSON))).build()
+            projectResponse(execute(req))
+        }
+
+    suspend fun deleteProject(id: String) = withContext(Dispatchers.IO) {
+        execute(authed(Request.Builder().url(url("api/projects/$id")).delete()).build())
+        Unit
+    }
+
+    /** Collega/stacca una sessione: il gateway risponde il progetto aggiornato. */
+    suspend fun linkProjectSession(projectId: String, sessionId: String): ProjectDto =
+        withContext(Dispatchers.IO) {
+            val req = authed(Request.Builder().url(url("api/projects/$projectId/sessions"))
+                .post("""{"session_id":${jsonString(sessionId)}}""".toRequestBody(JSON))).build()
+            projectResponse(execute(req))
+        }
+
+    suspend fun unlinkProjectSession(projectId: String, sessionId: String) = withContext(Dispatchers.IO) {
+        execute(authed(Request.Builder().url(url("api/projects/$projectId/sessions/$sessionId")).delete()).build())
+        Unit
+    }
+
+    /**
+     * POST /api/projects/{id}/files {filename, mime, data_url}: il gateway passa il
+     * file dallo stesso upload path degli allegati chat, quindi il file è servito dal
+     * proxy media (/v1/media/...) che l'app già usa.
+     */
+    suspend fun uploadProjectFile(projectId: String, filename: String, mime: String, dataUrl: String): ProjectDto =
+        withContext(Dispatchers.IO) {
+            val body = """{"filename":${jsonString(filename)},"mime":${jsonString(mime)},"data_url":${jsonString(dataUrl)}}"""
+            val req = authed(Request.Builder().url(url("api/projects/$projectId/files"))
+                .post(body.toRequestBody(JSON))).build()
+            projectResponse(execute(req))
+        }
+
+    suspend fun deleteProjectFile(projectId: String, fileId: String): ProjectDto =
+        withContext(Dispatchers.IO) {
+            projectResponse(execute(authed(Request.Builder()
+                .url(url("api/projects/$projectId/files/$fileId")).delete()).build()))
+        }
+
+    /** GET /api/activity: run vive + cron + gen-job + fase motore (sezioni best-effort). */
+    suspend fun activity(): ActivitySnapshot = withContext(Dispatchers.IO) {
+        // Root host: l'attività è globale (cron e motore dell'istanza), non del bot.
+        val req = authed(Request.Builder().url(urlRoot("api/activity")).get()).build()
+        ApiJson.json.decodeFromString(ActivitySnapshot.serializer(), execute(req))
     }
 
     /** GET /v1/engine/metrics →JsonObject del motore di inferenza (contatori grezzi, pass-through). */
@@ -375,6 +459,22 @@ class GatewayClient(config: AppConfig) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+
+        /**
+         * Body di chat/stream, costruito qui (e testato qui) perché è il punto in cui
+         * l'app decide COSA arriva al gateway: message + continue_on_disconnect sempre,
+         * project_id/research solo se valorizzati, MAI un campo model (il modello è del
+         * bot attivo).
+         */
+        fun chatBody(messageJson: String, projectId: String? = null, research: Boolean = false): String =
+            buildString {
+                append("{\"message\":")
+                append(messageJson)
+                append(",\"continue_on_disconnect\":true")
+                if (!projectId.isNullOrBlank()) append(",\"project_id\":").append(jsonString(projectId))
+                if (research) append(",\"research\":true")
+                append('}')
+            }
 
         fun jsonString(s: String): String {
             val sb = StringBuilder("\"")

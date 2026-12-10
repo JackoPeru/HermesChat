@@ -8,6 +8,7 @@
 /captures
 .externalNativeBuild
 .cxx
+.kotlin
 local.properties
 keystore.jks
 *.keystore.b64

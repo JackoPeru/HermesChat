@@ -184,6 +184,9 @@ data class StreamEvent(
     // dichiarati (chars/4 della storia ricostruita: onesti se etichettati come approx).
     val phase: String? = null,
     val promptTokensApprox: Int? = null,
+    // Documento dichiarato da "research.deliverable" (turno di ricerca profonda):
+    // arriva dopo assistant.completed e prima di run.completed.
+    val doc: DocRef? = null,
 )
 
 /** Fonte citabile allegata dal gateway al run terminato. */
@@ -219,6 +222,25 @@ fun parseSseData(raw: String): StreamEvent? {
             // title vuoto (stringa o mancante) → fallback URL: il chip non resta mai senza testo.
             SourceRef(u, primText(o["title"])?.takeIf { it.isNotBlank() } ?: u)
         }?.take(8).orEmpty(),
+        doc = if (type == "research.deliverable") docOf(obj, str("message_id").orEmpty()) else null,
+    )
+}
+
+/**
+ * Payload di "research.deliverable" (verificato su hermes_hub_workspaces.save_research_deliverable):
+ * filename + media_url relativa /v1/media/... + size + mime. Senza media_url non c'è
+ * nulla da aprire: l'evento viene ignorato (nessuna card inventata).
+ */
+private fun docOf(obj: JsonObject, messageId: String): DocRef? {
+    val url = primText(obj["media_url"]) ?: return null
+    if (url.isBlank()) return null
+    return DocRef(
+        messageId = messageId,
+        filename = primText(obj["filename"])?.takeIf { it.isNotBlank() } ?: "report.md",
+        mediaUrl = url,
+        mediaId = primText(obj["media_id"]).orEmpty(),
+        size = (obj["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        mime = primText(obj["mime_type"]) ?: "text/markdown",
     )
 }
 
@@ -242,11 +264,145 @@ fun botsOf(el: JsonElement?): List<BotInfo> =
         )
     } ?: emptyList()
 
-// ------------------------------------------------------------- projects --
+// --------------------------------------------------- progetti (HERMES_HUB_WORKSPACES_V1) --
+//
+// Da ora i progetti vivono sul gateway: GET/POST /api/projects e
+// /api/projects/{id}[/sessions|/files] (contratto verificato su
+// gateway/platforms/hermes_hub_workspaces.py, 2026-12-10). La mappa
+// sessione→progetto NON è più dell'app: si costruisce qui dai session_ids dei
+// progetti, che restano l'unica fonte.
+
+@Serializable
+data class ProjectFile(
+    val id: String = "",
+    val name: String = "",
+    val mime: String = "",
+    val size: Long = 0,
+    val media_url: String = "",
+    val has_text: Boolean = false,
+)
+
+@Serializable
+data class ProjectDto(
+    val id: String = "",
+    val title: String = "",
+    val instructions: String = "",
+    val color: String = "",
+    val created_at: Double = 0.0,
+    val updated_at: Double = 0.0,
+    val session_ids: List<String> = emptyList(),
+    val files: List<ProjectFile> = emptyList(),
+)
+
+@Serializable
+data class ProjectsList(val projects: List<ProjectDto> = emptyList())
+
+@Serializable
+data class ProjectResponse(val project: ProjectDto? = null)
+
+/** Mappa sessione→progetto derivata dai progetti (mai un archivio locale). */
+fun sessionProjectMap(projects: List<ProjectDto>): Map<String, String> =
+    projects.flatMap { p -> p.session_ids.filter { it.isNotBlank() }.map { it to p.id } }.toMap()
+
+/** Id del progetto di una sessione, o null (il body chat/stream omette project_id). */
+fun projectOfSession(projects: List<ProjectDto>, sessionId: String?): String? =
+    sessionId?.let { sid -> projects.firstOrNull { sid in it.session_ids }?.id }
+
+// ------------------------------------------------------------------ attività --
+//
+// GET /api/activity: un solo feed di ciò che il lato agent sta facendo (run vive,
+// cron, gen-job del GPU manager, fase del motore). Ogni sezione è best-effort: se
+// la fonte non c'è il gateway risponde [] + <sezione>_code = "<sezione>_unavailable"
+// (o proprio non la manda), e l'UI non disegna nulla — mai un valore inventato.
+
+@Serializable
+data class ActivityRun(
+    val run_id: String = "",
+    val status: String = "",
+    val session_id: String = "",
+    val last_event: String? = null,
+    val created_at: Double = 0.0,
+    val updated_at: Double = 0.0,
+)
+
+@Serializable
+data class ActivityCron(
+    val id: String = "",
+    val name: String = "",
+    val schedule: String? = null,
+    val state: String = "",
+    val next_run_at: String? = null,
+    val last_run_at: String? = null,
+    val last_status: String? = null,
+    val running: Boolean = false,
+)
+
+@Serializable
+data class ActivityGenJob(
+    val job_id: String = "",
+    val kind: String = "",
+    val status: String = "",
+    val progress: Double? = null,
+    val preset: String = "",
+)
+
+@Serializable
+data class ActivitySnapshot(
+    // L'involucro ha "object":"hermes.hub.activity": chiave ignorata (non serve
+    // alla UI), e `object` è una parola riservata in Kotlin.
+    val generated_at: Double = 0.0,
+    // null = sezione non arrivata (fonte non disponibile); [] = arrivata ed è vuota.
+    // In entrambi i casi la schermata non disegna la sezione.
+    val runs: List<ActivityRun>? = null,
+    val runs_code: String? = null,
+    val crons: List<ActivityCron>? = null,
+    val crons_code: String? = null,
+    val gen_jobs: List<ActivityGenJob>? = null,
+    val gen_jobs_code: String? = null,
+    val engine: JsonObject? = null,
+    val engine_code: String? = null,
+)
+
+/* Righe della sezione: lista assente, codice "_unavailable" o vuota diventano
+   tutti "niente sezione" (l'UI non disegna nulla, nessun valore inventato). */
+fun ActivitySnapshot.runRows(): List<ActivityRun> =
+    if (runs_code != null) emptyList() else runs.orEmpty()
+
+fun ActivitySnapshot.cronRows(): List<ActivityCron> =
+    if (crons_code != null) emptyList() else crons.orEmpty()
+
+fun ActivitySnapshot.genJobRows(): List<ActivityGenJob> =
+    if (gen_jobs_code != null) emptyList() else gen_jobs.orEmpty()
+
+/** Un engine privo di `live` arriva come `{}`: nessuna sezione, nessun numero. */
+fun ActivitySnapshot.engineSection(): JsonObject? =
+    if (engine_code != null) null else engine?.takeIf { it.isNotEmpty() }
+
+// ------------------------------------------------- allegati documento (ricerca) --
 
 /**
- * Progetto locale (l'hub non ha progetti: il mapping sessione→progetto è solo
- * lato app, come in ChatGPT). Serializzazione JSON minimale e simmetrica.
+ * Documento prodotto da un turno (report di "Ricerca profonda"): arriva DOPO
+ * assistant.completed con l'evento research.deliverable ed è un artifact reale
+ * servito dal proxy media del gateway. La card si aggiunge al testo del
+ * messaggio, non lo sostituisce.
+ */
+data class DocRef(
+    val messageId: String,
+    val filename: String,
+    val mediaUrl: String,
+    val mediaId: String = "",
+    val size: Long = 0,
+    val mime: String = "text/markdown",
+)
+
+/** Chiave di dedup: lo stesso deliverable non deve comparire due volte (replay). */
+fun DocRef.dedupKey(): String = mediaId.ifBlank { mediaUrl.ifBlank { filename } }
+
+// ------------------------------------------------------------- projects (legacy) --
+
+/**
+ * Progetto solo locale: era l'unico modello prima di HERMES_HUB_WORKSPACES_V1.
+ * Resta qui SOLO per la migrazione una-volta-delle-chat-vecchie sul gateway.
  */
 data class Project(val id: String, val name: String)
 

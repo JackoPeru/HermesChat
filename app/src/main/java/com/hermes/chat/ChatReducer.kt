@@ -27,6 +27,9 @@ data class UiMsg(
     // del turno e chip di follow-up suggeriti dal gateway.
     val sources: List<SourceRef> = emptyList(),
     val followups: List<String> = emptyList(),
+    // Documenti dichiarati dal turno (report di "Ricerca profonda"): card AGGIUNTA al
+    // testo del messaggio, mai in sostituzione.
+    val docs: List<DocRef> = emptyList(),
 )
 
 data class ChatUiState(
@@ -235,6 +238,27 @@ object Reducer {
                 val cur = updated[idx]
                 updated[idx] = cur.copy(text = full ?: cur.text, state = if (ev.interrupted) "failed" else "done")
                 state.copy(items = updated)
+            }
+        }
+
+        // Documento del turno di ricerca profonda: il gateway lo dichiara DOPO
+        // assistant.completed (il testo è già assestato) e PRIMA di run.completed.
+        // È un'aggiunta al messaggio con quello message_id: il testo resta quello.
+        // Il replay attaccato (/v1/runs/{id}/events) può riconsegnarlo: dedup per
+        // media_id, la card non deve raddoppiare.
+        "research.deliverable" -> {
+            val doc = ev.doc ?: return state
+            val id = doc.messageId
+            val idx = state.items.indexOfFirst { it.id == id }
+                .takeIf { it >= 0 }
+                ?: state.items.indexOfLast { it.role == "assistant" }
+            if (idx < 0) state else {
+                val cur = state.items[idx]
+                if (cur.docs.any { it.dedupKey() == doc.dedupKey() }) state else {
+                    val updated = state.items.toMutableList()
+                    updated[idx] = cur.copy(docs = cur.docs + doc)
+                    state.copy(items = updated)
+                }
             }
         }
 
