@@ -1,11 +1,11 @@
 {
-  "versionCode": 141,
-  "versionName": "0.1.0-gh141",
-  "tagName": "hermeschat-141",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-141/HermesChat-141.apk",
-  "assetSize": 5082290,
-  "sha256": "93703dcb60b7a1da32642145133412e8d417b55898a47ac3cf430c9d325fc40e",
-  "signature": "MEYCIQCo0NWQIxvEYeBN+bDYMdkvFHQytbOYji7A9df/dco2xgIhALB5p0eiPW1TFEQrk9T/XCategiFkInlPHTBJ7m2PFid",
-  "publishedAt": "2026-12-10T16:54:42Z",
-  "notes": ["fix(ui): guard provider WebView per device senza WebView di sistema (Quest): fallback testuale per ui/mermaid invece del crash in AndroidView factory"]
+  "versionCode": 142,
+  "versionName": "0.1.0-gh142",
+  "tagName": "hermeschat-142",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-142/HermesChat-142.apk",
+  "assetSize": 5082330,
+  "sha256": "9dfa8fcd84363bb9ec65cc33a14d98d959f30d5490e4f5293dd76212878b6677",
+  "signature": "MEUCIQDfTjuNVvkVHADkwAfZSjOz2zB3mB6bjJRFmBHK0XT7wgIgPQlXQk2lRfjjflQUkv5Sn9rtFwphzmKnKDkGsfgWTk4=",
+  "publishedAt": "2026-12-10T17:09:10Z",
+  "notes": ["feat(net): cleartext consentito su LAN 192.168.1.0/24 per device senza Tailscale (Quest)"]
 }
