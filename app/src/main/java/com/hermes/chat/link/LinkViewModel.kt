@@ -4,6 +4,7 @@ import android.app.Application
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +64,9 @@ data class LinkUiState(
      *  mai il PIN): TRUE solo se salvato/abilitato davvero nell'app. */
     val pinStored: Boolean = false,
     val unlockAllowed: Boolean = false,
+    /** Grant automatici del profilo attacco (finestra oraria, no secret). */
+    val autoGrant: AutoGrantConfig = AutoGrantConfig(),
+    val lastAutoGrantMs: Long = 0L,
     val lastError: String? = null,
 ) {
     /** Il pulsante Emergency Stop è sempre visibile ma utile solo qui. */
@@ -97,6 +101,63 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // La pill Stop della patina esegue la stessa disconnessione del pulsante UI.
         LinkVeil.onStopPressed = { disconnect() }
+        // Grant automatici: loop sempre presente, decide LinkAutoGrant (puro).
+        val appCtx = getApplication<Application>()
+        _ui.update { s -> s.copy(autoGrant = LinkAutoGrant.load(appCtx),
+                                 lastAutoGrantMs = LinkAutoGrant.lastRunMs(appCtx)) }
+        viewModelScope.launch {
+            while (true) {
+                delay(AUTO_GRANT_TICK_MS)
+                autoGrantTick()
+            }
+        }
+    }
+
+    /** Un tick di grant automatico: legge i profili dal gateway (fonte di
+     *  verità), poi applica la decisione pura. Nessun effetto se spento/fuori
+     *  finestra/sessione non attiva: il costo è un GET ogni minuto, solo qui. */
+    private suspend fun autoGrantTick() {
+        val ctx = getApplication<Application>()
+        val cfg = LinkAutoGrant.load(ctx)
+        if (!cfg.enabled) return
+        val sid = client?.sessionId ?: return
+        if (machine.state != LinkSessionState.ACTIVE) return
+        val nowMs = System.currentTimeMillis()
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val profiles = runCatching { repo.profiles(sid) }.getOrNull() ?: return
+        val d = LinkAutoGrant.decide(cfg, hour, nowMs, profiles,
+                                     LinkAutoGrant.suppressedUntilMs(ctx))
+        when (d.action) {
+            LinkAutoGrant.Action.NONE -> Unit
+            LinkAutoGrant.Action.GRANT -> runCatching {
+                repo.grantProfile(sid, ATTACK_SCOPES, ATTACK_TTL_S)
+            }.onSuccess { p ->
+                LinkAutoGrant.markRun(ctx)
+                _ui.update { s ->
+                    s.copy(attackProfiles = s.attackProfiles.filterNot { it.id == p.id } + p,
+                           lastAutoGrantMs = System.currentTimeMillis())
+                }
+                timeline(LinkTimelineKind.SESSION,
+                    "grant automatico ${p.id} (finestra ${cfg.startHour}:00–${cfg.endHour}:00)")
+            }
+            LinkAutoGrant.Action.RENEW -> runCatching {
+                repo.renewProfile(sid, d.profileId!!)
+            }.onSuccess { p ->
+                LinkAutoGrant.markRun(ctx)
+                _ui.update { s ->
+                    s.copy(attackProfiles = s.attackProfiles.map { if (it.id == p.id) p else it },
+                           lastAutoGrantMs = System.currentTimeMillis())
+                }
+                timeline(LinkTimelineKind.SESSION, "rinnovo automatico ${p.id}")
+            }
+        }
+    }
+
+    fun setAutoGrant(cfg: AutoGrantConfig) {
+        val ctx = getApplication<Application>()
+        LinkAutoGrant.save(ctx, cfg)
+        _ui.update { s -> s.copy(autoGrant = cfg, lastError = null) }
+        if (cfg.enabled) viewModelScope.launch { autoGrantTick() }
     }
 
     override fun onCleared() {
@@ -347,6 +408,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.revokeProfile(sid, profileId) }
             .onSuccess { ok ->
                 _ui.update { s -> s.copy(attackProfiles = s.attackProfiles.filterNot { it.id == profileId }) }
+                // Una revoca manuale è un "no" esplicito: l'autonomia si fa da
+                // parte per mezz'ora (LinkAutoGrant.suppressUntil).
+                LinkAutoGrant.suppressUntil(getApplication())
                 timeline(LinkTimelineKind.STOP,
                     if (ok) "profilo attacco $profileId revocato" else "profilo $profileId già terminale")
             }
@@ -491,5 +555,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
          * scrittura file. Sono ESATTAMENTE quelli mostrati nel dialogo di conferma. */
         val ATTACK_SCOPES: List<String> = listOf("network.read", "terminal.execute")
         const val ATTACK_TTL_S = 600
+        /** Frequenza del loop di grant automatico (decisione pura a ogni giro). */
+        const val AUTO_GRANT_TICK_MS = 60_000L
     }
 }

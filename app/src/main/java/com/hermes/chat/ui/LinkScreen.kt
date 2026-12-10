@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -350,6 +351,9 @@ fun LinkScreen(onBack: () -> Unit) {
 private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
     LinkSection("Attacco") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            // Configurabile SEMPRE, non solo a sessione attiva: si imposta di
+            // giorno e lavora di notte.
+            AutoGrantBlock(state, vm)
             if (state.session != LinkSessionState.ACTIVE) {
                 Text(
                     "Richiede una sessione Link attiva: il profilo pre-autorizzato " +
@@ -441,6 +445,95 @@ private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------- grant automatici --
+
+/**
+ * Grant automatici: sposta il consenso della modalità attacco da "tap a mano
+ * quando serve" a "lo decide il telefono nelle fasce scelte". La logica è in
+ * LinkAutoGrant (pura, testata); qui c'è solo l'interruttore, tre scorciatoie
+ * e il ritocco d'orario. Revoca manuale = silenzio per 30 minuti (suppressUntil).
+ */
+@Composable
+private fun AutoGrantBlock(state: LinkUiState, vm: LinkViewModel) {
+    val cfg = state.autoGrant
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Grant automatici", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Nelle fasce orarie scelte il telefono concede e rinnova da sé il " +
+                        "profilo attacco: notti di lavoro senza toccare nulla. " +
+                        "Si disattiva qui o con EMERGENCY STOP.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.lastAutoGrantMs > 0L) {
+                    val stamp = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                        .format(java.util.Date(state.lastAutoGrantMs))
+                    Text("Ultimo grant automatico: $stamp",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Switch(checked = cfg.enabled,
+                onCheckedChange = { vm.setAutoGrant(cfg.copy(enabled = it)) })
+        }
+        if (cfg.enabled) {
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WindowChip("Notturno 00–07", cfg.startHour == 0 && cfg.endHour == 7) {
+                    vm.setAutoGrant(cfg.copy(startHour = 0, endHour = 7))
+                }
+                WindowChip("Sera 22–06", cfg.startHour == 22 && cfg.endHour == 6) {
+                    vm.setAutoGrant(cfg.copy(startHour = 22, endHour = 6))
+                }
+                WindowChip("Sempre", cfg.endHour >= 24) {
+                    vm.setAutoGrant(cfg.copy(endHour = 24))
+                }
+            }
+            if (cfg.endHour < 24) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Stepper("Inizio ${"%02d".format(cfg.startHour)}",
+                        onMinus = { vm.setAutoGrant(cfg.copy(startHour = (cfg.startHour + 23) % 24)) },
+                        onPlus = { vm.setAutoGrant(cfg.copy(startHour = (cfg.startHour + 1) % 24)) })
+                    Stepper("Fine ${"%02d".format(cfg.endHour)}",
+                        onMinus = { vm.setAutoGrant(cfg.copy(endHour = ((cfg.endHour + 22) % 24) + 1)) },
+                        onPlus = { vm.setAutoGrant(cfg.copy(endHour = (cfg.endHour % 24) + 1)) })
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun WindowChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun Stepper(label: String, onMinus: () -> Unit, onPlus: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(onClick = onMinus) { Text("−") }
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        OutlinedButton(onClick = onPlus) { Text("+") }
     }
 }
 
