@@ -4,8 +4,8 @@
   "tagName": "hermeschat-142",
   "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-142/HermesChat-142.apk",
   "assetSize": 5082330,
-  "sha256": "9dfa8fcd84363bb9ec65cc33a14d98d959f30d5490e4f5293dd76212878b6677",
-  "signature": "MEUCIQDfTjuNVvkVHADkwAfZSjOz2zB3mB6bjJRFmBHK0XT7wgIgPQlXQk2lRfjjflQUkv5Sn9rtFwphzmKnKDkGsfgWTk4=",
-  "publishedAt": "2026-12-10T17:09:10Z",
+  "sha256": "2305d6940f857d0e4b7ee5ba22b649715ff4c1f563a562b560b040d2fbd0713d",
+  "signature": "MEYCIQDlMedbqQX4AZdJUFF4HJIeeHU/5LRuym6znBGoUHeTgwIhALGkaZZ+QjmRI2mZSns6aAyP36myFMJa2wafM2ffApIn",
+  "publishedAt": "2026-12-10T17:20:56Z",
   "notes": ["feat(net): cleartext consentito su LAN 192.168.1.0/24 per device senza Tailscale (Quest)"]
 }
