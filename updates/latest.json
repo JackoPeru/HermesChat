@@ -1,11 +1,11 @@
 {
-  "versionCode": 143,
-  "versionName": "0.1.0-gh143",
-  "tagName": "hermeschat-143",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-143/HermesChat-143.apk",
-  "assetSize": 5082346,
-  "sha256": "9a09af657cf4251d0ac3115a86d4a6013852081dc732984102fa15b7aa11117a",
-  "signature": "MEUCIExNTRD4b+SZ2lpFZhNExgOwJIXwika8vHWO7BbMM65FAiEAikowEtBRFktyzFcjuXRq6ofsQ6oriz1k2C2ZN1VOEDY=",
-  "publishedAt": "2026-12-10T19:08:04Z",
-  "notes": ["Miglioramenti e rifiniture."]
+  "versionCode": 144,
+  "versionName": "0.1.0-gh144",
+  "tagName": "hermeschat-144",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-144/HermesChat-144.apk",
+  "assetSize": 5098730,
+  "sha256": "538213cfbac66148f6b350d4244d1300bb7f516542b791b2499c2134f753c8eb",
+  "signature": "MEUCIHHn1CJAP7mRz3qvN8ffx35mLfZNEFAn7B/LuCV8dk2nAiEA+/UzVzlLXZxn03fr7pjVKd2O7DRQp1K8RJxkrWPA9Yo=",
+  "publishedAt": "2026-12-10T20:55:54Z",
+  "notes": ["feat: live multi-device attach + event-driven run phases"]
 }
