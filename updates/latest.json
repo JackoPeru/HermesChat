@@ -1,11 +1,11 @@
 {
-  "versionCode": 136,
-  "versionName": "0.1.0-gh136",
-  "tagName": "hermeschat-136",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-136/HermesChat-136.apk",
-  "assetSize": 4239355,
-  "sha256": "7799a7881e55a8b16c9ecbc54e7a6a6854519330ac001427941b93affc76e1dc",
-  "signature": "MEUCIQDghpRlMVugeGve1avcZiKOOziq0+eEaaw1KDMNvyyGpgIgP+0F9pLbU39ptCJKrN3HEFYrq49EtaDgavto2HNemFs=",
-  "publishedAt": "2026-12-09T20:05:24Z",
-  "notes": ["link: fix countdown TTL profilo attacco (nowMs non era uno State: ticker senza ricomposizione)"]
+  "versionCode": 137,
+  "versionName": "0.1.0-gh137",
+  "tagName": "hermeschat-137",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-137/HermesChat-137.apk",
+  "assetSize": 5064718,
+  "sha256": "36c9542c2e7d5f983b0a22003c0f1fece6247b2ac35f9262929d11a0b85b9dd8",
+  "signature": "MEYCIQDHGxxgSdg6z5y/dv4pf5cfsmLPUbpmoAs8kaHs1xrh2AIhANBR/0/zkz2b7SS2FlzO8uzKLV5x6luW5g1D+K3sPrBN",
+  "publishedAt": "2026-12-10T08:46:28Z",
+  "notes": ["feat(chat): generative UI — blocchi ```ui (widget HTML interattivo con bridge hermes.send) e ```mermaid (diagrammi offline via asset bundled)"]
 }
