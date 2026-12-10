@@ -513,14 +513,16 @@ private fun AutoGrantBlock(state: LinkUiState, vm: LinkViewModel) {
 
 @Composable
 private fun WindowChip(label: String, active: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    // Surface(onClick=...) e non Modifier.clickable: con il modifier il node
+    // clickable non finisce nell'albero di accessibilità e i tap remoti degli
+    // agenti (selector) non lo raggiungono — verificato sul dispositivo.
     Surface(
-        shape = shape,
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
         color = if (active) MaterialTheme.colorScheme.secondaryContainer
                 else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.clickable(onClick = onClick),
     ) {
         Text(label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium)
