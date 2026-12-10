@@ -30,7 +30,7 @@ enum class HlkOp(val wire: String) {
     TERMINAL("terminal"), FILES_LIST("files_list"), FILES_READ("files_read"),
     FILES_WRITE("files_write"), NETWORK_INFO("network_info"), APPS("apps"),
     REQUEST_PERMISSION("request_permission"), DISCONNECT("disconnect"),
-    CANCEL("cancel"), HEARTBEAT("heartbeat"),
+    CANCEL("cancel"), HEARTBEAT("heartbeat"), UNLOCK("unlock"),
 }
 
 enum class HlkCap(val wire: String) {

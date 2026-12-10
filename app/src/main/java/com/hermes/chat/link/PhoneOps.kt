@@ -23,14 +23,21 @@ import kotlinx.serialization.json.JsonPrimitive
 class PhoneOps(private val context: Context) {
 
     /** Ritorna il JsonObject del result, o lancia HlkException(not_supported). */
-    fun execute(op: HlkOp): JsonObject = when (op) {
-        HlkOp.DEVICE_INFO -> deviceInfo()
-        HlkOp.RESOURCES -> resources()
-        else -> throw HlkException(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non implementato sul telefono")
+    fun execute(op: HlkOp): JsonObject {
+        // L'azione remota è in corso: la patina deve essere a schermo mentre
+        // l'agente usa il telefono (regola di Matteo, 2026-12-10).
+        LinkVeil.pulse(context)
+        return when (op) {
+            HlkOp.DEVICE_INFO -> deviceInfo()
+            HlkOp.RESOURCES -> resources()
+            HlkOp.UNLOCK -> LinkUnlock.unlock(context)
+            else -> throw HlkException(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non implementato sul telefono")
+        }
     }
 
     /** Compatibilità con l'handler: true solo per ciò che eseguiamo davvero. */
-    fun handles(op: HlkOp): Boolean = op == HlkOp.DEVICE_INFO || op == HlkOp.RESOURCES
+    fun handles(op: HlkOp): Boolean =
+        op == HlkOp.DEVICE_INFO || op == HlkOp.RESOURCES || op == HlkOp.UNLOCK
 
     private fun deviceInfo(): JsonObject = JsonObject(
         linkedMapOf<String, kotlinx.serialization.json.JsonElement>(

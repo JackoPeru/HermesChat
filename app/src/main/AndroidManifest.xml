@@ -13,6 +13,9 @@
     <!-- Lo streaming SSE non è "data transfer" nel senso di dataSync: su Android 15+
          dataSync ha un tetto di 6h/24h con kill a scadenza. specialUse non ha tetto. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Patina di sessione remota (LinkVeil): overlay non touchable, la nega
+         l'utente in Impostazioni e la sessione resta funzionante senza. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application
         android:name=".HermesChatApp"
         android:allowBackup="false"
@@ -54,6 +57,20 @@
             android:name=".link.LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Solo flusso sblocco keyguard: swipe + tap cifre via gesture.
+         L'utente (o l'impianto) lo abilita in Impostazioni → Accessibilità. -->
+        <service
+            android:name=".link.LinkKeyguardService"
+            android:exported="true"
+            android:label="Hermes Link (sblocco)"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/link_accessibility_config" />
+        </service>
         <!-- Push FCM opaco: payload solo id, contenuto preso dall'hub. -->
         <service
             android:name=".HermesPushService"

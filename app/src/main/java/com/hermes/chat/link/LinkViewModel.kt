@@ -59,6 +59,10 @@ data class LinkUiState(
     /** Ultimo payload status/capabilities dal gateway (JsonObject grezzo). */
     val status: JsonObject? = null,
     val capabilities: JsonObject? = null,
+    /** Stato del gate locale per lo sblocco remoto (SharedPreferences locali,
+     *  mai il PIN): TRUE solo se salvato/abilitato davvero nell'app. */
+    val pinStored: Boolean = false,
+    val unlockAllowed: Boolean = false,
     val lastError: String? = null,
 ) {
     /** Il pulsante Emergency Stop è sempre visibile ma utile solo qui. */
@@ -81,8 +85,25 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
     private var client: LinkClient? = null
 
-    private val _ui = MutableStateFlow(LinkUiState(gatewayUrl = repo.linkUrl()))
+    private val _ui = MutableStateFlow(
+        LinkUiState(
+            gatewayUrl = repo.linkUrl(),
+            pinStored = LinkPinStore.hasPin(getApplication()),
+            unlockAllowed = LinkPinStore.isUnlockAllowed(getApplication()),
+        ),
+    )
     val ui: StateFlow<LinkUiState> = _ui.asStateFlow()
+
+    init {
+        // La pill Stop della patina esegue la stessa disconnessione del pulsante UI.
+        LinkVeil.onStopPressed = { disconnect() }
+    }
+
+    override fun onCleared() {
+        LinkVeil.onStopPressed = null
+        LinkVeil.cancel()
+        super.onCleared()
+    }
 
     /** True tra una closeCleanly avviata e il suo onSessionEnded: distinguere
      *  la disconnessione utente da una caduta del transport. */
@@ -236,6 +257,50 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissBanner() = _ui.update { s -> s.copy(lastError = null) }
 
+    // ------------------------------------------------ accesso remoto locale --
+
+    /** Salva il PIN nell'archivio cifrato Keystore: mai in chiaro, mai leggibile
+     *  da fuori. Il gate resta chiuso finché l'utente non abilita l'opt-in. */
+    fun savePin(pin: String) {
+        if (!LinkPinStore.isValidPin(pin)) {
+            banner("il PIN deve essere 4-16 cifre")
+            return
+        }
+        runCatching { LinkPinStore.savePin(getApplication(), pin) }
+            .onSuccess {
+                _ui.update { s -> s.copy(pinStored = true, unlockAllowed = LinkPinStore.isUnlockAllowed(getApplication()), lastError = null) }
+                timeline(LinkTimelineKind.SESSION, "PIN salvato nell'archivio cifrato")
+            }
+            .onFailure { e -> banner("PIN non salvato: ${e.message}") }
+    }
+
+    fun clearPin() {
+        LinkPinStore.clearPin(getApplication())
+        _ui.update { s -> s.copy(pinStored = false, unlockAllowed = false) }
+        timeline(LinkTimelineKind.SESSION, "PIN rimosso: sblocco remoto disabilitato")
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun setUnlockAllowed(allowed: Boolean) {
+        if (allowed && !LinkPinStore.hasPin(getApplication())) {
+            banner("serva prima salvare il PIN")
+            return
+        }
+        LinkPinStore.setUnlockAllowed(getApplication(), allowed)
+        _ui.update { s -> s.copy(unlockAllowed = allowed) }
+        timeline(LinkTimelineKind.SESSION, if (allowed) "sblocco remoto abilitato" else "sblocco remoto disabilitato")
+    }
+
+    /** Prova locale dello sblocco (stessa via dell'op `unlock`): serve a vedere
+     *  l'esito vero senza passare da un agente. */
+    fun testUnlock() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { LinkUnlock.unlock(getApplication()) }
+            .onSuccess {
+                timeline(LinkTimelineKind.SESSION, "sblocco riuscito (metodo: ${(it["method"] as? JsonPrimitive)?.content ?: "?"})")
+            }
+            .onFailure { e -> banner("sblocco: ${e.message ?: "fallito"}") }
+    }
+
     // ------------------------------------------------- modalità attacco --
 
     /**
@@ -324,6 +389,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         timeline(LinkTimelineKind.APPROVAL, "richiesta approvazione: $op ($id)")
                     } else if (env.reason == "attack.completed") {
+                        // attività remota sul telefono: patina anche per le run
+                        // che non eseguono op sul dispositivo.
+                        LinkVeil.pulse(getApplication())
                         // esito attack run pushato dal gateway: solo fatti dal payload.
                         val res = env.result as? JsonObject
                         val kind = res?.get("kind")?.jsonPrimitive?.content ?: "?"
@@ -341,6 +409,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onServerRequest(env: HlkEnvelope) {
+            LinkVeil.pulse(getApplication()) // l'agente sta interagendo col telefono
             if (env.op != HlkOp.REQUEST_PERMISSION) {
                 timeline(LinkTimelineKind.ERROR, "req non supportata: ${env.op?.wire}")
                 return
@@ -385,6 +454,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             if (event is LinkEvent.TransportFailed) banner("evento scartato (${event.code.wire}): ${event.reason}")
         }
         if (machine.state == LinkSessionState.REVOKED || machine.state == LinkSessionState.IDLE) {
+            LinkVeil.cancel() // nessuna patina residua dopo la fine della sessione
             LinkService.stop(getApplication())
             // nessuna vita residua dichiarata dopo la fine della sessione
             _ui.update { s -> s.copy(attackProfiles = emptyList()) }

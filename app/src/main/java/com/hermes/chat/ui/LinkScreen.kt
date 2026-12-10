@@ -1,6 +1,10 @@
 package com.hermes.chat.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,12 +57,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hermes.chat.link.LinkApproval
+import com.hermes.chat.link.LinkKeyguardService
 import com.hermes.chat.link.LinkUiState
 import com.hermes.chat.link.LinkSessionState
 import com.hermes.chat.link.LinkTimelineKind
@@ -204,6 +212,9 @@ fun LinkScreen(onBack: () -> Unit) {
                     LinkInfoRow("Conversation id", state.conversationId.ifBlank { "—" })
                     LinkInfoRow("Device id", state.deviceId)
                 }
+
+                // ----------------------------------- controllo remoto --
+                RemoteAccessSection(state, vm)
 
                 // ------------------------------------------ attacco --
                 AttackSection(state, vm)
@@ -429,6 +440,106 @@ private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
                     )
                 }
             }
+        }
+    }
+}
+
+// ---------------------------------------------------- controllo remoto --
+
+/**
+ * Patina e sblocco remoto: due capacità che Matteo ha chiesto identiche a
+ * mcp-android. Tutto il gate vive sul telefono: overlay opt-in di sistema,
+ * servizio di accessibilità opt-in, PIN in Keystore + interruttore esplicito.
+ * Il PIN non viene mai rimesso nel campo dopo il salvataggio (solo inserzione).
+ */
+@Composable
+private fun RemoteAccessSection(state: LinkUiState, vm: LinkViewModel) {
+    val context = LocalContext.current
+    LinkSection("Controllo remoto") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                "Quando un agente usa il telefono da remoto, una patina celestina " +
+                    "non toccabile appare a schermo (con pill Stop per fermarlo " +
+                    "subito). Richiede l'accesso \"Disegna sopra altre app\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            val overlayOk = remember { mutableStateOf(false) }
+            val a11yOk = remember { mutableStateOf(false) }
+            // Riletti a ogni composizione della sezione: sono stati di sistema,
+            // mai memorizzati localmente.
+            LaunchedEffect(Unit) {
+                overlayOk.value = Settings.canDrawOverlays(context)
+                a11yOk.value = LinkKeyguardService.isEnabled(context)
+            }
+            val pickActivity = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) {
+                overlayOk.value = Settings.canDrawOverlays(context)
+                a11yOk.value = LinkKeyguardService.isEnabled(context)
+            }
+            LinkInfoRow(
+                "Patina (disegna sopra altre app)",
+                if (overlayOk.value) "consentita" else "NEGATA — necessaria per l'indicatore",
+            )
+            LinkInfoRow(
+                "Servizio sblocco (accessibilità)",
+                if (a11yOk.value) "attivo" else "NON attivo — richiesto per lo sblocco",
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    pickActivity.launch(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                            .setData("package:${context.packageName}".toUri()),
+                    )
+                }) { Text("Chiedi overlay") }
+                OutlinedButton(onClick = {
+                    pickActivity.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }) { Text("Apri Accessibilità") }
+            }
+            Spacer(Modifier.height(12.dp))
+            var pinDraft by remember { mutableStateOf("") }
+            OutlinedTextField(
+                value = pinDraft, onValueChange = { pinDraft = it.take(16) },
+                label = { Text("PIN del dispositivo (4-16 cifre)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = { vm.savePin(pinDraft); pinDraft = "" }) { Text("Salva PIN") }
+                OutlinedButton(
+                    onClick = { vm.clearPin() },
+                    enabled = state.pinStored,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Rimuovi") }
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = state.unlockAllowed,
+                    onCheckedChange = { vm.setUnlockAllowed(it) },
+                    enabled = state.pinStored,
+                )
+            }
+            Text(
+                "Sblocco remoto: ${if (state.unlockAllowed) "ABILITATO" else "disabilitato"}" +
+                    " · PIN ${if (state.pinStored) "presente (cifrato, mai esportato)" else "assente"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { vm.testUnlock() },
+                enabled = state.pinStored && state.unlockAllowed,
+            ) { Text("Prova sblocco adesso") }
         }
     }
 }
