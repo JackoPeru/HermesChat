@@ -1,11 +1,11 @@
 {
-  "versionCode": 142,
-  "versionName": "0.1.0-gh142",
-  "tagName": "hermeschat-142",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-142/HermesChat-142.apk",
+  "versionCode": 143,
+  "versionName": "0.1.0-gh143",
+  "tagName": "hermeschat-143",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-143/HermesChat-143.apk",
   "assetSize": 5082346,
-  "sha256": "8db2b6793f0068173fe6f60a9ee0e4bba1fc60f68f1ee69a33869c82d6d4ddf1",
-  "signature": "MEQCIDKnkg9ie5UafC6+tt9mSjir38KpKDexSlHV+CKf8A1gAiBMp21rNMFBAopSPx1BgT4Af+O2hnkecfe2yoCHgOOyFQ==",
-  "publishedAt": "2026-12-10T19:01:49Z",
-  "notes": ["fix(net): entry domain per IP LAN 192.168.1.6 — OkHttp verifica il cleartext sugli hostname, il solo cidr non copre gli IP literali", "feat(net): cleartext consentito su LAN 192.168.1.0/24 per device senza Tailscale (Quest)"]
+  "sha256": "9a09af657cf4251d0ac3115a86d4a6013852081dc732984102fa15b7aa11117a",
+  "signature": "MEUCIExNTRD4b+SZ2lpFZhNExgOwJIXwika8vHWO7BbMM65FAiEAikowEtBRFktyzFcjuXRq6ofsQ6oriz1k2C2ZN1VOEDY=",
+  "publishedAt": "2026-12-10T19:08:04Z",
+  "notes": ["Miglioramenti e rifiniture."]
 }
