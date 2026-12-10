@@ -16,7 +16,7 @@ sealed interface Blk {
     data class Heading(val level: Int, val spans: List<Span>) : Blk
     data class Paragraph(val spans: List<Span>) : Blk
     data class Bullet(val depth: Int, val spans: List<Span>) : Blk
-    data class CodeBlock(val lang: String?, val body: String) : Blk
+    data class CodeBlock(val lang: String?, val body: String, val closed: Boolean = true) : Blk
     data class Image(val url: String, val alt: String) : Blk
     data class MediaRef(val path: String) : Blk
     data class Table(
@@ -80,8 +80,8 @@ fun parseMarkdown(src: String): List<Blk> {
         blocks.add(Blk.Paragraph(parseInline(text)))
     }
 
-    fun flushCode() {
-        blocks.add(Blk.CodeBlock(codeLang, codeBuf.toString().trimEnd('\n')))
+    fun flushCode(closed: Boolean) {
+        blocks.add(Blk.CodeBlock(codeLang, codeBuf.toString().trimEnd('\n'), closed))
         codeBuf.setLength(0)
         codeLang = null
     }
@@ -96,7 +96,7 @@ fun parseMarkdown(src: String): List<Blk> {
         val line = raw.trimEnd()
         if (line.startsWith("```")) {
             if (inCode) {
-                flushCode()
+                flushCode(true)
                 inCode = false
             } else {
                 flushPara()
@@ -168,7 +168,7 @@ fun parseMarkdown(src: String): List<Blk> {
         if (para.isNotEmpty()) para.append('\n')
         para.append(line)
     }
-    if (inCode) flushCode() // fence non chiuso in streaming: mostra comunque il blocco parziale
+    if (inCode) flushCode(false) // fence non chiuso in streaming: mostra comunque il blocco parziale
     flushPara()
     return blocks
 }

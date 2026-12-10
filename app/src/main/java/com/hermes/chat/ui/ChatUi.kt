@@ -738,7 +738,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         item(key = "gen-canvas") { GenerationCanvas(genJobs) }
                     }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
-                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it }, onFollowup = { vm.send(it) })
+                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it }, onFollowup = { vm.send(it) }, onSend = { vm.send(it) })
                     }
                 }
             }

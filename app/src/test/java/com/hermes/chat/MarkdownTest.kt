@@ -89,4 +89,22 @@ class MarkdownTest {
         val md = "uso il pipe | nel testo normale\ne continuo qui"
         assertTrue(parseMarkdown(md).none { it is Blk.Table })
     }
+
+    @Test
+    fun `closed ui and mermaid fences are CodeBlocks with closed=true`() {
+        val blocks = parseMarkdown("Guarda:\n\n```ui\n<button>x</button>\n```\n\n```mermaid\ngraph TD; a-->b;\n```")
+        val ui = blocks.filterIsInstance<Blk.CodeBlock>().first { it.lang == "ui" }
+        assertTrue("il fence chiuso deve essere closed", ui.closed)
+        assertEquals("<button>x</button>", ui.body)
+        val mmd = blocks.filterIsInstance<Blk.CodeBlock>().first { it.lang == "mermaid" }
+        assertTrue(mmd.closed)
+    }
+
+    @Test
+    fun `open ui fence during streaming is closed=false`() {
+        val blocks = parseMarkdown("Guarda:\n\n```ui\n<button>parz")
+        val ui = blocks.filterIsInstance<Blk.CodeBlock>().single()
+        assertEquals("ui", ui.lang)
+        assertTrue("fence non chiuso in streaming", !ui.closed)
+    }
 }

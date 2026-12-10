@@ -93,7 +93,7 @@ fun attachmentImageModel(url: String): Any {
 }
 
 @Composable
-fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}, onImage: (String) -> Unit = {}, onFollowup: (String) -> Unit = {}) {
+fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit = {}, onMenu: (UiMsg) -> Unit = {}, onImage: (String) -> Unit = {}, onFollowup: (String) -> Unit = {}, onSend: (String) -> Unit = {}) {
     val pal = chatPalette()
     val gateway = LocalGatewayClient.current
     // Parsing memoizzato per (id, text): senza key ogni recomposition causata da
@@ -201,7 +201,7 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         }
                     }
                 }
-                MessageBlocks(blocks, onImage)
+                MessageBlocks(blocks, onImage, onSend)
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -388,7 +388,7 @@ private fun ToolChip(msg: UiMsg) {
 }
 
 @Composable
-private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}) {
+private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onSend: (String) -> Unit = {}) {
     val client = LocalGatewayClient.current
     val uriHandler = LocalUriHandler.current
     for (block in blocks) when (block) {
@@ -413,7 +413,16 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}) {
             Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
         }
 
-        is Blk.CodeBlock -> CodeBlockView(block)
+        is Blk.CodeBlock -> when {
+            // Generative UI: il fence chiuso diventa widget/diagramma interattivo;
+            // durante lo streaming (closed=false) solo un segnaposto, niente
+            // WebView che si ricrea a ogni token.
+            block.lang == "ui" && block.closed -> UiWidgetView(block.body, onSend)
+            block.lang == "mermaid" && block.closed -> MermaidView(block.body)
+            block.lang == "ui" -> PendingRenderLabel("Interfaccia interattiva in preparazione…")
+            block.lang == "mermaid" -> PendingRenderLabel("Diagramma in preparazione…")
+            else -> CodeBlockView(block)
+        }
 
         is Blk.Image -> AsyncImage(
             model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
