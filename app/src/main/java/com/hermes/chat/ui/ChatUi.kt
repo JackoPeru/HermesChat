@@ -1343,15 +1343,22 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
     // dichiarato (run.phase) sono silenzio per natura — l'etichetta della fase ha già il
     // suo cronometro, e gridare "guasto" mentre il run è in una fase nota è falso.
     val stuck = idleSec > 20 && !engineBusy && chat.activeTool == null && chat.phase == null
-    // Velocità reale dal motore (live.tok_s): se il motore non la espone, nessun numero.
-    val speed = live?.tokS?.takeIf { it > 0 && live.phase != null }?.let {
-        String.format(java.util.Locale.US, " · %.0f tok/s", it) +
-            (if (live.phase == "prompt") " (prefill)" else "")
+    // Velocità reale dal motore: in prefill il numero vivo è live.prefill_tok_s_mean
+    // (live.tok_s è null PER PROGETTO mentre legge — probe sul motore reale del
+    // 2026-12-10), in decodifica live.tok_s. Il motore non lo espone → nessun numero.
+    val speed = live?.let { l ->
+        (if (l.phase == "prefill") l.prefillTokS else l.tokS)?.takeIf { it > 0 }?.let {
+            String.format(java.util.Locale.US, " · %.0f tok/s", it)
+        }
     }.orEmpty()
-    // Contatori prompt letti/totali dalle metriche engine: dettaglio della fase, mai
-    // la fonte della fase (quella è l'evento run.phase).
-    val prefillRead = live?.takeIf { it.phase == "prompt" }?.let { l ->
-        if ((l.promptTotal ?: 0) > 0 && (l.promptRead ?: 0) > 0) " ${l.promptRead}/${l.promptTotal} tok" else ""
+    // Dettagli della lettura dai contatori reali del motore: prompt_tokens è il conteggio
+    // reale del prompt corrente (presente dal primo campione), read/total compaiono a
+    // pipeline avviata (prefill a 2 stage), reused è la fetta già in cache KV — è ciò che
+    // rende un contesto da 60k una lettura di pochi secondi, e il numero lo spiega.
+    val prefillDetail = live?.takeIf { it.phase == "prefill" }?.let { l ->
+        val read = if ((l.promptTotal ?: 0) > 0 && (l.promptRead ?: 0) > 0) " · ${l.promptRead}/${l.promptTotal} letti" else ""
+        val reused = (l.reused ?: 0).takeIf { it > 0 }?.let { " · $it in cache" } ?: ""
+        read + reused
     }.orEmpty()
     val label = when {
         stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
@@ -1359,10 +1366,18 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
         !chat.runEventSeen -> "Connessione al gateway…"
         // Fase dichiarata da un evento: più specifica del generico "sta ragionando".
         chat.activeTool != null -> "Tool in esecuzione: ${chat.activeTool}"
-        chat.phase == "prefill" -> {
-            val phaseSec = if (chat.phaseTs > 0) (now - chat.phaseTs) / 1000 else 0L
-            val approx = chat.promptTokensApprox?.let { "~$it token" } ?: "il contesto"
-            "Lettura del contesto ($approx) — ${phaseSec}s$speed$prefillRead"
+        // Prefill dichiarato da run.phase OPPURE già visibile nel motore: il motore è
+        // sempre la fonte dei numeri, l'evento del gateway solo dell'etichetta.
+        chat.phase == "prefill" || live?.phase == "prefill" -> {
+            val phaseSec = when {
+                (live?.phaseElapsedS ?: 0.0) > 0 -> live!!.phaseElapsedS!!.toLong()
+                chat.phaseTs > 0 -> (now - chat.phaseTs) / 1000
+                else -> 0L
+            }
+            val tokens = live?.promptTokens?.takeIf { it > 0 }?.let { "$it token" }
+                ?: chat.promptTokensApprox?.let { "~$it token (stima)" }
+                ?: "il contesto"
+            "Lettura del contesto ($tokens$prefillDetail) — ${phaseSec}s$speed"
         }
         chat.reasoningSeen && !chat.firstToken -> "Ragionamento in corso…$speed"
         // Silenzio dopo run.started senza fase nota: NON è una connessione (il flusso

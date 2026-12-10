@@ -17,8 +17,24 @@ data class MsgGen(
     val accepted: Int = 0,
 )
 
-/** Telemetria live del motore mentre un run è in corso (live.tok_s reale, fase reale). */
-data class LiveGen(val tokS: Double?, val phase: String?, val drafting: String?, val promptRead: Int?, val promptTotal: Int?)
+/** Telemetria live del motore mentre un run è in corso (contatori reali del blocco live). */
+data class LiveGen(
+    val tokS: Double?,
+    /** Fase normalizzata: "prefill" | "generating" | raw sconosciuto | null. */
+    val phase: String?,
+    val drafting: String?,
+    val promptRead: Int?,
+    val promptTotal: Int?,
+    /** Velocità di prefill MISURATA dal motore (live.prefill_tok_s_mean): si aggiorna
+     * durante la lettura, non è una media storica. */
+    val prefillTokS: Double? = null,
+    /** Token totali del prompt corrente (live.prompt_tokens): conteggio reale del motore. */
+    val promptTokens: Int? = null,
+    /** Token di prompt già in cache KV (live.reused): explains why prefill is fast. */
+    val reused: Int? = null,
+    /** Secondi nel fase corrente, misurati dal motore (live.elapsed_s). */
+    val phaseElapsedS: Double? = null,
+)
 
 /** What the inference engine reports about itself: the real model serving requests. */
 data class EngineInfo(val model: String, val drafting: String?)
@@ -40,12 +56,28 @@ object EngineMetrics {
     fun live(m: JsonObject): LiveGen {
         val live = m["live"] as? JsonObject
         val eng = m["engine"] as? JsonObject
+        // Stringhe di fase OBSERVATE sul motore reale (exllamav3 0.1.67, probe live del
+        // 2026-12-10): "reading the prompt" durante il prefill, "thinking" in decodifica.
+        // Note dal probe: tok_s è null DURANTE il prefill (la velocità di lettura è in
+        // prefill_tok_s_mean), prompt_read/total compaiono solo a pipeline partita
+        // (prefill a 2 stage), prompt_tokens e reused sono presenti da subito.
+        val raw = live?.str("phase")
+        val phase = when {
+            raw == null -> null
+            raw.contains("prompt") || raw.contains("reading") -> "prefill"
+            raw.contains("thinking") || raw.contains("generating") -> "generating"
+            else -> raw
+        }
         return LiveGen(
             tokS = live?.num("tok_s"),
-            phase = live?.str("phase"),
+            phase = phase,
             drafting = eng?.str("drafting"),
             promptRead = live?.int("prompt_read"),
             promptTotal = live?.int("prompt_total"),
+            prefillTokS = live?.num("prefill_tok_s_mean"),
+            promptTokens = live?.int("prompt_tokens"),
+            reused = live?.int("reused"),
+            phaseElapsedS = live?.num("elapsed_s"),
         )
     }
 
