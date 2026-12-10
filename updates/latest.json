@@ -1,11 +1,11 @@
 {
-  "versionCode": 140,
-  "versionName": "0.1.0-gh140",
-  "tagName": "hermeschat-140",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-140/HermesChat-140.apk",
+  "versionCode": 141,
+  "versionName": "0.1.0-gh141",
+  "tagName": "hermeschat-141",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-141/HermesChat-141.apk",
   "assetSize": 5082290,
-  "sha256": "99291d02c06e4c9106b2b5fbe299ab7bcf40d6a0afabf0c711445238bd69387c",
-  "signature": "MEYCIQCt65qQ+wnT+ifWs9wqKY06ox0Qq2zboZHoXSxU4k487wIhAMjkXxGDE6XQZ4RKi0L79ZK0wvoXkjlIPpkO14d90+9D",
-  "publishedAt": "2026-12-10T14:58:19Z",
-  "notes": ["fix(link): window chip con Surface(onClick) — con Modifier.clickable il nodo non era cliccabile né via tap né via selector a11y (verificato su GM1900)"]
+  "sha256": "93703dcb60b7a1da32642145133412e8d417b55898a47ac3cf430c9d325fc40e",
+  "signature": "MEYCIQCo0NWQIxvEYeBN+bDYMdkvFHQytbOYji7A9df/dco2xgIhALB5p0eiPW1TFEQrk9T/XCategiFkInlPHTBJ7m2PFid",
+  "publishedAt": "2026-12-10T16:54:42Z",
+  "notes": ["fix(ui): guard provider WebView per device senza WebView di sistema (Quest): fallback testuale per ui/mermaid invece del crash in AndroidView factory"]
 }
