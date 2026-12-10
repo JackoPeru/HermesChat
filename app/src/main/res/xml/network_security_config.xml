@@ -9,6 +9,8 @@
         <domain includeSubdomains="false">127.0.0.1</domain>
         <!-- 10.0.2.2 = host dal emulator Android (smoke test) -->
         <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- Device senza Tailscale (es. Meta Quest): hub raggiungibile sulla LAN di casa. -->
+        <cidr>192.168.1.0/24</cidr>
     </domain-config>
     <base-config cleartextTrafficPermitted="false" />
 </network-security-config>
