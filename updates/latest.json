@@ -1,11 +1,11 @@
 {
-  "versionCode": 147,
-  "versionName": "0.1.0-gh147",
-  "tagName": "hermeschat-147",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-147/HermesChat-147.apk",
-  "assetSize": 5098730,
-  "sha256": "933885b0b72503ac12a298c7ec80e10efa2dd177f923cf5060cbb08b8c0c6439",
-  "signature": "MEYCIQCLilrAyLW0RSS5pqXW4ykvqRu9CMjgd/BPaFdRhYqfowIhALQpixakD/EKQXrLXWeNZDMA0DwHTaaXQW+A7FlDo68g",
-  "publishedAt": "2026-12-10T22:03:29Z",
-  "notes": ["fix: engine-live prefill fallback never overrides a run that is producing (global metrics block)"]
+  "versionCode": 148,
+  "versionName": "0.1.0-gh148",
+  "tagName": "hermeschat-148",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-148/HermesChat-148.apk",
+  "assetSize": 5164266,
+  "sha256": "da92bf53ae6fe8898fbf2b2fb4f6365c926ec8a53193051387832bb5634b1773",
+  "signature": "MEUCIQCHC0RUcIKSEGhNEXcnEOQW+sccnagKkldCxZQdp8Nv7wIgAzw5C8pEl0U4he7HwRzkh+zE6ma7/h0w7L6sHOvYxaE=",
+  "publishedAt": "2026-12-10T23:10:09Z",
+  "notes": ["feat: gateway projects, deep-research report, global activity feed"]
 }
