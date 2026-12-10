@@ -1,11 +1,11 @@
 {
-  "versionCode": 138,
-  "versionName": "0.1.0-gh138",
-  "tagName": "hermeschat-138",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-138/HermesChat-138.apk",
+  "versionCode": 139,
+  "versionName": "0.1.0-gh139",
+  "tagName": "hermeschat-139",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-139/HermesChat-139.apk",
   "assetSize": 5082290,
-  "sha256": "7a81354b154deb7a65c57fea109a54c1a21fcbe712dbd84e3119463224b686bf",
-  "signature": "MEYCIQDZwB7HOsSJVFSGoAB1ZFV4HBGEatg0l1qOFph2wK3hrgIhAP7WdoyN+8QXjZcenneVmcEKIBdKA7kR9ngM9YjlN5Ki",
-  "publishedAt": "2026-12-10T12:03:33Z",
-  "notes": ["feat(link): patina di sessione (LinkVeil) + sblocco keyguard con PIN in Keystore (op HLK unlock) — come mcp-android, su richiesta di Matteo"]
+  "sha256": "c8546f61cd436c76b6eb716533cc13935d3d83b18913445ef1b985403b161b8f",
+  "signature": "MEYCIQCjKeN9NqLk9Hq+UxaJNB3767ecUHY3mqHLZTcfrwfx2gIhAJbCD9FA74dfMe4xgEVoIQQaBrBUil8UsUeCSAuuKtZ9",
+  "publishedAt": "2026-12-10T14:46:24Z",
+  "notes": ["feat(link): grant automatici profilo attacco — finestra oraria opt-in, rinnovo sotto margine, revoca manuale silenziata 30min; 9 unit test"]
 }
