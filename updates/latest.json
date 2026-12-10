@@ -1,11 +1,11 @@
 {
-  "versionCode": 145,
-  "versionName": "0.1.0-gh145",
-  "tagName": "hermeschat-145",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-145/HermesChat-145.apk",
+  "versionCode": 146,
+  "versionName": "0.1.0-gh146",
+  "tagName": "hermeschat-146",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-146/HermesChat-146.apk",
   "assetSize": 5098730,
-  "sha256": "6e37cd0293a449fdd106d7250726280808b40685105e89b28e0ac62f0308ff78",
-  "signature": "MEUCIQCrwx+yIOszYANILfLiLjNMwDQ0CK67GfSUP4whf+2UUAIgeBXxwD0F+95oTVGw4kl3SuaUXlOYyM7YodAfix7wS/M=",
-  "publishedAt": "2026-12-10T21:38:56Z",
-  "notes": ["fix: status line stays truthful during declared phases (tool/prefill silence is not a fault)"]
+  "sha256": "0ec4fd5413636249da986052ff3d21110c293f0ed88b7e1df3f001c5237c4142",
+  "signature": "MEUCIGpYQRUv3cviROUmmmiRjJyRQcuGAaNM7Z7vLvbpCl4hAiEA67E0hA2RzEQGSwpiS2Hiwh/yUDGtv7JDzGv5AQht20U=",
+  "publishedAt": "2026-12-10T21:53:15Z",
+  "notes": ["feat: real prefill speed and counters from the engine's live metrics"]
 }
