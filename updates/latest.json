@@ -1,11 +1,11 @@
 {
-  "versionCode": 148,
-  "versionName": "0.1.0-gh148",
-  "tagName": "hermeschat-148",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-148/HermesChat-148.apk",
+  "versionCode": 149,
+  "versionName": "0.1.0-gh149",
+  "tagName": "hermeschat-149",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-149/HermesChat-149.apk",
   "assetSize": 5164266,
-  "sha256": "da92bf53ae6fe8898fbf2b2fb4f6365c926ec8a53193051387832bb5634b1773",
-  "signature": "MEUCIQCHC0RUcIKSEGhNEXcnEOQW+sccnagKkldCxZQdp8Nv7wIgAzw5C8pEl0U4he7HwRzkh+zE6ma7/h0w7L6sHOvYxaE=",
-  "publishedAt": "2026-12-10T23:10:09Z",
-  "notes": ["feat: gateway projects, deep-research report, global activity feed"]
+  "sha256": "5362473c58c1355f988b452aa2415f938470f5a715213a325a9d565958b99b9c",
+  "signature": "MEYCIQCvRk5tN45bk8TR3OxzZ75iAKk1laSW280jrjiZVofeYQIhAM4T9fsfERUmRN+5gnje2HiRGlQJbv6k6MJx71UOgNnt",
+  "publishedAt": "2026-12-10T23:50:39Z",
+  "notes": ["fix: deep-research actually reaches the gateway; honest activity times"]
 }
