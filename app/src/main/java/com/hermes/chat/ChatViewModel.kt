@@ -509,6 +509,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e ->
                     _ui.update { if (it.sessionId == id) it.copy(loading = false, banner = if (cached != null) "Storia dal server non aggiornata: ${errorText(e)}" else errorText(e)) else it }
                 }
+            // Multi-device: la sessione può avere un run vivo avviato su un altro
+            // device. Con i messaggi già a schermo, si legge il dettaglio sessione:
+            // se c'è un active_run non terminale si marca chat.running, si ricorda
+            // il suo runId (lo Stop funziona anche da qui) e si apre lo stream dei
+            // suoi eventi con replay completo — lo stesso dispatcher dei run locali.
+            if (_ui.value.sessionId == id && live[id] == null) {
+                runCatching { c.sessionDetail(id) }.onSuccess { detail ->
+                    val ar = detail.active_run ?: return@onSuccess
+                    if (ar.run_id.isBlank() || ar.status in activeRunTerminalStatuses) return@onSuccess
+                    attachActiveRun(c, id, ar.run_id)
+                }
+            }
         }
     }
 
@@ -709,6 +721,41 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             onClosed = { err -> settleRun(run, err) })
     }
 
+    /**
+     * Attach di un run avviato su un altro device (active_run del dettaglio sessione):
+     * il LiveRun è seminato con la storia già a schermo (mostrata subito), marcato
+     * running=true con quel runId — lo Stop passa da POST /v1/runs/{id}/stop e funziona
+     * anche da qui — e alimentato dallo stream eventi del run con replay completo
+     * (lastSeq=-1). Il dedup per seq gestisce la sovrapposizione storia/replay; a
+     * stream chiuso settleRun fa il solito giro: running=false e ricarica dalla
+     * sessione.
+     */
+    private fun attachActiveRun(c: GatewayClient, sid: String, runId: String) {
+        if (live[sid] != null) return // run già seguito da quest'app (locale o attaccato)
+        val seed = _ui.value.chat.copy(
+            running = true, runId = runId,
+            lastActivityTs = System.currentTimeMillis(),
+            firstToken = false, runEventSeen = false,
+        )
+        val run = LiveRun(sid)
+        run.chat = seed
+        live[sid] = run
+        publishActivity()
+        startCollector(run)
+        run.watchdog = startWatchdog(run)
+        ChatService.start(getApplication())
+        startTelemetry()
+        if (_ui.value.sessionId == sid) _ui.update { it.copy(chat = seed, loading = false) }
+        run.source = c.attachRun(runId, -1,
+            onEvent = { ev -> run.bus.tryEmit(ev) },
+            onClosed = { err ->
+                // Un run finito tra il dettaglio sessione e l'attach risponde 404: non
+                // c'è più un run da aspettare. Non è un errore da mostrare: si
+                // riconcilia la storia senza banner (settleRun con err=null).
+                settleRun(run, if ((err as? GatewayException)?.code == 404) null else err)
+            })
+    }
+
     /** "Rigenera": nuovo turno con istruzione esplicita (il gateway non fa branching). */
     fun regenerate() {
         if (_ui.value.chat.running) return
@@ -857,6 +904,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
+        // runId copre anche i run attaccati da un altro device: openSession lo scrive
+        // nello stato insieme ad active_run (POST /v1/runs/{id}/stop li ferma comunque).
         val runId = _ui.value.chat.runId ?: return
         val c = client() ?: return
         viewModelScope.launch {
@@ -878,3 +927,8 @@ fun errorText(t: Throwable): String = when (t) {
     }
     else -> t.message ?: "errore sconosciuto"
 }
+
+// Status terminativi di un run (stesso set di _session_active_run del gateway): con
+// qualunque altro status (queued/running/waiting_for_approval/stopping…) il run è vivo
+// e il secondo device può attaccarvisi.
+private val activeRunTerminalStatuses = setOf("completed", "failed", "cancelled", "interrupted", "stopped", "unknown", "")

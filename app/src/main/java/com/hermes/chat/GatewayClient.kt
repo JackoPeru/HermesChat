@@ -105,6 +105,48 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    /** GET /api/sessions/{id} — dettaglio sessione: contiene "active_run" (run_id,
+     * status, started_at) quando un run su quella sessione è ancora vivo. È la porta
+     * con cui un secondo device trova il run non avviato da lui e si attacca. */
+    suspend fun sessionDetail(sessionId: String): SessionRow = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/sessions/$sessionId")).get()).build()
+        ApiJson.json.decodeFromString(SessionDetailResponse.serializer(), execute(req)).session
+            ?: throw GatewayException(0, "Il gateway non ha restituito la sessione letta")
+    }
+
+    /**
+     * GET /v1/runs/{runId}/events: si attacca a un run già vivo sul server (multi-
+     * device). SSE con replay: Last-Event-ID / ?last_seq dicono da quale seq ripartire
+     * (-1 = tutto; il backlog è limitato a 1000 eventi, i seq possono avere buchi).
+     * I payload `data:` sono la stessa forma di chat/stream (nome in "event", seq
+     * stampigliato): stesso parser, stesso dispatcher del riduttore.
+     */
+    fun attachRun(
+        runId: String,
+        lastSeq: Long,
+        onEvent: (StreamEvent) -> Unit,
+        onClosed: (Throwable?) -> Unit,
+    ): EventSource {
+        val query = if (lastSeq >= 0) mapOf("last_seq" to lastSeq.toString()) else emptyMap()
+        val builder = authed(Request.Builder()
+            .url(url("v1/runs/$runId/events", query))
+            .header("Accept", "text/event-stream"))
+        if (lastSeq >= 0) builder.header("Last-Event-ID", lastSeq.toString())
+        return EventSources.createFactory(stream).newEventSource(builder.build(), object : EventSourceListener() {
+            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                parseSseData(data)?.let(onEvent)
+            }
+
+            override fun onClosed(eventSource: EventSource) = onClosed(null)
+
+            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                val msg = if (response != null) "HTTP ${response.code}: ${errorText(response)}"
+                else t?.message ?: "connessione interrotta"
+                onClosed(GatewayException(response?.code ?: -1, msg))
+            }
+        })
+    }
+
     /** GET /api/commands — catalogo dei comandi slash per il menu "/" del composer. */
     suspend fun listCommands(): List<SlashRow> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/commands"))).build()

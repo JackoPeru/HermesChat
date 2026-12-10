@@ -7,7 +7,9 @@ plugins {
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Versioni da CI/release (vedi .github/workflows/*.yml); fallback per build locali.
+// Versioni da CI/release (vedi .github/workflows/*.yml); fallback per build locali:
+// tenere il passo del prossimo tag hermeschat-N (la CI calcola max(tag)+1 e vince
+// sempre sugli env, qui serve solo a non buildare APK con versionCode 1).
 val envVersionCode = System.getenv("HERMESCHAT_VERSION_CODE")?.toIntOrNull()
 val envVersionName = System.getenv("HERMESCHAT_VERSION_NAME")
 // Firma stabile condivisa da debug+release: l'updater in-app richiede che l'APK
@@ -36,8 +38,8 @@ android {
         applicationId = "com.hermes.chat"
         minSdk = 28
         targetSdk = 36
-        versionCode = envVersionCode ?: 1
-        versionName = envVersionName ?: "0.1.0"
+        versionCode = envVersionCode ?: 144
+        versionName = envVersionName ?: "0.1.0-gh144"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

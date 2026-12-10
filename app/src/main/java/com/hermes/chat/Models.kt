@@ -34,7 +34,17 @@ data class SessionRow(
     val pinned: Boolean = false,
     val started_at: Double = 0.0,
     val last_active: Double? = null,
+    // Presente SOLO nel dettaglio sessione (GET /api/sessions/{id}) quando un run è
+    // vivo su quella sessione: è la porta per l'attach multi-device.
+    val active_run: ActiveRunInfo? = null,
 )
+
+/** Run vivo sulla sessione: status non terminale (queued/running/…= vivo). */
+@Serializable
+data class ActiveRunInfo(val run_id: String = "", val status: String = "", val started_at: Double = 0.0)
+
+@Serializable
+data class SessionDetailResponse(val session: SessionRow? = null)
 
 @Serializable
 data class SessionsPage(val data: List<SessionRow> = emptyList(), val has_more: Boolean = false)
@@ -166,6 +176,14 @@ data class StreamEvent(
     // Fonti web del turno: il gateway le raccoglie dai tool web_search/web_extract
     // e le allega all'evento run.completed (forma verificata gateway ≥ slimming).
     val sources: List<SourceRef> = emptyList(),
+    // Numero progressivo del frame: il gateway lo stampiglia su chat/stream e lo porta
+    // sul replay di /v1/runs/{id}/events. Chiave di dedup del reducer (i buchi di seq
+    // sono normali: il backlog è limitato).
+    val seq: Long? = null,
+    // Nome della fase da "run.phase" (nota: "prefill") e token prompt approssimativi
+    // dichiarati (chars/4 della storia ricostruita: onesti se etichettati come approx).
+    val phase: String? = null,
+    val promptTokensApprox: Int? = null,
 )
 
 /** Fonte citabile allegata dal gateway al run terminato. */
@@ -178,8 +196,12 @@ fun followupsOf(el: JsonElement?): List<String> =
 fun parseSseData(raw: String): StreamEvent? {
     val obj = runCatching { ApiJson.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
     fun str(key: String): String? = primText(obj[key])
+    // Il nome dell'evento: chat/stream lo mette nel campo "type", il replay attaccato
+    // (/v1/runs/{id}/events) nel campo "event". "None" è il frame terminale: si scarta.
+    val type = str("type") ?: str("event") ?: return null
+    if (type == "None") return null
     return StreamEvent(
-        type = str("type") ?: return null,
+        type = type,
         delta = str("delta"),
         text = str("text"),
         content = str("content"),
@@ -188,6 +210,9 @@ fun parseSseData(raw: String): StreamEvent? {
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),
         interrupted = (obj["interrupted"] as? JsonPrimitive)?.booleanOrNull == true,
+        seq = (obj["seq"] as? JsonPrimitive)?.content?.toLongOrNull(),
+        phase = str("phase"),
+        promptTokensApprox = (obj["prompt_tokens_approx"] as? JsonPrimitive)?.content?.toIntOrNull(),
         sources = (obj["sources"] as? JsonArray)?.mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val u = primText(o["url"]) ?: return@mapNotNull null

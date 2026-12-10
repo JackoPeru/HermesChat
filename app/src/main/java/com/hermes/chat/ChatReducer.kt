@@ -5,8 +5,11 @@ import androidx.compose.runtime.Immutable
 /**
  * Riduttore puro dello stato di chat (JVM, testabile): alimenta la UI a partire
  * dagli eventi SSE verificati su fixture reale:
- * run.started → message.started → assistant.delta* → assistant.completed →
- * run.completed → done. Gli eventi tool.* diventano righe compatte separate.
+ * run.started → message.started → run.phase → (assistant.reasoning | assistant.delta)* →
+ * assistant.completed → run.completed → done. Gli eventi tool.* diventano righe
+ * compatte separate. Gli stessi frame arrivano anche dal stream attaccato di un run
+ * aperto su un altro device (/v1/runs/{id}/events, replay con seq): il reducer li
+ * deduplica per seq per-run e tiene la fase dichiarata (run.phase) per la status line.
  */
 // Tipo stabile per Compose: tutti i campi sono val su tipi immutabili; senza
 // annotazione ogni recomposition di una LazyColumn riscrive i parametri dei figli.
@@ -33,8 +36,28 @@ data class ChatUiState(
     val error: String? = null,
     /** ms epoch dell'ultimo segnale utile (invio o evento SSE): alimenta lo status. */
     val lastActivityTs: Long = 0L,
-    /** true appena arriva il primo delta/token: distingue "connette" da "ragiona". */
+    /** true appena arriva il primo delta di corpo: distingue "genera" dal resto. */
     val firstToken: Boolean = false,
+    /** true al primo evento del run ricevuto: distingue la CONNESSIONE reale (prima di
+     * qualsiasi frame) da un run già partito che non ha ancora una fase nota. */
+    val runEventSeen: Boolean = false,
+    /** Fase dichiarata dal run (evento run.phase): "prefill" | null. La macchina a stati
+     * della status line non guessa: etichetta solo ciò che un evento ha affermato. */
+    val phase: String? = null,
+    /** ms epoch dell'evento run.phase: cronometro della fase (secondi mostrati). */
+    val phaseTs: Long = 0L,
+    /** Token prompt approssimativi dichiarati da run.phase prefill. */
+    val promptTokensApprox: Int? = null,
+    /** Tool avviato e non ancora chiuso (tool.started → tool.completed/failed): il nome
+     * mostrato dalla status line. */
+    val activeTool: String? = null,
+    /** true finché arrivano delta assistant.reasoning senza corpo visibile: la fase
+     * "ragionamento" della status line (firstToken è riservato al primo token di corpo). */
+    val reasoningSeen: Boolean = false,
+    /** Dedup per run: seq massimo già applicato per run_id. Il replay attaccato
+     * (/v1/runs/{id}/events) può riconsegnare frame già visti; i buchi di seq sono
+     * normali (backlog limitato), si controlla solo la monotonicità per-run. */
+    val seqMarks: Map<String, Long> = emptyMap(),
 )
 
 object Reducer {
@@ -65,12 +88,39 @@ object Reducer {
         )
 
     fun apply(state: ChatUiState, ev: StreamEvent): ChatUiState {
-        val base = state.copy(lastActivityTs = System.currentTimeMillis())
+        // Dedup del replay attaccato: un frame con seq già applicato sullo STESSO run è
+        // vecchio e non va riapplicato (doppi delta, message.started ripetute…). Non è
+        // un segnale nuovo per il riduttore ma è traffico vivo: aggiorna solo il
+        // cronometro del watchdog. Seq assenti (server vecchio) o buchi: normali.
+        val seq = ev.seq
+        var st = state
+        if (seq != null) {
+            val key = ev.runId ?: state.runId
+            if (key != null) {
+                val seen = st.seqMarks[key]
+                if (seen != null && seq <= seen) return st.copy(lastActivityTs = System.currentTimeMillis())
+                st = st.copy(seqMarks = st.seqMarks + (key to seq))
+            }
+        }
+        val base = st.copy(lastActivityTs = System.currentTimeMillis(), runEventSeen = true)
         return applyInner(base, ev)
     }
 
     private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
-        "run.started" -> state.copy(running = true, runId = ev.runId ?: state.runId, error = null)
+        "run.started" -> state.copy(
+            running = true, runId = ev.runId ?: state.runId, error = null,
+            // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero.
+            phase = null, phaseTs = 0L, promptTokensApprox = null, activeTool = null, reasoningSeen = false,
+        )
+
+        // La fase vera sul filo: durante il prefill l'SSE è muto per progetto, il client
+        // non deve guessare "connessione". Fasi sconosciute: l'evento resta un segnale
+        // (lastActivityTs/runEventSeen già aggiornati in apply) senza etichetta.
+        "run.phase" -> if (ev.phase == "prefill") state.copy(
+            phase = "prefill",
+            phaseTs = System.currentTimeMillis(),
+            promptTokensApprox = ev.promptTokensApprox,
+        ) else state
 
         "message.started" -> {
             val id = ev.messageId ?: return state
@@ -91,7 +141,9 @@ object Reducer {
                 updated[idx] = updated[idx].let { it.copy(text = it.text + delta) }
                 state.copy(items = updated)
             }
-            if (delta.isNotEmpty()) next.copy(firstToken = true) else next
+            // Il primo token di corpo apre la generazione: la fase dichiarata (prefill)
+            // è superata e il pensiero non è più l'ultima cosa vista.
+            if (delta.isNotEmpty()) next.copy(firstToken = true, phase = null, reasoningSeen = false) else next
         }
 
         "assistant.reasoning" -> {
@@ -107,9 +159,10 @@ object Reducer {
             if (idx < 0) return state
             val updated = state.items.toMutableList()
             updated[idx] = updated[idx].let { it.copy(reasoning = it.reasoning + delta) }
-            // Un delta di pensiero è un token reale: il motore sta generando, la UI
-            // deve uscire dallo stato "connette" come fa per assistant.delta.
-            state.copy(items = updated, firstToken = true)
+            // Un delta di pensiero è un token reale: la fase prefill è superata e la
+            // status line esce da "avvio/attesa" con reasoningSeen (firstToken resta
+            // riservato al primo token di corpo visibile).
+            state.copy(items = updated, reasoningSeen = true, phase = null)
         }
 
         "assistant.commentary" -> {
@@ -132,10 +185,19 @@ object Reducer {
             }
         }
 
-        "tool.started" -> state.copy(items = state.items + UiMsg(
-            id = "tool-${state.items.size}", role = "tool",
-            text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
-        ))
+        "tool.started" -> state.copy(
+            // Il tool attivo è la fase corrente: la status line lo nomina (era il buco
+            // in cui un tool lungo sembrava un guasto di connessione).
+            activeTool = ev.toolName ?: "tool", phase = null, reasoningSeen = false,
+            items = state.items + UiMsg(
+                id = "tool-${state.items.size}", role = "tool",
+                text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
+            ),
+        )
+
+        // Chiusura del tool: la fase "tool in esecuzione" finisce (prima l'evento era
+        // ignorato: la status line sarebbe rimasta appesa al nome del tool).
+        "tool.completed" -> state.copy(activeTool = null)
 
         "tool.progress" -> {
             // Un ``reasoning.available`` di fine fase arriva come tool.progress "_thinking".
@@ -156,7 +218,7 @@ object Reducer {
             })
         }
 
-        "tool.failed" -> state.copy(items = state.items.mapIndexed { i, m ->
+        "tool.failed" -> state.copy(activeTool = null, items = state.items.mapIndexed { i, m ->
             if (i == state.items.lastIndex && m.role == "tool") m.copy(state = "failed") else m
         })
 
@@ -178,7 +240,7 @@ object Reducer {
 
         "run.completed" -> {
             val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
-            state.copy(items = settled, running = false)
+            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false)
         }
 
         // Run interrotto/fallito dal server: assesta lo stato, tiene il partial. Senza questo
@@ -187,7 +249,8 @@ object Reducer {
             val settled = state.items.map {
                 if (it.state == "streaming") it.copy(state = "failed") else it
             }
-            state.copy(items = settled, running = false, error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
+            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false,
+                error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }
 
         "error" -> state.copy(error = ev.text ?: ev.preview ?: "errore dal server")
@@ -198,7 +261,7 @@ object Reducer {
             items = state.items.map {
                 if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it
             },
-            running = false,
+            running = false, phase = null, activeTool = null, reasoningSeen = false,
         )
 
         else -> state

@@ -731,7 +731,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     // run in corso → riga di stato in coda (fondo): mai tagliato fuori.
                     if (ui.chat.running) {
                         item(key = "run-status") {
-                            RunStatusLine(ui.chat.lastActivityTs, ui.chat.firstToken, liveGen)
+                            RunStatusLine(ui.chat, liveGen)
                         }
                         // Generazione media in corso sul GPU manager → canvas con % reale
                         // (sopra la riga di stato: è l'output che sta nascendo).
@@ -1321,16 +1321,20 @@ private fun relativeTime(epochSeconds: Double): String {
 
 
 /**
- * Riga di stato mentre un run è in corso: dice COSA sta succedendo e da quanto
- * tempo non si vedono segnali (distingue ragionamento da problemi di connessione).
+ * Riga di stato mentre un run è in corso: macchina a stati costruita sugli eventi
+ * del run (run.started, run.phase, assistant.reasoning, tool.started) — il silenzio
+ * non inventa più la fase. "Connessione al gateway…" è la sola connessione reale:
+ * prima del primo frame. Le metriche engine (LiveGen) restano un PLUS: aggiungono
+ * tok/s reali alla fase prefill dichiarata, non la decidono loro.
  */
 @Composable
-private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.hermes.chat.LiveGen?) {
+private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.chat.LiveGen?) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     // `tick >= 0` legge lo stato: senza lettura la composizione non si iscrive e
     // l'unico trigger di recomposition restano i token in arrivo (stallo invisibile).
-    val idleSec = if (lastActivityTs > 0 && tick >= 0) (System.currentTimeMillis() - lastActivityTs) / 1000 else 0L
+    val now = System.currentTimeMillis()
+    val idleSec = if (chat.lastActivityTs > 0 && tick >= 0) (now - chat.lastActivityTs) / 1000 else 0L
     // Il prefill è SILENZIOSO per progetto: durante il prompt l'SSE non emette byte
     // (un caso reale: 66k token = 16 s senza un carattere). "Nessun segnale" è vero
     // solo se anche le metriche engine dicono che il motore non sta lavorando.
@@ -1341,14 +1345,28 @@ private fun RunStatusLine(lastActivityTs: Long, firstToken: Boolean, live: com.h
         String.format(java.util.Locale.US, " · %.0f tok/s", it) +
             (if (live.phase == "prompt") " (prefill)" else "")
     }.orEmpty()
-    val prefill = live?.takeIf { it.phase == "prompt" }?.let { l ->
+    // Contatori prompt letti/totali dalle metriche engine: dettaglio della fase, mai
+    // la fonte della fase (quella è l'evento run.phase).
+    val prefillRead = live?.takeIf { it.phase == "prompt" }?.let { l ->
         if ((l.promptTotal ?: 0) > 0 && (l.promptRead ?: 0) > 0) " ${l.promptRead}/${l.promptTotal} tok" else ""
     }.orEmpty()
     val label = when {
         stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
-        !firstToken && live?.phase == "prompt" -> "Hermes sta leggendo il contesto (prefill)$prefill…"
-        !firstToken && idleSec > 5 -> "Connessione al gateway…$speed"
-        !firstToken -> "In attesa della risposta di Hermes…$speed"
+        // Nessun frame del run: sola connessione HTTP davvero in corso.
+        !chat.runEventSeen -> "Connessione al gateway…"
+        // Fase dichiarata da un evento: più specifica del generico "sta ragionando".
+        chat.activeTool != null -> "Tool in esecuzione: ${chat.activeTool}"
+        chat.phase == "prefill" -> {
+            val phaseSec = if (chat.phaseTs > 0) (now - chat.phaseTs) / 1000 else 0L
+            val approx = chat.promptTokensApprox?.let { "~$it token" } ?: "il contesto"
+            "Lettura del contesto ($approx) — ${phaseSec}s$speed$prefillRead"
+        }
+        chat.reasoningSeen && !chat.firstToken -> "Ragionamento in corso…$speed"
+        // Silenzio dopo run.started senza fase nota: NON è una connessione (il flusso
+        // ha già consegnato eventi del run): etichetta d'attesa, gli stessi contatori
+        // che prima finivano sotto "Connessione al gateway…".
+        !chat.firstToken && idleSec > 5 -> "In attesa del primo token…$speed"
+        !chat.firstToken -> "Avvio del turno…"
         else -> "Hermes sta ragionando…$speed"
     }
     Row(
