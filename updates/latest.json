@@ -1,11 +1,11 @@
 {
-  "versionCode": 139,
-  "versionName": "0.1.0-gh139",
-  "tagName": "hermeschat-139",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-139/HermesChat-139.apk",
+  "versionCode": 140,
+  "versionName": "0.1.0-gh140",
+  "tagName": "hermeschat-140",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-140/HermesChat-140.apk",
   "assetSize": 5082290,
-  "sha256": "c8546f61cd436c76b6eb716533cc13935d3d83b18913445ef1b985403b161b8f",
-  "signature": "MEYCIQCjKeN9NqLk9Hq+UxaJNB3767ecUHY3mqHLZTcfrwfx2gIhAJbCD9FA74dfMe4xgEVoIQQaBrBUil8UsUeCSAuuKtZ9",
-  "publishedAt": "2026-12-10T14:46:24Z",
-  "notes": ["feat(link): grant automatici profilo attacco — finestra oraria opt-in, rinnovo sotto margine, revoca manuale silenziata 30min; 9 unit test"]
+  "sha256": "99291d02c06e4c9106b2b5fbe299ab7bcf40d6a0afabf0c711445238bd69387c",
+  "signature": "MEYCIQCt65qQ+wnT+ifWs9wqKY06ox0Qq2zboZHoXSxU4k487wIhAMjkXxGDE6XQZ4RKi0L79ZK0wvoXkjlIPpkO14d90+9D",
+  "publishedAt": "2026-12-10T14:58:19Z",
+  "notes": ["fix(link): window chip con Surface(onClick) — con Modifier.clickable il nodo non era cliccabile né via tap né via selector a11y (verificato su GM1900)"]
 }
