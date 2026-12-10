@@ -1339,7 +1339,10 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
     // (un caso reale: 66k token = 16 s senza un carattere). "Nessun segnale" è vero
     // solo se anche le metriche engine dicono che il motore non sta lavorando.
     val engineBusy = live != null && (live.phase != null || (live.promptRead ?: 0) > 0)
-    val stuck = idleSec > 20 && !engineBusy
+    // "Nessun segnale" solo quando la fase NON è dichiarata: un tool lungo o un prefill
+    // dichiarato (run.phase) sono silenzio per natura — l'etichetta della fase ha già il
+    // suo cronometro, e gridare "guasto" mentre il run è in una fase nota è falso.
+    val stuck = idleSec > 20 && !engineBusy && chat.activeTool == null && chat.phase == null
     // Velocità reale dal motore (live.tok_s): se il motore non la espone, nessun numero.
     val speed = live?.tokS?.takeIf { it > 0 && live.phase != null }?.let {
         String.format(java.util.Locale.US, " · %.0f tok/s", it) +
