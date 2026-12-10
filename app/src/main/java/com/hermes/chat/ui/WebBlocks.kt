@@ -5,11 +5,14 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -44,18 +48,63 @@ private const val MAX_H = 1600
 fun UiWidgetView(html: String, onSend: (String) -> Unit) {
     val dark = isSystemInDarkTheme()
     val fg = MaterialTheme.colorScheme.onSurface
-    SandboxWebView(widgetPage(html, fg, dark), onSend, rememberKey = "ui:" + html.hashCode())
+    SandboxWebView(widgetPage(html, fg, dark), onSend, rawFallback = html,
+        rememberKey = "ui:" + html.hashCode())
 }
 
 @Composable
 fun MermaidView(source: String) {
     val dark = isSystemInDarkTheme()
     SandboxWebView(mermaidPage(source, dark), { /* nessun invio per i diagrammi */ },
-        rememberKey = "mmd:" + source.hashCode())
+        rawFallback = source, rememberKey = "mmd:" + source.hashCode())
+}
+
+/**
+ * Il provider WebView è un pacchetto di sistema: su dispositivi senza Google
+ * (es. Meta Quest) può mancare o essere disabilitato, e WebView(ctx) lancerebbe
+ * nell'factory di AndroidView facendo crashare la lista chat. Null = assente.
+ */
+private fun webViewPackageAvailable(): Boolean = runCatching {
+    WebView.getCurrentWebViewPackage() != null
+}.getOrDefault(false)
+
+@Composable
+private fun NoWebViewBlock(raw: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                "WebView non disponibile su questo dispositivo: contenuto testuale.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(
+                raw,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
+        }
+    }
 }
 
 @Composable
-private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rememberKey: String) {
+private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rawFallback: String,
+    rememberKey: String) {
+    // Su device senza provider WebView (Quest senza pacchetto, WebView
+    // disabilitata) l'factory_andrebbe a crashare: fallback testuale esplicito.
+    val webUsable = remember(rememberKey) { webViewPackageAvailable() }
+    if (!webUsable) {
+        NoWebViewBlock(rawFallback)
+        return
+    }
     // Altezza pilotata dalla pagina: ResizeObserver -> "__h:<px>". Senza misure
     // la WebView resta a un'altezza di attesa (i blocchi compaiono durante lo
     // streaming e crescerebbero in modo instabile).
