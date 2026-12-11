@@ -1,11 +1,11 @@
 {
-  "versionCode": 149,
-  "versionName": "0.1.0-gh149",
-  "tagName": "hermeschat-149",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-149/HermesChat-149.apk",
+  "versionCode": 150,
+  "versionName": "0.1.0-gh150",
+  "tagName": "hermeschat-150",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-150/HermesChat-150.apk",
   "assetSize": 5164266,
-  "sha256": "5362473c58c1355f988b452aa2415f938470f5a715213a325a9d565958b99b9c",
-  "signature": "MEYCIQCvRk5tN45bk8TR3OxzZ75iAKk1laSW280jrjiZVofeYQIhAM4T9fsfERUmRN+5gnje2HiRGlQJbv6k6MJx71UOgNnt",
-  "publishedAt": "2026-12-10T23:50:39Z",
-  "notes": ["fix: deep-research actually reaches the gateway; honest activity times"]
+  "sha256": "d733e3d086b1e3e1c13c0992f328a0f195372ce96bd44ba166681927fae98c1f",
+  "signature": "MEUCIGTpNuTOpupWn2gGmlI2wSSCR3JsHhm0aF2QvjbLSTKDAiEAwbiEvvbNKw+XHnvWON2/h+dDTLrCjS6b9AZsf8F81vY=",
+  "publishedAt": "2026-12-11T16:28:53Z",
+  "notes": ["feat: show the image an agent is analyzing — gateway-resolved images on tool cards, tap opens the fullscreen viewer", "feat: declare the ui capability on every chat body (gateway injects widget brief only for renderers)"]
 }
