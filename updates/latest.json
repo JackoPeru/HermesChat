@@ -1,11 +1,11 @@
 {
-  "versionCode": 150,
-  "versionName": "0.1.0-gh150",
-  "tagName": "hermeschat-150",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-150/HermesChat-150.apk",
+  "versionCode": 151,
+  "versionName": "0.1.0-gh151",
+  "tagName": "hermeschat-151",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-151/HermesChat-151.apk",
   "assetSize": 5164266,
-  "sha256": "d733e3d086b1e3e1c13c0992f328a0f195372ce96bd44ba166681927fae98c1f",
-  "signature": "MEUCIGTpNuTOpupWn2gGmlI2wSSCR3JsHhm0aF2QvjbLSTKDAiEAwbiEvvbNKw+XHnvWON2/h+dDTLrCjS6b9AZsf8F81vY=",
-  "publishedAt": "2026-12-11T16:28:53Z",
-  "notes": ["feat: show the image an agent is analyzing — gateway-resolved images on tool cards, tap opens the fullscreen viewer", "feat: declare the ui capability on every chat body (gateway injects widget brief only for renderers)"]
+  "sha256": "7f27677c2279dc5df34db6b4cad6ba3d3490698da0fb2cd54efc979ac25db8cb",
+  "signature": "MEUCIQDaNMhoVerHLx5V57kX2+QuVox23VSRdxqKd9lJ9dLbtQIgQsngPeJtuQlx4hpjHcDH8ZcXHwcmQlZwBuz7pj4qpjI=",
+  "publishedAt": "2026-12-11T22:53:17Z",
+  "notes": ["hide service sessions from history: filter cron job runs and empty sessions (visibleInHistory)"]
 }
