@@ -172,6 +172,10 @@ data class StreamEvent(
     val runId: String? = null,
     val toolName: String? = null,
     val preview: String? = null,
+    // immagini dichiarate dal gateway negli eventi tool.*: le immagini che gli argomenti
+    // del tool puntano (vision_analyze, I2I, images di delegate_task), già risolte in URL
+    // recuperabili (/v1/media/... relative o http). È ciò che l'agente sta guardando.
+    val images: List<String> = emptyList(),
     val interrupted: Boolean = false,
     // Fonti web del turno: il gateway le raccoglie dai tool web_search/web_extract
     // e le allega all'evento run.completed (forma verificata gateway ≥ slimming).
@@ -212,6 +216,8 @@ fun parseSseData(raw: String): StreamEvent? {
         runId = str("run_id") ?: str("request_id")?.takeIf { it != "None" },
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),
+        images = (obj["images"] as? JsonArray)?.mapNotNull { primText(it) }
+            ?.filter { it.isNotBlank() }?.take(4).orEmpty(),
         interrupted = (obj["interrupted"] as? JsonPrimitive)?.booleanOrNull == true,
         seq = (obj["seq"] as? JsonPrimitive)?.content?.toLongOrNull(),
         phase = str("phase"),

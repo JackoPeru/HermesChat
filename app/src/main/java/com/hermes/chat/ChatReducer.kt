@@ -195,6 +195,9 @@ object Reducer {
             items = state.items + UiMsg(
                 id = "tool-${state.items.size}", role = "tool",
                 text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
+                // L'immagine che il tool ha sotto gli occhi (evento gateway "images"):
+                // riusa il canale attachments dei bubble, la card tool la disegna.
+                attachments = ev.images,
             ),
         )
 

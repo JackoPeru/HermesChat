@@ -153,7 +153,7 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
 
-        "tool" -> ToolChip(msg)
+        "tool" -> ToolChip(msg, onImage)
 
         else -> { // assistant: testo pieno, senza bolla (stile ChatGPT)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -347,10 +347,11 @@ private fun FollowupChips(items: List<String>, onPick: (String) -> Unit) {
  * icona + nome fermo a fine), tap per espandere l'output completo.
  */
 @Composable
-private fun ToolChip(msg: UiMsg) {
+private fun ToolChip(msg: UiMsg, onImage: (String) -> Unit = {}) {
     val failed = msg.state == "failed"
     val running = msg.state == "streaming"
     val expanded = remember(msg.id) { mutableStateOf(false) }
+    val gateway = LocalGatewayClient.current
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(12.dp),
@@ -359,37 +360,71 @@ private fun ToolChip(msg: UiMsg) {
             .padding(horizontal = 16.dp, vertical = 3.dp)
             .clickable { expanded.value = !expanded.value },
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (running) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp), strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
+        Column {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (running) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(13.dp), strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Icon(
+                        Icons.AutoMirrored.Filled.List, null,
+                        modifier = Modifier.size(14.dp),
+                        tint = if (failed) MaterialTheme.colorScheme.error
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    msg.text,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (failed) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded.value) 8 else 1,
+                    modifier = Modifier.weight(1f),
                 )
-            } else {
                 Icon(
-                    Icons.AutoMirrored.Filled.List, null,
-                    modifier = Modifier.size(14.dp),
-                    tint = if (failed) MaterialTheme.colorScheme.error
-                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icons.Default.ExpandMore, if (expanded.value) "comprimi" else "espandi",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                msg.text,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (failed) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (expanded.value) 8 else 1,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                Icons.Default.ExpandMore, if (expanded.value) "comprimi" else "espandi",
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // L'immagine che il tool ha sotto gli occhi (evento gateway "images"): si vede
+            // SENZA espandere la card — è la risposta a "cosa sta guardando l'agente ora".
+            // Tap → FullImageViewer stesso canale dei bubble (onImage → viewerImage).
+            if (msg.attachments.isNotEmpty()) {
+                Row(
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    msg.attachments.forEachIndexed { i, url ->
+                        coil.compose.AsyncImage(
+                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                // mediaUrl ri-àncora l'host del /v1/media/ alla base attuale
+                                // (rete LAN/Tailscale cambiano); data:/http passano.
+                                .data(attachmentImageModel(gateway?.mediaUrl(url) ?: url))
+                                .apply {
+                                    gateway?.let {
+                                        headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue()))
+                                    }
+                                }
+                                .build(),
+                            contentDescription = "immagine in analisi ${i + 1}",
+                            modifier = Modifier
+                                .size(width = 120.dp, height = 90.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x22FFFFFF))
+                                .clickable { onImage(url) },
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        )
+                    }
+                }
+            }
         }
     }
 }
