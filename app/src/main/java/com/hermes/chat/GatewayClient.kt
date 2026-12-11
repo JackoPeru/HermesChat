@@ -164,6 +164,11 @@ class GatewayClient(config: AppConfig) {
      * project_id/research sono i due campi opzionali del gateway (HERMES_HUB_
      * WORKSPACES_V1): si aggiungono SOLO se valorizzati — un project_id vuoto o
      * "research":false non deve comparire nel body.
+     *
+     * "ui": true è invece SEMPRE presente: è la capability con cui il gateway sa che
+     * chi scrive rende i ```ui / ```mermaid, e inietta le istruzioni per i widget solo
+     * a chi le dichiara. L'app li renderizza sempre (MessageRender -> UiWidgetView +
+     * WebBlocks), quindi la dichiarazione non è un toggle dell'utente.
      */
     fun chatStream(
         sessionId: String,
@@ -476,14 +481,16 @@ class GatewayClient(config: AppConfig) {
         /**
          * Body di chat/stream, costruito qui (e testato qui) perché è il punto in cui
          * l'app decide COSA arriva al gateway: message + continue_on_disconnect sempre,
-         * project_id/research solo se valorizzati, MAI un campo model (il modello è del
-         * bot attivo).
+         * "ui":true sempre (l'app rende sempre i ```ui / ```mermaid: è la capability che
+         * fa iniettare al gateway le istruzioni widget), project_id/research solo se
+         * valorizzati, MAI un campo model (il modello è del bot attivo).
          */
         fun chatBody(messageJson: String, projectId: String? = null, research: Boolean = false): String =
             buildString {
                 append("{\"message\":")
                 append(messageJson)
                 append(",\"continue_on_disconnect\":true")
+                append(",\"ui\":true")
                 if (!projectId.isNullOrBlank()) append(",\"project_id\":").append(jsonString(projectId))
                 if (research) append(",\"research\":true")
                 append('}')

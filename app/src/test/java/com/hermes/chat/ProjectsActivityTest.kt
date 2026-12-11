@@ -76,7 +76,7 @@ class ProjectsActivityTest {
     @Test
     fun `chat body omits project id and research when not set`() {
         val b = GatewayClient.chatBody(GatewayClient.jsonString("ciao"))
-        assertTrue(b.startsWith("""{"message":"ciao","continue_on_disconnect":true"""))
+        assertTrue(b.startsWith("""{"message":"ciao","continue_on_disconnect":true,"ui":true"""))
         assertFalse("project_id vuoto/non impostato non deve comparire", b.contains("project_id"))
         assertFalse("research spenta non deve comparire", b.contains("research"))
     }
@@ -92,8 +92,29 @@ class ProjectsActivityTest {
         val b = GatewayClient.chatBody(GatewayClient.jsonString("x"), projectId = "prj_1", research = true)
         assertTrue(b.contains(""""project_id":"prj_1""""))
         assertTrue(b.contains(""""research":true"""))
+        assertTrue("la capability ui precede i campi opzionali", b.contains(""""ui":true,"project_id""""))
         // Il modello è del bot attivo: il campo model non deve mai esserci.
         assertFalse(b.contains("model"))
+    }
+
+    @Test
+    fun `ui capability is declared on every chat body, normal chats included`() {
+        // L'app renderizza SEMPRE i blocchi ```ui/```mermaid (MessageRender ->
+        // UiWidgetView + WebBlocks): la capability non è un toggle dell'utente e
+        // deve partire anche nella chat più banale, senza progetto e senza ricerca.
+        val bodies = listOf(
+            "chat normale" to GatewayClient.chatBody(GatewayClient.jsonString("ciao")),
+            "solo ricerca" to GatewayClient.chatBody(GatewayClient.jsonString("x"), research = true),
+            "solo progetto" to GatewayClient.chatBody(GatewayClient.jsonString("x"), projectId = "prj_1"),
+            "progetto+ricerca" to GatewayClient.chatBody(
+                GatewayClient.jsonString("x"), projectId = "prj_1", research = true),
+        )
+        for ((case, b) in bodies) {
+            assertTrue("$case deve dichiarare ui: $b", b.contains(""""ui":true"""))
+            assertTrue("$case mantiene continue_on_disconnect: $b",
+                b.contains(""""continue_on_disconnect":true"""))
+            assertFalse("$case non deve mai mandare model: $b", b.contains("model"))
+        }
     }
 
     @Test
