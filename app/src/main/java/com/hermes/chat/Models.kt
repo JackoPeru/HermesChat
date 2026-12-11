@@ -39,6 +39,15 @@ data class SessionRow(
     val active_run: ActiveRunInfo? = null,
 )
 
+/**
+ * Sessioni visibili nella cronologia. I run dei job di fondo (source="cron":
+ * muse-*, watchdog, ecc.) sono sessioni di servizio — girano comunque, ma non
+ * sono chat dell'utente; così come le sessioni vuote (run crashati o di
+ * housekeeping, message_count=0). Le pinned (Bot Chat) restano sempre.
+ */
+fun SessionRow.visibleInHistory(): Boolean =
+    pinned || (source != "cron" && message_count > 0)
+
 /** Run vivo sulla sessione: status non terminale (queued/running/…= vivo). */
 @Serializable
 data class ActiveRunInfo(val run_id: String = "", val status: String = "", val started_at: Double = 0.0)

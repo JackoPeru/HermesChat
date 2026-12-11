@@ -75,7 +75,10 @@ class GatewayClient(config: AppConfig) {
             "limit" to limit.toString(), "offset" to offset.toString(),
             "include_children" to "false",
         )))).build())
+        // Il hub non ha un exclude_sources: le sessioni di servizio (cron, vuote)
+        // si scartano qui. Il filtro è visibleInHistory() in Models.kt.
         ApiJson.json.decodeFromString(SessionsPage.serializer(), body).data
+            .filter { it.visibleInHistory() }
     }
 
     suspend fun createSession(title: String): SessionRow = withContext(Dispatchers.IO) {

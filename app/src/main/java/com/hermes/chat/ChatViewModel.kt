@@ -441,7 +441,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // SharedPreferences + JSON sulla Main: con liste grandi è jank/ANR a freddo.
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadSessions() }
-            cached?.let { _sessions.value = it }
+            // Il cache può contenere liste prese da versioni senza filtro: ripulito anche qui.
+            cached?.let { _sessions.value = it.filter { r -> r.visibleInHistory() } }
             refreshSessions()
             loadBots()
         }
