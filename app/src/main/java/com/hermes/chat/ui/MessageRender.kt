@@ -751,7 +751,9 @@ private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
                 "apri",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { runCatching { uriHandler.openUri(url) } }.padding(8.dp),
+                // Token in query: il browser non ha il Bearer header, e il
+                // gateway risponde 401 all'URL plain (verificato 2026-12-13).
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri(client.mediaUrlWithToken(rawPath)) } }.padding(8.dp),
             )
         }
     }
