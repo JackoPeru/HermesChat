@@ -1,11 +1,11 @@
 {
-  "versionCode": 152,
-  "versionName": "0.1.0-gh152",
-  "tagName": "hermeschat-152",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-152/HermesChat-152.apk",
+  "versionCode": 153,
+  "versionName": "0.1.0-gh153",
+  "tagName": "hermeschat-153",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-153/HermesChat-153.apk",
   "assetSize": 5180650,
-  "sha256": "e0c9ed72e114c39eac8be5e1e8bd967cc7969fc92ba1f544f1233ec5f225319e",
-  "signature": "MEQCIDp0pA9Y6E9d5HS/jY8aTLY5qxEOd4PclevJAsNFaPPzAiAX4AVth6MjbGTZRX6egHrAW9qIaCvzLu5Qnx5IVxiWXw==",
-  "publishedAt": "2026-12-12T23:20:27Z",
-  "notes": ["fix: never a mute black canvas — viewer loading/error states + software bitmaps"]
+  "sha256": "622d9f7049a8865b5ac55586e3236e94232630553f09040aa118121cd9e127e3",
+  "signature": "MEYCIQCaE6oFQhc8VGvzbAoXQKON6wpGUaUSPxG2rwBaipr9IQIhAIOogmwXIT/GrgYtGqlC1Vou2J/CW76ns0vWfjrI8BYB",
+  "publishedAt": "2026-12-12T23:24:46Z",
+  "notes": ["fix: 'apri' on file cards carries the token — plain /v1/media URL 401s in the browser (verified live 2026-12-13)"]
 }
