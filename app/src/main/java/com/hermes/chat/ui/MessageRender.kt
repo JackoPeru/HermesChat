@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -691,13 +692,41 @@ private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
     val name = rawPath.substringAfterLast('/')
     val ext = name.substringAfterLast('.', "").lowercase()
     if (ext in IMAGE_EXT) {
-        AsyncImage(
+        // SubcomposeAsyncImage: se il media non si decodifica (404, formato
+        // esotico, file marcio) la card NON resta un riquadro muto — diventa la
+        // riga file con "apri" (URL col token), come i non-immagine.
+        coil.compose.SubcomposeAsyncImage(
             model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                 .data(url)
                 .headers(okhttp3.Headers.headersOf("Authorization", client.authHeaderValue()))
                 .crossfade(true)
                 .build(),
             contentDescription = name,
+            loading = { Box(Modifier.fillMaxSize().background(Color(0x22FFFFFF))) },
+            error = {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "apri",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable { runCatching { uriHandler.openUri(client.mediaUrlWithToken(rawPath)) } }
+                            .padding(8.dp),
+                    )
+                }
+            },
             modifier = Modifier
                 .padding(vertical = 6.dp)
                 .widthIn(max = 360.dp)
@@ -753,10 +782,20 @@ private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString
  * Pinch per zoomare (1x..8x), pan quando zoomata, tap/Indietro per chiudere.
  * Il modello è ricostruito da attachmentImageModel + mediaUrl: l'unico stato
  * che viaggia è la stringa raw dell'immagine (data URL o /v1/media/ relativo).
+ *
+ * Hardening "mai canva nero muto" (2026-12-13):
+ * - allowHardware(false): bitmap software, nessun limite di texture GPU —
+ *   immagini molto grandi (oltre i 4096 px dei bitmap hardware) renderizzano.
+ * - Spinner mentre decodifica: un'immagine lenta non è un riquadro nero.
+ * - Stato d'errore esplicito con "Riprova" e "Apri nel browser" (URL col
+ *   token in query, il gateway lo accetta): qualunque cosa succeda al media,
+ *   l'utente ha sempre un'azione visibile, mai uno schermo nero interattivo
+ *   e incomprensibile.
  */
 @Composable
 fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
     val gateway = LocalGatewayClient.current
+    val uriHandler = LocalUriHandler.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -764,6 +803,9 @@ fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
         var scale by remember { mutableStateOf(1f) }
         var transX by remember { mutableStateOf(0f) }
         var transY by remember { mutableStateOf(0f) }
+        // Nonce del "Riprova": entra nella memory cache key del request, così
+        // un tentativo fallito non resta appiccicato e il reload parte davvero.
+        var attempt by remember(rawUrl) { mutableStateOf(0) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -782,14 +824,69 @@ fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
                     })
                 },
         ) {
-            AsyncImage(
+            coil.compose.SubcomposeAsyncImage(
                 model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                     .data(attachmentImageModel(gateway?.mediaUrl(rawUrl) ?: rawUrl))
-                    .apply { gateway?.let { headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue())) } }
+                    .apply {
+                        gateway?.let { headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue())) }
+                        allowHardware(false)
+                        setParameter("attempt", attempt)
+                    }
                     .build(),
                 contentDescription = "immagine a schermo intero",
                 alignment = Alignment.Center,
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                loading = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color.White.copy(alpha = 0.65f), strokeWidth = 2.dp)
+                    }
+                },
+                error = {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            "Immagine non caricabile",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                        )
+                        val fname = rawUrl.substringAfterLast('/').substringBefore('?')
+                        if (fname.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                fname,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.6f),
+                            )
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Row {
+                            Text(
+                                "Riprova",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { attempt++ }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Apri nel browser",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        runCatching { uriHandler.openUri(gateway?.mediaUrlWithToken(rawUrl) ?: rawUrl) }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer(alpha = 1f, scaleX = scale, scaleY = scale, translationX = transX, translationY = transY),
