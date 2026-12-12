@@ -1,11 +1,11 @@
 {
-  "versionCode": 151,
-  "versionName": "0.1.0-gh151",
-  "tagName": "hermeschat-151",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-151/HermesChat-151.apk",
-  "assetSize": 5164266,
-  "sha256": "7f27677c2279dc5df34db6b4cad6ba3d3490698da0fb2cd54efc979ac25db8cb",
-  "signature": "MEUCIQDaNMhoVerHLx5V57kX2+QuVox23VSRdxqKd9lJ9dLbtQIgQsngPeJtuQlx4hpjHcDH8ZcXHwcmQlZwBuz7pj4qpjI=",
-  "publishedAt": "2026-12-11T22:53:17Z",
-  "notes": ["hide service sessions from history: filter cron job runs and empty sessions (visibleInHistory)"]
+  "versionCode": 152,
+  "versionName": "0.1.0-gh152",
+  "tagName": "hermeschat-152",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-152/HermesChat-152.apk",
+  "assetSize": 5180650,
+  "sha256": "e0c9ed72e114c39eac8be5e1e8bd967cc7969fc92ba1f544f1233ec5f225319e",
+  "signature": "MEQCIDp0pA9Y6E9d5HS/jY8aTLY5qxEOd4PclevJAsNFaPPzAiAX4AVth6MjbGTZRX6egHrAW9qIaCvzLu5Qnx5IVxiWXw==",
+  "publishedAt": "2026-12-12T23:20:27Z",
+  "notes": ["fix: never a mute black canvas — viewer loading/error states + software bitmaps"]
 }
