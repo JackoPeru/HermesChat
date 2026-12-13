@@ -670,6 +670,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             }
             LinkAttackResult(runId, kind, target, startTs, error = message, finished = true)
         }
+        // Il gateway può emettere attack.completed PRIMA di rispondere HTTP:
+        // se il frame ha già chiuso la card, la nota la emette lì e questa
+        // via unisce e tace (merge idempotente).
+        val alreadySettledByFrame = _ui.value.attackResults
+            .firstOrNull { it.runId == runId }?.finished == true
         _ui.update { s ->
             s.copy(
                 attackResults = mergeAttackCompleted(s.attackResults, settled),
@@ -679,7 +684,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         persistAttackHistory()
         if (settled.error != null) {
             attackNote("attack $kind su $target: ${settled.error}")
-        } else {
+        } else if (!alreadySettledByFrame) {
             attackNote(
                 "attack $kind su $target: ${settled.lines.size} righe" +
                     (if (settled.truncated) " (troncate a $ATTACK_MAX_LINES)" else "") +
