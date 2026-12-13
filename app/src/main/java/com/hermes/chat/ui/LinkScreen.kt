@@ -65,13 +65,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hermes.chat.link.ATTACK_MAX_LINES
+import com.hermes.chat.link.ATTACK_MAX_RUNS
 import com.hermes.chat.link.LinkApproval
+import com.hermes.chat.link.LinkAttackResult
 import com.hermes.chat.link.LinkKeyguardService
 import com.hermes.chat.link.LinkUiState
 import com.hermes.chat.link.LinkSessionState
 import com.hermes.chat.link.LinkTimelineKind
 import com.hermes.chat.link.LinkViewModel
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -344,8 +350,12 @@ fun LinkScreen(onBack: () -> Unit) {
  * zero dialoghi per op finché il profilo del gateway è attivo. Il conto alla
  * rovescia è calcolato sull'unica fonte di verità disponibile lato telefono
  * (expires_in_s assolutizzato alla risposta); la revoca vera la conferma il
- * gateway. I risultati delle attack run arrivano nella timeline via
- * evt attack.completed.
+ * gateway.
+ *
+ * Sotto il consenso c'è la modalità controller: una command bar (target + kind +
+ * args) e la sottosezione "Risultati attacco", una card per run dalla più
+ * recente. I dati delle card sono SOLO ciò che il gateway ha mandato: una run
+ * fallita o interrotta si vede come tale, non sparisce.
  */
 @Composable
 private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
@@ -354,6 +364,21 @@ private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
             // Configurabile SEMPRE, non solo a sessione attiva: si imposta di
             // giorno e lavora di notte.
             AutoGrantBlock(state, vm)
+
+            if (state.consentRequired) {
+                // 428: i rinnovi sono finiti. Nessun retry automatico finché
+                // l'utente non concede di nuovo (è il pulsante qui sotto).
+                Text(
+                    "Serve un nuovo consenso: il gateway ha esaurito i rinnovi del profilo " +
+                        "(428 approval_required). I grant automatici restano fermi finché non " +
+                        "concedi di nuovo il profilo attacco.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             if (state.session != LinkSessionState.ACTIVE) {
                 Text(
                     "Richiede una sessione Link attiva: il profilo pre-autorizzato " +
@@ -361,91 +386,350 @@ private fun AttackSection(state: LinkUiState, vm: LinkViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                return@Column
-            }
-            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            val live = state.liveAttackProfiles(nowMs)
-            if (live.isNotEmpty()) {
-                // ticker 1s SOLO mentre c'è un profilo attivo: nessun lavoro inutile
-                LaunchedEffect(live.size) {
-                    while (true) {
-                        delay(1000)
-                        nowMs = System.currentTimeMillis()
-                    }
-                }
-                live.forEach { p ->
-                    val remainS = ((p.expiresAtMs - nowMs) / 1000).coerceAtLeast(0)
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Profilo attivo: ${p.scopes.joinToString(", ")}",
-                                style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "TTL residuo %02d:%02d · ${p.id}".format(remainS / 60, remainS % 60),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(onClick = { vm.renewAttack(p.id) },
-                            enabled = remainS > 0) { Text("Rinnova") }
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { vm.revokeAttack(p.id) },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text("Revoca") }
-                    }
-                }
             } else {
-                Text(
-                    "Un solo dialogo di conferma, poi ops eseguite senza approvazioni " +
-                        "per ${LinkViewModel.ATTACK_TTL_S / 60} minuti (rinnovabile " +
-                        "esplicitamente). Scope concessi: " +
-                        "${LinkViewModel.ATTACK_SCOPES.joinToString(", ")}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-                var confirm by remember { mutableStateOf(false) }
-                Button(onClick = { confirm = true }) { Text("Avvia sessione attacco") }
-                if (confirm) {
-                    AlertDialog(
-                        onDismissRequest = { confirm = false },
-                        title = { Text("Profilo attacco") },
-                        text = {
-                            Column {
-                                Text("Concedi all'agente, per " +
-                                    "${LinkViewModel.ATTACK_TTL_S / 60} minuti e SOLO " +
-                                    "su questa sessione:")
-                                Spacer(Modifier.height(8.dp))
-                                LinkViewModel.ATTACK_SCOPES.forEach {
-                                    Text("• $it", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Spacer(Modifier.height(8.dp))
+                val live = state.liveAttackProfiles(nowMs)
+                if (live.isNotEmpty()) {
+                    // ticker 1s SOLO mentre c'è un profilo attivo: nessun lavoro inutile
+                    LaunchedEffect(live.size) {
+                        while (true) {
+                            delay(1000)
+                            nowMs = System.currentTimeMillis()
+                        }
+                    }
+                    live.forEach { p ->
+                        val remainS = ((p.expiresAtMs - nowMs) / 1000).coerceAtLeast(0)
+                        val renewalsLeft = p.renewalsRemaining()
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Profilo attivo: ${p.scopes.joinToString(", ")}",
+                                    style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "Nessun accesso a file e credenziali; revocabile " +
-                                        "sempre da qui.",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    "TTL residuo %02d:%02d · ${p.id}".format(remainS / 60, remainS % 60),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                // Dato del gateway (list_profiles.renewals): il
+                                // limite è lì, non una nostra invenzione.
+                                Text(
+                                    "rinnovi residui: " + (renewalsLeft?.toString()
+                                        ?: "non dichiarati dal gateway"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (renewalsLeft == 0) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                        },
-                        confirmButton = {
-                            Button(onClick = {
-                                confirm = false
-                                vm.startAttack()
-                            }) { Text("Concedi") }
-                        },
-                        dismissButton = {
-                            OutlinedButton(onClick = { confirm = false }) { Text("Annulla") }
-                        },
+                            OutlinedButton(
+                                onClick = { vm.renewAttack(p.id) },
+                                // Rinnovare oltre il limite è un 428 certo: il
+                                // pulsante lo dice prima del tap.
+                                enabled = remainS > 0 && (renewalsLeft == null || renewalsLeft > 0),
+                            ) {
+                                Text(if (renewalsLeft != null) "Rinnova ($renewalsLeft)" else "Rinnova")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { vm.revokeAttack(p.id) },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text("Revoca") }
+                        }
+                    }
+                } else {
+                    Text(
+                        "Un solo dialogo di conferma, poi ops eseguite senza approvazioni " +
+                            "per ${LinkViewModel.ATTACK_TTL_S / 60} minuti (rinnovabile " +
+                            "esplicitamente). Scope concessi: " +
+                            "${LinkViewModel.ATTACK_SCOPES.joinToString(", ")}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    var confirm by remember { mutableStateOf(false) }
+                    Button(onClick = { confirm = true }) { Text("Avvia sessione attacco") }
+                    if (confirm) {
+                        AlertDialog(
+                            onDismissRequest = { confirm = false },
+                            title = { Text("Profilo attacco") },
+                            text = {
+                                Column {
+                                    Text("Concedi all'agente, per " +
+                                        "${LinkViewModel.ATTACK_TTL_S / 60} minuti e SOLO " +
+                                        "su questa sessione:")
+                                    Spacer(Modifier.height(8.dp))
+                                    LinkViewModel.ATTACK_SCOPES.forEach {
+                                        Text("• $it", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Nessun accesso a file e credenziali; revocabile " +
+                                            "sempre da qui.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    confirm = false
+                                    vm.startAttack()
+                                }) { Text("Concedi") }
+                            },
+                            dismissButton = {
+                                OutlinedButton(onClick = { confirm = false }) { Text("Annulla") }
+                            },
+                        )
+                    }
+                }
+                AttackCommandBar(state, vm, canRun = state.canRunAttacks(nowMs))
+            }
+            // I risultati restano visibili anche a sessione chiusa: sono il
+            // lavoro fatto, non lo stato della connessione.
+            AttackResultsSection(state)
+        }
+    }
+}
+
+/**
+ * Command bar dell'attacco: target, kind (chip), args del caso. Il pulsante è
+ * abilitato solo con sessione ACTIVE e profilo live — è l'unica condizione in
+ * cui il gateway eseguirebbe la run.
+ */
+@Composable
+private fun AttackCommandBar(state: LinkUiState, vm: LinkViewModel, canRun: Boolean) {
+    var target by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("scan_ports") }
+    var ports by remember { mutableStateOf("") }
+    var fmt by remember { mutableStateOf("") }
+
+    Spacer(Modifier.height(14.dp))
+    Text("Esegui un attacco", style = MaterialTheme.typography.bodyMedium)
+    Text(
+        "La run gira sul gateway: il telefono è solo controller. Più target " +
+            "separati da virgola partono in parallelo (3 alla volta), uno per card.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AttackKind.entries.forEach { k ->
+            WindowChip(k.label, kind == k.wire) { kind = k.wire }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = target, onValueChange = { target = it },
+        label = { Text(if (kind == "decode") "Valore da decodificare" else "Target") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (kind == "scan_ports") {
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = ports, onValueChange = { ports = it },
+            label = { Text("Porte (vuoto = tutte, es. 22-80,443)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (kind == "decode") {
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = fmt, onValueChange = { fmt = it },
+            label = { Text("Formato (vuoto = auto; jwt, base64, hex, rot13)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = {
+                val targets = target.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+                val args = when (kind) {
+                    "scan_ports" -> mapOf("ports" to ports.ifBlank { "-" })
+                    "decode" -> mapOf("fmt" to fmt.ifBlank { "auto" })
+                    else -> emptyMap()
+                }
+                if (targets.size > 1) vm.launchAttacks(kind, targets, args)
+                else targets.firstOrNull()?.let { vm.launchAttack(kind, it, args) }
+            },
+            // Solo con sessione eseguibile E profilo live: è la stessa regola
+            // verificata nel ViewModel, non un ornamento.
+            enabled = canRun && target.isNotBlank(),
+        ) { Text("Esegui") }
+        if (!canRun) {
+            Text("richiede sessione attiva e profilo attacco concesso",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (state.runningRunIds.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        state.attackResults
+            .filter { it.runId in state.runningRunIds }
+            .forEach { run ->
+                Text(
+                    "in esecuzione… ${run.kind} ${run.target.ifBlank { "—" }} (${run.runId})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+    }
+}
+
+/**
+ * Sottosezione risultati: una card per run, dalla più recente. Stato vuoto
+ * onesto: niente run = lo diciamo, non mostriamo una tabella finta.
+ */
+@Composable
+private fun AttackResultsSection(state: LinkUiState) {
+    Spacer(Modifier.height(16.dp))
+    Text("Risultati attacco", style = MaterialTheme.typography.bodyMedium)
+    if (state.attackNotes.isNotEmpty()) {
+        Column(Modifier.padding(top = 4.dp)) {
+            state.attackNotes.asReversed().forEach { note ->
+                Text(
+                    "${TIME_FMT.format(Date(note.tsMs))} · ${note.text}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (state.attackResults.isEmpty()) {
+        Text(
+            "Nessuna run eseguita da questo telefono. Qui compaiono i risultati " +
+                "delle run eseguite (ultimi $ATTACK_MAX_RUNS conservati su questo " +
+                "dispositivo: non è un backup, è il lavoro della sessione).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        return
+    }
+    state.attackResults.asReversed().forEach { run -> AttackResultCard(run) }
+}
+
+@Composable
+private fun AttackResultCard(run: LinkAttackResult) {
+    var expanded by remember(run.runId) { mutableStateOf(false) }
+    Surface(
+        // Surface(onClick=…), non Modifier.clickable: il node deve restare
+        // raggiungibile ai tap remoti degli agenti (vedi WindowChip).
+        onClick = { expanded = !expanded },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(run.kind, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    runBadge(run),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        run.error != null || run.interrupted -> MaterialTheme.colorScheme.error
+                        run.isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            Text(
+                buildString {
+                    append(TIME_FMT.format(Date(run.startTs)))
+                    append(" · ")
+                    append(run.target.ifBlank { "—" })
+                    append(" · ${run.lines.size} righe")
+                    run.durationMs?.let { append(" · $it ms") }
+                    append(" · run ${run.runId}")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            run.error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            if (expanded) {
+                if (run.lines.isEmpty()) {
+                    Text(
+                        "Nessuna riga restituita dal gateway.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                } else {
+                    Column(
+                        Modifier.padding(top = 6.dp).heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        run.lines.forEach { line ->
+                            Text(attackLineText(run.kind, line),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        if (run.truncated) {
+                            Text(
+                                "elenco troncato a $ATTACK_MAX_LINES righe dal gateway",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun runBadge(run: LinkAttackResult): String = when {
+    run.isRunning -> "in esecuzione…"
+    run.interrupted -> "interrotta (stop locale)"
+    run.error != null -> "errore"
+    run.truncated -> "troncata"
+    else -> "completata"
+}
+
+/**
+ * Rendering per kind delle righe del gateway: porte aperte per lo scan,
+ * status+header per la probe, testo per i decoder. Una riga che non ha la forma
+ * attesa viene mostrata COME È (JSON compatto), non scartata né "interpretata".
+ */
+private fun attackLineText(kind: String, line: JsonElement): String {
+    val o = line as? JsonObject ?: return line.toString().take(500)
+    fun str(key: String): String? = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    fun num(key: String): String? = (o[key] as? JsonPrimitive)?.content
+    return when (kind) {
+        "scan_ports" -> {
+            val port = num("port") ?: "?"
+            val proto = num("proto") ?: "tcp"
+            val state = num("state") ?: "?"
+            val service = str("service")
+            "$port/$proto $state" + (if (service.isNullOrEmpty()) "" else "  $service")
+        }
+        "http_probe" -> {
+            val headers = (o["headers"] as? JsonObject)
+                ?.entries?.joinToString(" · ") { "${it.key}: ${(it.value as? JsonPrimitive)?.content ?: it.value}" }
+            "HTTP ${num("status") ?: "?"} ${str("url") ?: "—"}" +
+                (if (headers.isNullOrEmpty()) "" else "  ·  $headers") +
+                (num("bytes_read")?.let { "  ·  ${it} bytes" } ?: "")
+        }
+        "decode" -> "${str("fmt") ?: "fmt?"}: ${str("text") ?: o.toString().take(500)}"
+        else -> o.toString().take(500)
+    }
+}
+
+/** Kind come li chiama il gateway + etichetta corta per la UI. */
+private enum class AttackKind(val wire: String, val label: String) {
+    SCAN("scan_ports", "scan porte"),
+    PROBE("http_probe", "http probe"),
+    DECODE("decode", "decode"),
 }
 
 // ---------------------------------------------------- grant automatici --

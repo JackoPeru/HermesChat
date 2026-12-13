@@ -31,6 +31,9 @@ enum class HlkOp(val wire: String) {
     FILES_WRITE("files_write"), NETWORK_INFO("network_info"), APPS("apps"),
     REQUEST_PERMISSION("request_permission"), DISCONNECT("disconnect"),
     CANCEL("cancel"), HEARTBEAT("heartbeat"), UNLOCK("unlock"),
+    // Concessione/revoca del profilo attack direttamente sul transport: il telefono
+    // è il punto di mediazione e il gateway le accetta come req (protocol.OPS).
+    PROFILE_GRANT("profile_grant"), PROFILE_REVOKE("profile_revoke"),
 }
 
 enum class HlkCap(val wire: String) {

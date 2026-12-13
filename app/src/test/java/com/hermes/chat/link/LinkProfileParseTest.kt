@@ -48,6 +48,19 @@ class LinkProfileParseTest {
     }
 
     @Test
+    fun `renewals arriva dal gateway quando c'e, altrove e null non zero`() {
+        val payload = obj(
+            """{"profiles":[
+               {"profile_id":"ap-a","scopes":["network.read"],"expires_in_s":300.0,"renewals":2},
+               {"profile_id":"ap-b","scopes":["network.read"],"expires_in_s":300.0}]}""",
+        )
+        val out = parseProfiles(payload, nowMs = 0L)
+        assertEquals(2, out[0].renewals)
+        assertEquals(null, out[1].renewals) // non dichiarato: la UI dirà "non dichiarato"
+        assertEquals(0, out[0].renewalsRemaining())
+    }
+
+    @Test
     fun `payload vuoto o malformato produce lista vuota, mai errori`() {
         assertTrue(parseProfiles(obj("""{"profiles":[]}"""), 0L).isEmpty())
         assertTrue(parseProfiles(obj("""{}"""), 0L).isEmpty())

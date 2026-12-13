@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -48,6 +49,20 @@ class LinkRepository(
         .connectTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_S, TimeUnit.SECONDS)
         .build()
+
+    /**
+     * Client DEDICATO alla sola attack_run: uno scan nmap può legittimamente
+     * durare minuti (HARD_TIMEOUT_S = 60 nel gateway), i 10 s di READ_TIMEOUT_S
+     * delle altre route la ucciderebbero a metà. newBuilder() condivide pool e
+     * dispatcher, non è un secondo stack di connessioni; le altre route restano
+     * con i loro 10 s.
+     */
+    private val attackHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .callTimeout(ATTACK_CALL_TIMEOUT_S, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS) // nessun timeout di read: comanda callTimeout
+            .build()
+    }
 
     // ------------------------------------------------------------- storage --
 
@@ -146,6 +161,46 @@ class LinkRepository(
         JsonObject(linkedMapOf("conversation_id" to JsonPrimitive(conversationId()))),
     )
 
+    // ------------------------------------------------ attack run (controller) --
+
+    /**
+     * POST /v1/link/attack_run {sid, kind, target, args, run_id} →
+     * `{ok:true, lines[], truncated, duration_ms?}` (o `{error:{code,message}}`).
+     *
+     * Il routing è per `sid`: è la sessione viva quella che porta level e grant,
+     * e il gateway risolve un sid esplicito anche per una conversazione diversa
+     * (test gateway `test_attack_run_by_sid_from_other_conversation`). La run
+     * esegue SUL gateway: qui aspettiamo solo la pagina di righe, con il timeout
+     * dedicato di [ATTACK_CALL_TIMEOUT_S] — gli unici 70 s del modulo.
+     *
+     * `runId` è generato dal client ([newAttackRunId]) ed è l'ancora di
+     * correlazione dei frame `attack.partial`/`attack.completed` che arrivano
+     * sul WS: per questo è un parametro, non un campo derivato dalla risposta.
+     * Gli errori HTTP del gateway (400/403/404/428/504) restano
+     * [LinkApiException]: è il chiamante a trasformarli in una card con `error`.
+     */
+    suspend fun attackRun(
+        sid: String,
+        kind: String,
+        target: String,
+        args: Map<String, String>,
+        runId: String,
+        startTs: Long = System.currentTimeMillis(),
+    ): LinkAttackResult {
+        require(ATTACK_RUN_ID_RE.matches(runId)) {
+            "run_id non conforme a [A-Za-z0-9._:-]{1,128}"
+        }
+        val body = JsonObject(linkedMapOf<String, JsonElement>(
+            "sid" to JsonPrimitive(sid),
+            "kind" to JsonPrimitive(kind),
+            "target" to JsonPrimitive(target),
+            "run_id" to JsonPrimitive(runId),
+            "args" to JsonObject(args.mapValues { JsonPrimitive(it.value) }),
+        ))
+        val resp = postWith(attackHttp, "v1/link/attack_run", body)
+        return parseAttackResult(resp, runId, kind, target, startTs)
+    }
+
     // -------------------------------------------- profili attack (modalità attacco) --
 
     /**
@@ -161,27 +216,38 @@ class LinkRepository(
         val pid = (resp["profile_id"] as? JsonPrimitive)?.content
             ?: throw LinkApiException(0, "grant profilo senza profile_id dal gateway")
         val remaining = (resp["expires_in_s"] as? JsonPrimitive)?.doubleOrNull ?: ttlS.toDouble()
-        return LinkActiveProfile(pid, scopes, System.currentTimeMillis() + (remaining * 1000).toLong())
+        // Un grant appena fatto ha zero rinnovi usati: è un dato del protocollo,
+        // non una stima (il conteggio lo tiene il gateway, lo legge list_profiles).
+        return LinkActiveProfile(pid, scopes, System.currentTimeMillis() + (remaining * 1000).toLong(), 0)
     }
 
-    /** POST /v1/link/sessions/{sid}/profile/{pid}/renew: solo su richiesta esplicita. */
-    suspend fun renewProfile(sid: String, profileId: String): LinkActiveProfile {
+    /**
+     * POST /v1/link/sessions/{sid}/profile/{pid}/renew: solo su richiesta
+     * esplicita. Gli SCOPE li porta il chiamante (lo stato ViewModel, cioè ciò
+     * che il gateway ha attestato su questa sessione): qui NON si prende mai una
+     * cache interna — era il bug: renew con scope vuoti produceva un profilo che
+     * non copriva più nessuna op, e il loop automatico ne chiedeva un secondo
+     * grant con un secondo consenso.
+     *
+     * Un 428 `approval_required` (rinnovi finiti) arriva come [LinkApiException]
+     * con httpCode 428: è il chiamante a decidere il "serve un nuovo consenso".
+     */
+    suspend fun renewProfile(
+        sid: String,
+        profileId: String,
+        scopes: List<String>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): LinkActiveProfile {
         val resp = post("v1/link/sessions/$sid/profile/$profileId/renew", JsonObject(emptyMap()))
         val remaining = (resp["expires_in_s"] as? JsonPrimitive)?.doubleOrNull
             ?: throw LinkApiException(0, "renew senza expires_in_s dal gateway")
-        val scopes = (profilesCache[sid] ?: emptyList()).firstOrNull { it.id == profileId }?.scopes
-            ?: emptyList()
-        return LinkActiveProfile(profileId, scopes, System.currentTimeMillis() + (remaining * 1000).toLong())
+        val renewals = (resp["renewals"] as? JsonPrimitive)?.longOrNull?.toInt()
+        return LinkActiveProfile(profileId, scopes, nowMs + (remaining * 1000).toLong(), renewals)
     }
-
-    /** Cache ultimo elenco profili letto per sid: serve solo a conservare gli
-     * scope nel refresh locale, non è mai fonte di verità sulla scadenza. */
-    private val profilesCache = java.util.concurrent.ConcurrentHashMap<String, List<LinkActiveProfile>>()
 
     /** GET /v1/link/sessions/{sid}/profile: solo profili attivi attestati. */
     suspend fun profiles(sid: String): List<LinkActiveProfile> =
         parseProfiles(get("v1/link/sessions/$sid/profile"), System.currentTimeMillis())
-            .also { profilesCache[sid] = it }
 
     /** DELETE /v1/link/sessions/{sid}/profile/{pid}: revoca esplicita, immediata. */
     suspend fun revokeProfile(sid: String, profileId: String): Boolean =
@@ -192,23 +258,27 @@ class LinkRepository(
             .url(baseUrl(path).build())
             .header("Authorization", "Bearer ${bearer()}")
             .delete().build()
-        execute(request)
+        execute(http, request)
     }
 
     private suspend fun get(path: String): JsonObject = withContext(Dispatchers.IO) {
         val url = baseUrl(path).addQueryParameter("conversation_id", conversationId()).build()
         val request = Request.Builder().url(url).header("Authorization", "Bearer ${bearer()}").get().build()
-        execute(request)
+        execute(http, request)
     }
 
-    private suspend fun post(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(baseUrl(path).build())
-            .header("Authorization", "Bearer ${bearer()}")
-            .post(body.toString().toRequestBody(JSON_MT)) // body HTTP, non envelope HLK: niente Hlk.encode
-            .build()
-        execute(request)
-    }
+    private suspend fun post(path: String, body: JsonObject): JsonObject =
+        postWith(http, path, body)
+
+    private suspend fun postWith(client: OkHttpClient, path: String, body: JsonObject): JsonObject =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(baseUrl(path).build())
+                .header("Authorization", "Bearer ${bearer()}")
+                .post(body.toString().toRequestBody(JSON_MT)) // body HTTP, non envelope HLK: niente Hlk.encode
+                .build()
+            execute(client, request)
+        }
 
     private fun baseUrl(path: String): okhttp3.HttpUrl.Builder {
         val stored = linkUrl()
@@ -222,8 +292,8 @@ class LinkRepository(
         }
     }
 
-    private fun execute(request: Request): JsonObject =
-        http.newCall(request).execute().use { resp ->
+    private fun execute(client: OkHttpClient, request: Request): JsonObject =
+        client.newCall(request).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 // Mai la chiave nel messaggio: solo codice HTTP ed eventuale errore
@@ -248,6 +318,9 @@ class LinkRepository(
         private val JSON_MT = "application/json; charset=utf-8".toMediaType()
         const val CONNECT_TIMEOUT_S = 10L
         const val READ_TIMEOUT_S = 10L
+        /** Solo attack_run: il gateway può stare al lavoro 60 s (HARD_TIMEOUT_S)
+         *  e lo scan di una rete intera non si uccide a 10 s. */
+        const val ATTACK_CALL_TIMEOUT_S = 70L
     }
 }
 
@@ -256,6 +329,11 @@ class LinkRepository(
  * `{"profiles":[{"profile_id","scopes":[…],"expires_in_s","renewals"}]}`.
  * Funzione pura con `nowMs` iniettato: testabile in JVM senza orologi reali.
  * Elementi senza id → saltati (mai inventati).
+ *
+ * `renewals` è il conteggio dei rinnovi già fatti: il gateway lo restituisce e
+ * prima lo buttiamo via, per cui il pulsante "Rinnova" non diceva QUANTI ne
+ * restano (il limite è PROFILE_MAX_RENEWALS del gateway). Assente ⇒ null, e la
+ * UI lo dichiara come "non dichiarato", mai come 0.
  */
 internal fun parseProfiles(obj: JsonObject, nowMs: Long): List<LinkActiveProfile> =
     ((obj["profiles"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { e ->
@@ -265,5 +343,6 @@ internal fun parseProfiles(obj: JsonObject, nowMs: Long): List<LinkActiveProfile
             ?: emptyList()
         val remaining = (o["expires_in_s"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
         if (remaining <= 0.0) return@mapNotNull null // già scaduto per il gateway: non mostriamo vita falsa
-        LinkActiveProfile(pid, scopes, nowMs + (remaining * 1000).toLong())
+        val renewals = (o["renewals"] as? JsonPrimitive)?.longOrNull?.toInt()
+        LinkActiveProfile(pid, scopes, nowMs + (remaining * 1000).toLong(), renewals)
     }

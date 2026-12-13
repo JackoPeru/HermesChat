@@ -97,4 +97,45 @@ class LinkAutoGrantTest {
         assertEquals(LinkAutoGrant.Action.NONE,
             LinkAutoGrant.decide(AutoGrantConfig(true, 0, 7), 2, now, profiles).action)
     }
+
+    @Test
+    fun `dopo un 428 nessun grant e nessun renew finche non c'e consenso nuovo`() {
+        val now = System.currentTimeMillis()
+        val d = LinkAutoGrant.decide(AutoGrantConfig(true, 0, 7), 2, now,
+            profiles = emptyList(), consentRequired = true)
+        assertEquals(LinkAutoGrant.Action.NONE, d.action)
+        val stale = listOf(LinkActiveProfile("ap-1", attack, now + 60_000))
+        assertEquals(LinkAutoGrant.Action.NONE,
+            LinkAutoGrant.decide(AutoGrantConfig(true, 0, 7), 2, now, stale,
+                consentRequired = true).action)
+    }
+
+    @Test
+    fun `il 428 si riconosce dal codice http o dall hint del transport`() {
+        assertTrue(LinkAutoGrant.isConsentRequired(428, null))
+        assertTrue(LinkAutoGrant.isConsentRequired(0, "approval_required"))
+        assertEquals(false, LinkAutoGrant.isConsentRequired(500, null))
+        assertEquals(false, LinkAutoGrant.isConsentRequired(500, "device_unreachable"))
+    }
+
+    @Test
+    fun `profilo con rinnovi esauriti non viene rinnovato: tocca un nuovo consenso`() {
+        val now = System.currentTimeMillis()
+        val exhausted = listOf(LinkActiveProfile("ap-1", attack, now + 60_000,
+            renewals = PROFILE_MAX_RENEWALS))
+        val d = LinkAutoGrant.decide(AutoGrantConfig(true, 0, 7), 2, now, exhausted)
+        assertEquals(LinkAutoGrant.Action.NONE, d.action)
+        assertEquals("ap-1", d.profileId) // segnala QUALE profilo è a esaurimento
+        // Con rinnovi ancora disponibili il renew normale vale.
+        val ok = listOf(LinkActiveProfile("ap-2", attack, now + 60_000, renewals = 0))
+        assertEquals(LinkAutoGrant.Action.RENEW,
+            LinkAutoGrant.decide(AutoGrantConfig(true, 0, 7), 2, now, ok).action)
+    }
+
+    @Test
+    fun `renewalsRemaining e null quando il gateway non lo dichiara`() {
+        assertEquals(1, LinkActiveProfile("a", attack, 0L, renewals = 1).renewalsRemaining())
+        assertEquals(0, LinkActiveProfile("a", attack, 0L, renewals = 5).renewalsRemaining())
+        assertEquals(null, LinkActiveProfile("a", attack, 0L).renewalsRemaining())
+    }
 }

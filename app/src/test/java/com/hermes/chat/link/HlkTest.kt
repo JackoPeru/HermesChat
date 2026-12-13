@@ -43,6 +43,16 @@ class HlkTest {
     }
 
     @Test
+    fun profileGrantRevokeOpsRoundTrip() {
+        // Grant/revoca del profilo attack sul transport: il gateway li accetta
+        // come req (protocol.OPS); il codec deve ammetterli, non rifiutarli.
+        for (op in listOf(HlkOp.PROFILE_GRANT, HlkOp.PROFILE_REVOKE)) {
+            val decoded = Hlk.decode(Hlk.encode(sample(HlkType.REQ, op = op)))
+            assertEquals(op, decoded.op)
+        }
+    }
+
+    @Test
     fun encodeOmitsAbsentOptionals() {
         val raw = Hlk.encode(sample(HlkType.HB, op = null))
         assertFalse("seq assente non deve comparire", listOf("\"ok\"", "\"result\"", "\"error\"")
