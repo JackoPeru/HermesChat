@@ -11,10 +11,10 @@
         <domain includeSubdomains="false">10.0.2.2</domain>
         <!-- Device senza Tailscale (es. Meta Quest): hub raggiungibile sulla LAN di casa.
              OkHttp valuta il cleartext sull'hostname: gli IP literali matchano solo le
-             entry domain (meccanismo già usato per 10.0.2.2 in emulator), il <cidr> da
-             solo non basta. 192.168.1.6 = eno1 statico del server Hermes. -->
+             entry domain (meccanismo già usato per 10.0.2.2 in emulator), un <cidr> da
+             solo non basta. 192.168.1.6 = eno1 statico del server Hermes: l'unica IP
+             usata davvero, per questo qui non c'è una rete intera. -->
         <domain includeSubdomains="false">192.168.1.6</domain>
-        <cidr>192.168.1.0/24</cidr>
     </domain-config>
     <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

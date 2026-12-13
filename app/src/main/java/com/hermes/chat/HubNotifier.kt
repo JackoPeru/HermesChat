@@ -71,6 +71,11 @@ object HubNotifier {
         )
     }
 
+    /** Annulla il poll a app chiusa (toggle "Avvisi dei bot" spento). */
+    fun cancel(context: Context) {
+        runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME) }
+    }
+
     /**
      * Scarica gli item non letti e notifica quelli nuovi. Il client viene fornito
      * dal chiamante: runtime condiviso per il loop in-app, client proprio per il worker.

@@ -186,7 +186,9 @@ fun SetupScreen(app: HermesChatApp) {
                             if (!client.health()) {
                                 "Gateway non raggiungibile: controlla URL e Tailscale."
                             } else {
-                                runCatching { client.listSessions(1) }
+                                // Una riga basta a validare il token: maxTotal=1 non
+                                // segue i cursori (listSessions paginerebbe fino a 500).
+                                runCatching { client.listSessions(limit = 1, maxTotal = 1) }
                                     .onFailure { e -> "Connessione OK ma token rifiutato: ${errorText(e)}" }
                                     .getOrNull()?.let { "OK" }
                             }

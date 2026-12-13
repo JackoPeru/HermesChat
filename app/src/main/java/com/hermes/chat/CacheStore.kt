@@ -18,14 +18,59 @@ class CacheStore(private val root: File) {
     @Serializable
     private data class CachedMessages(val savedAt: Long, val rows: List<MsgRow>)
 
-    private fun sessionsFile() = File(root, "cache/sessions.json")
+    private fun cacheDir() = File(root, "cache")
+    private fun sessionsFile() = File(cacheDir(), "sessions.json")
     private fun messagesFile(sessionId: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(sessionId.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(24)
-        return File(root, "cache/msg_$hash.json")
+        return File(cacheDir(), "msg_$hash.json")
     }
 
+    /**
+     * Potenziale della cache: la source of truth è il gateway, quindi un file che
+     * non viene più riscritto non ha alcun valore. Senza potatura la cache cresce
+     * per sempre (una chat al giorno per anni = migliaia di file su uno smartphone).
+     */
+    private val maxAgeMs = 30L * 24 * 3600_000L
+    private val maxMessageFiles = 200
+
+    /** La potatura si fa una volta per processo: non è un costo per lettura. */
+    private var pruned = false
+
+    /**
+     * Butta i file della cache che non si leggono/scrivono da più di 30 giorni e,
+     * se di file messaggi ne restano più di 200, i più vecchi. Idempotente e
+     * difensivo: un errore sul filesystem non deve mai bloccare l'avvio.
+     *
+     * `nowMs` è iniettabile per i test (stessi file, "adesso" diverso).
+     *
+     * @return numero di file rimossi.
+     */
+    fun prune(nowMs: Long = System.currentTimeMillis()): Int = runCatching {
+        val dir = cacheDir()
+        var removed = 0
+        val files = dir.listFiles()?.filter { it.isFile } ?: return@runCatching 0
+        for (f in files) {
+            if (f.name.startsWith("msg_") || f.name == "sessions.json") {
+                if (nowMs - f.lastModified() > maxAgeMs && f.delete()) removed++
+            }
+        }
+        // Tetto sul numero: una potatura per età non limita la crescita di una
+        // cache usata ogni giorno (tutti i file sarebbero "freschi").
+        val msgs = (dir.listFiles() ?: emptyArray()).filter { it.isFile && it.name.startsWith("msg_") }
+        if (msgs.size > maxMessageFiles) {
+            msgs.sortedBy { it.lastModified() }
+                .take(msgs.size - maxMessageFiles)
+                .forEach { if (it.delete()) removed++ }
+        }
+        removed
+    }.getOrDefault(0)
+
     fun loadSessions(): List<SessionRow>? = runCatching {
+        if (!pruned) {
+            pruned = true
+            prune()
+        }
         ApiJson.json.decodeFromString(CachedSessions.serializer(), sessionsFile().readText()).rows
     }.getOrNull()
 
@@ -39,8 +84,11 @@ class CacheStore(private val root: File) {
     /** Sessioni in cache butte via: la lista è per-bot, non ha senso riciclarla. */
     fun clearSessions() = runCatching { sessionsFile().delete() }
 
+    /** Messaggi di UNA sessione: cancellata sul gateway, la sua cache è spazzatura. */
+    fun clearMessages(sessionId: String) = runCatching { messagesFile(sessionId).delete() }
+
     /** Cache locale intera (sessioni + messaggi): usata da "Svuota cache" nelle impostazioni. */
-    fun clearAll() = runCatching { sessionsFile().parentFile?.deleteRecursively() }
+    fun clearAll() = runCatching { cacheDir().deleteRecursively() }
 
     fun loadMessages(sessionId: String): List<MsgRow>? = runCatching {
         ApiJson.json.decodeFromString(CachedMessages.serializer(), messagesFile(sessionId).readText()).rows

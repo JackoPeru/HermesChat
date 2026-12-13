@@ -70,15 +70,35 @@ class GatewayClient(config: AppConfig) {
         }.getOrDefault(false)
     }
 
-    suspend fun listSessions(limit: Int = 100, offset: Int = 0): List<SessionRow> = withContext(Dispatchers.IO) {
-        val body = execute(authed(Request.Builder().url(url("api/sessions", mapOf(
-            "limit" to limit.toString(), "offset" to offset.toString(),
-            "include_children" to "false",
-        )))).build())
-        // Il hub non ha un exclude_sources: le sessioni di servizio (cron, vuote)
-        // si scartano qui. Il filtro è visibleInHistory() in Models.kt.
-        ApiJson.json.decodeFromString(SessionsPage.serializer(), body).data
-            .filter { it.visibleInHistory() }
+    /**
+     * GET /api/sessions — lista COMPLETA, non la prima pagina. Il gateway pagina
+     * (limit cappato a 200 lato server, verificato su api_server.py
+     * `_parse_nonnegative_int(..., maximum=200)`) e risponde `has_more`: senza loop
+     * le chat oltre le prime 100 spariscono dal drawer. Cap duro a 500 righe:
+     * oltre è un hub con cron che non sono chat dell'utente, e il drawer non le
+     * mostrerebbe comunque tutte.
+     */
+    suspend fun listSessions(limit: Int = 100, maxTotal: Int = 500): List<SessionRow> = withContext(Dispatchers.IO) {
+        val perPage = limit.coerceIn(1, 200)
+        val out = ArrayList<SessionRow>()
+        var offset = 0
+        while (out.size < maxTotal) {
+            val page = runCatching {
+                val body = execute(authed(Request.Builder().url(url("api/sessions", mapOf(
+                    "limit" to perPage.toString(), "offset" to offset.toString(),
+                    "include_children" to "false",
+                )))).build())
+                ApiJson.json.decodeFromString(SessionsPage.serializer(), body)
+            }.getOrElse { if (out.isEmpty()) throw it else return@withContext out }
+            // Il hub non ha un exclude_sources: le sessioni di servizio (cron, vuote)
+            // si scartano qui. Il filtro è visibleInHistory() in Models.kt.
+            out += page.data.filter { it.visibleInHistory() }
+            // Offset avanzato sulle righe GREZZE: il filtro locale non sposta la
+            // finestra del server (altrimenti si ripete la stessa pagina).
+            if (!page.has_more || page.data.isEmpty()) break
+            offset += page.data.size
+        }
+        out
     }
 
     suspend fun createSession(title: String): SessionRow = withContext(Dispatchers.IO) {
@@ -95,9 +115,27 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    /**
+     * GET /api/sessions/{id}/messages — finestra a ritroso (le ULTIME `limit`).
+     *
+     * Contratto riletto sul gateway reale (api_server_store.read_session_messages_response,
+     * 2026-12-13): i parametri accettati sono `limit` (cappato a 500 dal server,
+     * `min(requested_limit, 500)`), `offset`, `order=oldest|latest`,
+     * `before_cursor` (il cursor opaco di pagination.next_cursor, solo con
+     * order=latest) e `include_compacted`. `until`/`before` NON esistono: inventarli
+     * avrebbe dato una finestra silenziosamente sbagliata.
+     *
+     * Il default del server con un `limit` esplicito è `order=oldest`: su una
+     * sessione con più di 500 messaggi l'app mostrava le prime 500 in assoluto,
+     * NON l'ultimo turno. `order=latest` chiede l'ultima pagina; le righe arrivano
+     * comunque in ordine crescente, quindi la UI non inverte nulla.
+     */
     suspend fun listMessages(sessionId: String, limit: Int = 500): List<MsgRow> = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages",
-            mapOf("limit" to limit.toString())))).build()
+            mapOf(
+                "limit" to limit.coerceIn(1, 500).toString(),
+                "order" to "latest",
+            )))).build()
         ApiJson.json.decodeFromString(MessagesPage.serializer(), execute(req)).data
     }
 
