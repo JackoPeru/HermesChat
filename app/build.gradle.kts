@@ -12,6 +12,26 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // sempre sugli env, qui serve solo a non buildare APK con versionCode 1).
 val envVersionCode = System.getenv("HERMESCHAT_VERSION_CODE")?.toIntOrNull()
 val envVersionName = System.getenv("HERMESCHAT_VERSION_NAME")
+/**
+ * Stesso algoritmo di release.yml ("Compute release version"): il tag hermeschat-N
+ * è la fonte durevole, la build locale non deve mai inventarsi un numero fisso —
+ * un hardcoded 148 fa buildare APK con un versionCode già pubblicato/vecchio, e
+ * l'OTA rifiuta il downgrade in silenzio. Git assente o repo senza tag → 100.
+ */
+fun maxPublishedVersionCode(): Int = runCatching {
+    val proc = ProcessBuilder("git", "tag", "-l", "hermeschat-*")
+        .directory(rootDir)
+        .redirectErrorStream(true)
+        .start()
+    val out = proc.inputStream.bufferedReader().readText()
+    if (proc.waitFor() != 0) return@runCatching 100
+    out.lines()
+        .mapNotNull { line -> line.trim().removePrefix("hermeschat-").toIntOrNull() }
+        .maxOrNull() ?: 100
+}.getOrDefault(100)
+// Con i tag già letti il locale calcola lo STESSO numero della CI (max+1); senza
+// git il pavimento è 100 come nel workflow, mai un numero hardcoded già pubblicato.
+val localVersionCode = (maxPublishedVersionCode().coerceAtLeast(100)) + 1
 // Firma stabile condivisa da debug+release: l'updater in-app richiede che l'APK
 // scaricato condivida il firmatario con quello installato.
 val localKeystore = file(System.getProperty("user.home") + "/.hermes/keys/hermeschat.jks")
@@ -38,8 +58,8 @@ android {
         applicationId = "com.hermes.chat"
         minSdk = 28
         targetSdk = 36
-        versionCode = envVersionCode ?: 148
-        versionName = envVersionName ?: "0.1.0-gh148"
+        versionCode = envVersionCode ?: localVersionCode
+        versionName = envVersionName ?: "0.1.0-gh$localVersionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

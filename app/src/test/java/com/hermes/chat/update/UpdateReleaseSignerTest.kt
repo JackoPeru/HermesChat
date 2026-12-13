@@ -89,7 +89,7 @@ class UpdateReleaseSignerTest {
 
     @Test
     fun `sha256 case does not change the signed bytes`() = run {
-        // sha256sum produce minuscolo; se un feed arrivasse maiiuscole il client
+        // sha256sum produce minuscolo; se un feed arrivasse maiuscolo il client
         // normalizza: la stessa release non deve risultare "firma non valida".
         val upper = release.copy(sha256 = release.sha256.uppercase())
         assertEquals(workflowCanonical(), UpdateReleaseSigner.canonicalManifest(upper))

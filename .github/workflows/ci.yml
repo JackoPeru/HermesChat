@@ -1,15 +1,17 @@
 name: CI
 on:
   push:
+    # Il branch di sviluppo non ha bisogno di due pipeline (push + PR): la CI
+    # gira su main e su ogni pull request, che e' dove il risultato conta.
+    branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   android-debug:
     runs-on: ubuntu-latest
     env:
       HERMESCHAT_KEYSTORE_PATH: ${{ github.workspace }}/keystore.jks
-      HERMESCHAT_KEYSTORE_PASSWORD: ${{ secrets.HERMESCHAT_KEYSTORE_PASSWORD }}
-      HERMESCHAT_KEY_ALIAS: ${{ secrets.HERMESCHAT_KEY_ALIAS }}
-      HERMESCHAT_KEY_PASSWORD: ${{ secrets.HERMESCHAT_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -17,16 +19,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Decode keystore (firma stabile; se assente, debug-key default)
         shell: bash
+        # I secret stanno nello step che li usa: un env di job con valori secret
+        # finisce nell'ambiente di OGNI step (build, cache, upload): piu superficie
+        # esposta di quanta ne serva.
+        env:
+          HERMESCHAT_KEYSTORE_BASE64: ${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}
+          HERMESCHAT_KEYSTORE_PASSWORD: ${{ secrets.HERMESCHAT_KEYSTORE_PASSWORD }}
+          HERMESCHAT_KEY_ALIAS: ${{ secrets.HERMESCHAT_KEY_ALIAS }}
+          HERMESCHAT_KEY_PASSWORD: ${{ secrets.HERMESCHAT_KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" | base64 --decode > "$HERMESCHAT_KEYSTORE_PATH"
+          if [ -n "${HERMESCHAT_KEYSTORE_BASE64:-}" ]; then
+            echo "${HERMESCHAT_KEYSTORE_BASE64}" | base64 --decode > "$HERMESCHAT_KEYSTORE_PATH"
           else
             echo "HERMESCHAT_KEYSTORE_PATH=" >> "$GITHUB_ENV"
           fi
+      - name: Unit tests (JVM, no device) - GATE
+        run: ./gradlew testDebugUnitTest --build-cache
       - name: Build debug APK
         run: ./gradlew assembleDebug --build-cache
-      - name: Unit tests (JVM, no device)
-        run: ./gradlew testDebugUnitTest --build-cache
+      - name: Build release APK (R8 + shrinking, no publish)
+        # assembleRelease DOPO il gate dei test: un ramo che rompe R8/Proguard o
+        # la firma si vedeva solo al rilascio, qui si vede alla PR.
+        run: ./gradlew assembleRelease --build-cache
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

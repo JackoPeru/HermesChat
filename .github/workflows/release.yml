@@ -33,8 +33,26 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
+      - name: Skip if this SHA is already published
+        id: guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Guardia 'già pubblicato': un tag hermeschat-N che punta già allo STESSO
+          # GITHUB_SHA significa che questa build è già nel feed OTA. Ripubblicare
+          # riscriverebbe note/timestamp (o peggio salire di versionCode con lo
+          # stesso codice): si esce senza pubblicare.
+          MATCHED=$(git ls-remote --tags origin 'refs/tags/hermeschat-*' \
+            | awk -v sha="$GITHUB_SHA" '$1 == sha { print $2; exit }')
+          if [ -n "$MATCHED" ]; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "Questo SHA e gia pubblicato come ${MATCHED}: nessuna nuova release."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Compute release version (versionCode = max(tag hermeschat-N) + 1)
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         run: |
           # GITHUB_RUN_NUMBER riparte da 1 se il workflow viene ricreato: rischio di
@@ -49,6 +67,7 @@ jobs:
           echo "HERMESCHAT_VERSION_NAME=0.1.0-gh$CODE" >> "$GITHUB_ENV"
 
       - name: Decode keystore (fail-closed)
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -60,6 +79,7 @@ jobs:
           test -s "$HERMESCHAT_KEYSTORE_PATH" || { echo "::error::keystore vuoto"; exit 1; }
 
       - name: Compute release notes (dal tag precedente)
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -70,6 +90,7 @@ jobs:
           test -s /tmp/notes.txt || echo "Miglioramenti e rifiniture." > /tmp/notes.txt
 
       - name: Build release APK (R8 + resource shrink, firma stabile, versionCode release)
+        if: steps.guard.outputs.already_published != 'true'
         run: |
           # Gate: i test unitari (parser, reducer, OTA verifier) devono passare PRIMA
           # di firmare un APK che finisce nel feed OTA di tutti i device.
@@ -77,10 +98,12 @@ jobs:
           ./gradlew assembleRelease --build-cache
 
       - name: Prepare APK asset
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         run: cp app/build/outputs/apk/release/app-release.apk "HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
 
       - name: Publish GitHub release (idempotente, sullo SHA buildato)
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,6 +122,7 @@ jobs:
           fi
 
       - name: Write and sign the same-repo update feed
+        if: steps.guard.outputs.already_published != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
