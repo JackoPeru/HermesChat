@@ -18,8 +18,12 @@ class CacheStore(private val root: File) {
     @Serializable
     private data class CachedMessages(val savedAt: Long, val rows: List<MsgRow>)
 
+    @Serializable
+    private data class CachedModelSels(val savedAt: Long, val rows: Map<String, ModelSel>)
+
     private fun cacheDir() = File(root, "cache")
     private fun sessionsFile() = File(cacheDir(), "sessions.json")
+    private fun modelSelsFile() = File(cacheDir(), "modelsels.json")
     private fun messagesFile(sessionId: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(sessionId.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(24)
@@ -51,7 +55,7 @@ class CacheStore(private val root: File) {
         var removed = 0
         val files = dir.listFiles()?.filter { it.isFile } ?: return@runCatching 0
         for (f in files) {
-            if (f.name.startsWith("msg_") || f.name == "sessions.json") {
+            if (f.name.startsWith("msg_") || f.name == "sessions.json" || f.name == "modelsels.json") {
                 if (nowMs - f.lastModified() > maxAgeMs && f.delete()) removed++
             }
         }
@@ -89,6 +93,24 @@ class CacheStore(private val root: File) {
 
     /** Cache locale intera (sessioni + messaggi): usata da "Svuota cache" nelle impostazioni. */
     fun clearAll() = runCatching { cacheDir().deleteRecursively() }
+
+    /**
+     * Selezioni modello per-chat (model picker). Cache minuscola e riscritta a
+     * ogni cambio: le selezioni vecchie di sessioni cancellate restano al più
+     * poche decine di righe, la potatura per età (30 gg) le ripulisce con tutto
+     * il resto.
+     */
+    fun loadModelSels(): Map<String, ModelSel> = runCatching {
+        ApiJson.json.decodeFromString(CachedModelSels.serializer(), modelSelsFile().readText()).rows
+    }.getOrDefault(emptyMap())
+
+    fun saveModelSels(rows: Map<String, ModelSel>) = runCatching {
+        modelSelsFile().parentFile?.mkdirs()
+        modelSelsFile().writeText(
+            ApiJson.json.encodeToString(CachedModelSels.serializer(),
+                CachedModelSels(System.currentTimeMillis(), rows))
+        )
+    }
 
     fun loadMessages(sessionId: String): List<MsgRow>? = runCatching {
         ApiJson.json.decodeFromString(CachedMessages.serializer(), messagesFile(sessionId).readText()).rows

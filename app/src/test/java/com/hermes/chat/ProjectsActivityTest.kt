@@ -123,6 +123,41 @@ class ProjectsActivityTest {
         assertTrue(b.contains(""""project_id":"p\"1""""))
     }
 
+    // ------------------------------------------------------- model picker body --
+
+    @Test
+    fun `empty model selection sends no model fields at all`() {
+        // ModelSel tutto vuoto = nessuna selezione: il modello resta del bot attivo.
+        val b = GatewayClient.chatBody(GatewayClient.jsonString("x"), sel = ModelSel())
+        assertFalse(b.contains("model"))
+        assertFalse(b.contains("provider"))
+    }
+
+    @Test
+    fun `model selection carries model provider and reasoning effort`() {
+        val b = GatewayClient.chatBody(GatewayClient.jsonString("x"),
+            sel = ModelSel(model = "anthropic/claude-sonnet-5.5", provider = "nous", effort = "high"))
+        assertTrue(b.contains(""""model":"anthropic/claude-sonnet-5.5""""))
+        assertTrue(b.contains(""""provider":"nous""""))
+        assertTrue(b.contains(""""model_options":{"reasoning_effort":"high"}"""))
+    }
+
+    @Test
+    fun `effort-only selection sends model_options without a model`() {
+        // Effort sul modello del bot attivo: model_options sì, model no.
+        val b = GatewayClient.chatBody(GatewayClient.jsonString("x"), sel = ModelSel(effort = "none"))
+        assertFalse("""non deve mandare "model":""", b.contains(""""model""""))
+        assertTrue(b.contains(""""model_options":{"reasoning_effort":"none"}"""))
+    }
+
+    @Test
+    fun `model without provider omits the provider field`() {
+        // Route alias del gateway (kreoda-agent): il provider lo risolve il route.
+        val b = GatewayClient.chatBody(GatewayClient.jsonString("x"), sel = ModelSel(model = "kreoda-agent"))
+        assertTrue(b.contains(""""model":"kreoda-agent""""))
+        assertFalse(b.contains(""""provider""""))
+    }
+
     // -------------------------------------------------------------- activity --
 
     private val activityJson = """

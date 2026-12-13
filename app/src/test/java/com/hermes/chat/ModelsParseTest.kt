@@ -110,4 +110,43 @@ class ModelsParseTest {
         assertEquals(null, page.items[1].payload?.session_id)
         assertEquals(null, page.items[1].created_at)
     }
+
+    @Test
+    fun `model options payload parses providers capabilities pricing and current`() {
+        // Forma reale (tronca) di GET /api/model/options del gateway.
+        val d = ApiJson.json.decodeFromString(
+            ModelOptionsResponse.serializer(),
+            """{"providers":[{"slug":"custom","name":"Locale","is_current":true,"is_user_defined":true,
+                "models":["qwen3.8-flash-next-iq3_s"],
+                "capabilities":{"qwen3.8-flash-next-iq3_s":{"reasoning":true,"can_disable_reasoning":false,"fast":false}},
+                "pricing":{}},
+               {"slug":"nous","name":"Nous Portal","authenticated":true,"models":["anthropic/claude-sonnet-5.5"],
+                "capabilities":{"anthropic/claude-sonnet-5.5":{"reasoning":true,"can_disable_reasoning":false}},
+                "pricing":{"anthropic/claude-sonnet-5.5":{"input":"$2.00","output":"$10.00","free":false}},
+                "plan_usage":{"x":1}},
+               {"slug":"noauth","name":"Non autenticato","models":["a/b"]}],
+             "model":"qwen3.8-flash-next-iq3_s","provider":"custom","limits":"ignored"}""",
+        )
+        assertEquals("custom", d.provider)
+        assertEquals("qwen3.8-flash-next-iq3_s", d.model)
+        assertEquals(3, d.providers.size)
+        val cur = d.providers[0]
+        assertEquals(true, cur.is_current)
+        assertEquals(true, cur.capabilities["qwen3.8-flash-next-iq3_s"]!!.reasoning)
+        assertEquals(false, cur.capabilities["qwen3.8-flash-next-iq3_s"]!!.can_disable_reasoning)
+        assertEquals("$2.00", d.providers[1].pricing["anthropic/claude-sonnet-5.5"]!!.input)
+        // Campi nuovi/ignoti (plan_usage, limits) e capability senza "fast": defaults.
+        assertEquals(false, d.providers[1].capabilities["anthropic/claude-sonnet-5.5"]!!.fast)
+        assertEquals(emptyList<String>(), d.providers[2].models.filter { false })
+        assertEquals(listOf("a/b"), d.providers[2].models)
+    }
+
+    @Test
+    fun `model selection label is short and effort-labelled`() {
+        assertEquals("Modello", modelShortLabel(null))
+        assertEquals("claude-sonnet-5.5", modelShortLabel(ModelSel(model = "anthropic/claude-sonnet-5.5")))
+        assertEquals("claude-sonnet-5.5 · alto",
+            modelShortLabel(ModelSel(model = "anthropic/claude-sonnet-5.5", effort = "high")))
+        assertEquals("Bot attivo · off", modelShortLabel(ModelSel(effort = "none")))
+    }
 }

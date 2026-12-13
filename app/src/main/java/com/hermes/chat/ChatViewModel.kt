@@ -155,6 +155,46 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // sessione→progetto è derivata dai loro session_ids: nessun archivio locale.
     private val _projects = MutableStateFlow<List<ProjectDto>>(emptyList())
     val projects: StateFlow<List<ProjectDto>> = _projects.asStateFlow()
+
+    // -------------------------------------------------- model picker (per-chat) --
+
+    /**
+     * Selezione modello+effort PER sessione (HERMESCHAT_MODEL_PICKER). Chiave =
+     * sessionId; NEW_CHAT_KEY = la chat corrente NON ancora creata sul gateway
+     * (la selezione viene ri-chiavata al createSession di send()).
+     * La selezione è ri-inviata nel body di ogni turno: il gateway NON la
+     * persiste (scelta deliberata: l'override confermato require_model_lock non
+     * è rimuovibile dal client, verificato live 2026-12-13), quindi "togli
+     * selezione" nel picker è davvero un togli.
+     */
+    private val _modelSels = MutableStateFlow(emptyMap<String, ModelSel>())
+    val modelSels: StateFlow<Map<String, ModelSel>> = _modelSels.asStateFlow()
+
+    fun modelSelFor(sessionId: String?): ModelSel? = _modelSels.value[sessionId ?: NEW_CHAT_KEY]
+
+    fun setModelSel(sessionId: String?, sel: ModelSel?) {
+        val key = sessionId ?: NEW_CHAT_KEY
+        _modelSels.update { m ->
+            val n = m.toMutableMap()
+            if (sel == null || sel.isEmpty) n.remove(key) else n[key] = sel
+            n
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { hermesApp.cacheStore.saveModelSels(_modelSels.value) }
+        }
+    }
+
+    /** Il catalogo modelli del gateway: si carica solo all'apertura del picker. */
+    suspend fun loadModelCatalog(): ModelOptionsResponse {
+        val c = client() ?: throw GatewayException(0, "Gateway non configurato")
+        return c.modelOptions()
+    }
+
+    companion object {
+        /** Chiave delle selezioni fatte su una chat NON ancora creata sul gateway. */
+        const val NEW_CHAT_KEY = "__new__"
+    }
+
     private val _projMap = MutableStateFlow<Map<String, String>>(emptyMap())
     val projMap: StateFlow<Map<String, String>> = _projMap.asStateFlow()
     private val _projectFilter = MutableStateFlow<String?>(null)
@@ -235,6 +275,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _projects.value = hermesApp.configStore.loadProjectsCache()
             _projMap.value = sessionProjectMap(_projects.value)
+        }
+        // Selezioni modello per-chat: la cache è il primo paint; il body di ogni
+        // turno le ri-invia, quindi sopravvivono a riavvii e cambio dispositivo.
+        viewModelScope.launch {
+            _modelSels.value = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadModelSels() }
         }
         // J: si esce quando il TRIO ha risposto una volta, non appena l'engine c'è:
         // con l'hub che sale a pezzi (engine pronto, route hub ancora giù) uscire
@@ -931,6 +976,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (sid == null) {
                 runCatching { c.createSession(trimmed.ifEmpty { "Chat da HermesChat" }.take(48)).also { row ->
                     _sessions.update { listOf(row) + it.filterNot { s -> s.id == row.id } }
+                    // La selezione fatta sul picker nella chat nuova (chiave
+                    // NEW_CHAT_KEY) passa alla sessione appena creata.
+                    _modelSels.value[NEW_CHAT_KEY]?.let { s ->
+                        _modelSels.update { m ->
+                            m.toMutableMap().apply { remove(NEW_CHAT_KEY); put(row.id, s) }
+                        }
+                    }
                 } }.onFailure { e ->
                     _ui.update { it.copy(banner = "Creazione sessione fallita: ${errorText(e)}") }
                     return@launch
@@ -981,7 +1033,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // Snapshot PRIMA di startRun: da qui il toggle è spento per definizione,
             // qualunque esito abbia la run (fallita/interrotta compresa).
             val research = researchTurn.snapshotAndClear()
-            startRun(c, sid!!, messageJson, seed, projectId, research)
+            startRun(c, sid!!, messageJson, seed, projectId, research, modelSelFor(sid))
         }
     }
 
@@ -1001,6 +1053,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         seed: ChatUiState,
         projectId: String? = null,
         research: Boolean = false,
+        sel: ModelSel? = null,
     ) {
         val run = LiveRun(sid)
         run.chat = seed
@@ -1020,7 +1073,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch(Dispatchers.Main.immediate) { settleRun(run, err) }
             },
             projectId = projectId,
-            research = research)
+            research = research,
+            sel = sel)
     }
 
     /**

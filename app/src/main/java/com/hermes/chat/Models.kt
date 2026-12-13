@@ -464,3 +464,79 @@ fun mapFromJson(s: String): Map<String, String> =
     (runCatching { ApiJson.json.parseToJsonElement(s) }.getOrNull() as? JsonObject)
         ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }
         ?.toMap() ?: emptyMap()
+
+// ------------------------------------------------------- model picker (HERMESCHAT_MODEL_PICKER) --
+
+/**
+ * Selezione modello + effort PER SESSIONE fatta dal selettore del composer.
+ * Finisce nel body di chat/stream SOLO se valorizzata: "model"/"provider" solo
+ * con un modello, "model_options" solo con un effort. Il gateway applica questi
+ * campi al solo turno che li invia (verificato live 2026-12-13: senza
+ * require_model_lock nulla resta persistito lato server) — per questo la
+ * selezione vive qui, ri-inviata a ogni turno, e toglierla è possibile.
+ *
+ * effort: "" = non mandare model_options (default del modello), "none" =
+ * reasoning disattivato, poi minimal/low/medium/high/xhigh (vocabolario
+ * _REASONING_EFFORTS del gateway).
+ */
+@Serializable
+data class ModelSel(
+    val model: String = "",
+    val provider: String = "",
+    val effort: String = "",
+) {
+    val isEmpty: Boolean get() = model.isEmpty() && provider.isEmpty() && effort.isEmpty()
+}
+
+/** Etichetta corta per il chip del composer: l'ultima parte dell'id modello. */
+fun modelShortLabel(sel: ModelSel?): String {
+    if (sel == null || sel.isEmpty) return "Modello"
+    val m = if (sel.model.isEmpty()) "Bot attivo" else sel.model.substringAfterLast('/')
+    val e = effortLabel(sel.effort)
+    return if (e.isEmpty()) m else "$m · $e"
+}
+
+fun effortLabel(effort: String): String = when (effort) {
+    "" -> ""
+    "none" -> "off"
+    "minimal" -> "min"
+    "low" -> "basso"
+    "medium" -> "medio"
+    "high" -> "alto"
+    "xhigh" -> "molto alto"
+    else -> effort
+}
+
+/** GET /api/model/options: catalogo provider/modelli del gateway per il picker. */
+@Serializable
+data class ModelOptionsResponse(
+    val providers: List<CatalogProvider> = emptyList(),
+    val model: String = "",
+    val provider: String = "",
+)
+
+@Serializable
+data class CatalogProvider(
+    val slug: String = "",
+    val name: String = "",
+    val is_current: Boolean = false,
+    val is_user_defined: Boolean = false,
+    val authenticated: Boolean = false,
+    val models: List<String> = emptyList(),
+    val capabilities: Map<String, ModelCap> = emptyMap(),
+    val pricing: Map<String, ModelPrice> = emptyMap(),
+)
+
+@Serializable
+data class ModelCap(
+    val reasoning: Boolean = false,
+    val can_disable_reasoning: Boolean = false,
+    val fast: Boolean = false,
+)
+
+@Serializable
+data class ModelPrice(
+    val input: String = "",
+    val output: String = "",
+    val free: Boolean = false,
+)

@@ -117,6 +117,7 @@ import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
+import com.hermes.chat.ModelSel
 import com.hermes.chat.ProjectDto
 import com.hermes.chat.SessionRow
 import com.hermes.chat.UiMsg
@@ -683,6 +684,9 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val genJobs by vm.genJobs.collectAsState()
     val settings by vm.settings.collectAsState()
     val research by vm.research.collectAsState()
+    val modelSels by vm.modelSels.collectAsState()
+    val modelSel = modelSels[ui.sessionId ?: ChatViewModel.NEW_CHAT_KEY]
+    var modelSheet by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
@@ -1000,6 +1004,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 },
                 research = research,
                 onToggleResearch = { vm.toggleResearch() },
+                modelSel = modelSel,
+                onPickModel = { modelSheet = true },
                 onSend = {
                     if (input.isNotBlank() || attachments.isNotEmpty()) {
                         vm.send(input, attachments.toList())
@@ -1009,6 +1015,19 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 },
                 onStop = { vm.stop() },
             )
+
+            // Selettore modello+effort per questa chat (ModelPicker.kt).
+            if (modelSheet) {
+                ModelPickerSheet(
+                    current = modelSel,
+                    loadCatalog = { vm.loadModelCatalog() },
+                    onApply = { sel ->
+                        vm.setModelSel(ui.sessionId, sel)
+                        modelSheet = false
+                    },
+                    onDismiss = { modelSheet = false },
+                )
+            }
         }
     }
 
@@ -1098,6 +1117,8 @@ private fun ChatComposer(
     onPickImage: () -> Unit = {},
     research: Boolean = false,
     onToggleResearch: () -> Unit = {},
+    modelSel: ModelSel? = null,
+    onPickModel: () -> Unit = {},
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -1150,7 +1171,13 @@ private fun ChatComposer(
         // Ricerca profonda: toggle del SINGOLO turno (default spento). Accesa, il
         // body di chat/stream porta "research": true e il gateway riporta un report
         // con l'allegato markdown; spenta, il campo non compare nel body.
-        Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // ModelChip: selettore modello+effort PER questa chat (apre ModelPickerSheet).
+        Row(
+            Modifier.padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModelChip(sel = modelSel, onClick = onPickModel)
             ResearchChip(on = research, onClick = onToggleResearch)
         }
 

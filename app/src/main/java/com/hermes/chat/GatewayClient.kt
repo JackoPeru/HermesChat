@@ -101,12 +101,37 @@ class GatewayClient(config: AppConfig) {
         out
     }
 
+    /**
+     * I titoli delle sessioni sono UNICI sul gateway (400 invalid_title "already
+     * in use", verificato live 2026-12-13): due chat che aprono con la stessa
+     * frase sono legittime, quindi un retry con suffisso numerico corto. Il titolo
+     * visibile in UI resta la prima frase.
+     */
     suspend fun createSession(title: String): SessionRow = withContext(Dispatchers.IO) {
+        runCatching { createSessionRaw(title) }
+            .recoverCatching { e ->
+                if (e is GatewayException && e.message?.contains("already in use") == true) {
+                    createSessionRaw("$title ${System.currentTimeMillis() % 100_000}")
+                } else throw e
+            }.getOrThrow()
+    }
+
+    private fun createSessionRaw(title: String): SessionRow {
         val req = authed(Request.Builder()
             .url(url("api/sessions"))
             .post("""{"title":${jsonString(title)}}""".toRequestBody(JSON))).build()
         val parsed = ApiJson.json.decodeFromString(SessionCreateResponse.serializer(), execute(req))
-        parsed.session ?: throw GatewayException(0, "Il gateway non ha restituito la sessione creata")
+        return parsed.session ?: throw GatewayException(0, "Il gateway non ha restituito la sessione creata")
+    }
+
+    /**
+     * GET /api/model/options: catalogo provider/modelli per il selettore (con
+     * capabilities reasoning per modello). Il payload è grande (50+ provider):
+     * si carica ALL'APERTURA del picker, mai all'avvio dell'app.
+     */
+    suspend fun modelOptions(): ModelOptionsResponse = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/model/options")).get()).build()
+        ApiJson.json.decodeFromString(ModelOptionsResponse.serializer(), execute(req))
     }
 
     suspend fun deleteSession(sessionId: String) = withContext(Dispatchers.IO) {
@@ -199,8 +224,9 @@ class GatewayClient(config: AppConfig) {
      * completa lato server anche se l'app si disconnette; riaprendo la sessione la
      * storia dal server contiene la risposta completa.
      * messageJson è il valore JSON già codificato di "message" (stringa o array di
-     * parti multimodali OpenAI-shape). Il modello è deciso dal bot attivo: l'app
-     * non manda mai un lock di modello.
+     * parti multimodali OpenAI-shape). Il modello è del bot attivo FINCHÉ l'utente
+     * non sceglie un ModelSel nel selettore: in quel caso il body porta
+     * model/provider/model_options per il solo turno inviato (vedi chatBody).
      *
      * project_id/research sono i due campi opzionali del gateway (HERMES_HUB_
      * WORKSPACES_V1): si aggiungono SOLO se valorizzati — un project_id vuoto o
@@ -218,8 +244,9 @@ class GatewayClient(config: AppConfig) {
         onClosed: (Throwable?) -> Unit,
         projectId: String? = null,
         research: Boolean = false,
+        sel: ModelSel? = null,
     ): EventSource {
-        val payload = chatBody(messageJson, projectId, research)
+        val payload = chatBody(messageJson, projectId, research, sel)
         val req = authed(Request.Builder()
             .url(url("api/sessions/$sessionId/chat/stream"))
             .header("Accept", "text/event-stream")
@@ -524,9 +551,17 @@ class GatewayClient(config: AppConfig) {
          * l'app decide COSA arriva al gateway: message + continue_on_disconnect sempre,
          * "ui":true sempre (l'app rende sempre i ```ui / ```mermaid: è la capability che
          * fa iniettare al gateway le istruzioni widget), project_id/research solo se
-         * valorizzati, MAI un campo model (il modello è del bot attivo).
+         * valorizzati. Il campo model NON c'è mai di default (il modello è del bot
+         * attivo): compare SOLO se l'utente ha scelto un modello nel selettore (ModelSel),
+         * e vale il solo turno che lo invia — il picker ri-invia la selezione a ogni
+         * messaggio, quindi "Predefinito" la rimuove davvero (niente lock server:
+         * require_model_lock è stato scartato perché dal client non è removibile,
+         * verificato sul gateway live 2026-12-13).
          */
-        fun chatBody(messageJson: String, projectId: String? = null, research: Boolean = false): String =
+        fun chatBody(
+            messageJson: String, projectId: String? = null, research: Boolean = false,
+            sel: ModelSel? = null,
+        ): String =
             buildString {
                 append("{\"message\":")
                 append(messageJson)
@@ -534,6 +569,15 @@ class GatewayClient(config: AppConfig) {
                 append(",\"ui\":true")
                 if (!projectId.isNullOrBlank()) append(",\"project_id\":").append(jsonString(projectId))
                 if (research) append(",\"research\":true")
+                if (sel != null && !sel.isEmpty) {
+                    if (sel.model.isNotEmpty()) {
+                        append(",\"model\":").append(jsonString(sel.model))
+                        if (sel.provider.isNotEmpty()) append(",\"provider\":").append(jsonString(sel.provider))
+                    }
+                    if (sel.effort.isNotEmpty())
+                        append(",\"model_options\":{\"reasoning_effort\":")
+                            .append(jsonString(sel.effort)).append('}')
+                }
                 append('}')
             }
 
