@@ -1,11 +1,11 @@
 {
-  "versionCode": 156,
-  "versionName": "0.1.0-gh156",
-  "tagName": "hermeschat-156",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-156/HermesChat-156.apk",
-  "assetSize": 5229766,
-  "sha256": "0df2ea0364d3bf090289bffd92e9ad49acdbd25c7db0e97c23a2a15c827bbb1a",
-  "signature": "MEYCIQCYOKOBL3phMGhAYK7Ik89SNgcsbkvB/lEA+vxSd7qhKAIhAPCVd1mOVQ4ACfV7PBsQSomAv4rNhP0bCTMrKdsjgpdH",
-  "publishedAt": "2026-12-13T19:48:21Z",
-  "notes": ["fix(link): nota di esito anche lato HTTP guardata su card già chiusa dal frame WS (attack.completed può arrivare prima della risposta HTTP)"]
+  "versionCode": 157,
+  "versionName": "0.1.0-gh157",
+  "tagName": "hermeschat-157",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-157/HermesChat-157.apk",
+  "assetSize": 5246150,
+  "sha256": "8080dbe31198c607781ad18cf5823e07524e128264d37fcf51876a5e03e0e5e1",
+  "signature": "MEQCIGwjls0O+xikyEu0MW6gM5Zyk82Rcfs88okNy8gbO31eAiATznQR+qx9eOFyH0JXrbPMmD5I20Beq9yaehXQrO0WkA==",
+  "publishedAt": "2026-12-13T22:37:35Z",
+  "notes": ["feat(chat): selettore modello+reasoning effort per-chat nel composer"]
 }
