@@ -21,8 +21,11 @@ class LinkAttackTest {
 
     private fun obj(s: String) = json.parseToJsonElement(s) as JsonObject
 
+    private fun linesOf(vararg vals: String): JsonObject =
+        obj("""{"lines":[${vals.joinToString(",") { "\"$it\"" }}]}""")
+
     private fun linesPayload(vararg vals: String) =
-        obj("""{"lines":[${vals.joinToString(",") { "\"$it\"" }}]}""")["lines"] as List<JsonElement>
+        linesOf(*vals)["lines"] as List<JsonElement>
 
     private fun run(id: String, finished: Boolean = false, lines: List<JsonElement> = emptyList()) =
         LinkAttackResult(id, "scan_ports", "10.0.0.1", 1_000L, lines = lines, finished = finished)
@@ -77,7 +80,7 @@ class LinkAttackTest {
 
     @Test
     fun `duration_ms assente resta null, mai zero`() {
-        val r = parseAttackResult(linesPayload("a"), "ar-1", "decode", "v", 1L)
+        val r = parseAttackResult(linesOf("a"), "ar-1", "decode", "v", 1L)
         assertNull(r.durationMs)
         assertTrue(r.finished)
     }
@@ -200,7 +203,7 @@ class LinkAttackTest {
     // ------------------------------------------------------ renew scope --
 
     @Test
-    fun `gli scope del renew vengono dallo stato; il fallback solo se serve`() {
+    fun `gli scope del renew vengono dallo stato, il fallback solo se serve`() {
         val profiles = listOf(
             LinkActiveProfile("ap-1", listOf("network.read", "terminal.execute"), 9_000L),
             LinkActiveProfile("ap-2", emptyList(), 9_000L),

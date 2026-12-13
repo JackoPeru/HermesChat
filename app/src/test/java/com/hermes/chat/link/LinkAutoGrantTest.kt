@@ -1,6 +1,7 @@
 package com.hermes.chat.link
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -119,7 +120,7 @@ class LinkAutoGrantTest {
     }
 
     @Test
-    fun `profilo con rinnovi esauriti non viene rinnovato: tocca un nuovo consenso`() {
+    fun `profilo con rinnovi esauriti non viene rinnovato, tocca un nuovo consenso`() {
         val now = System.currentTimeMillis()
         val exhausted = listOf(LinkActiveProfile("ap-1", attack, now + 60_000,
             renewals = PROFILE_MAX_RENEWALS))
