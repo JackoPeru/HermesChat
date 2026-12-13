@@ -74,12 +74,78 @@ object Reducer {
             .mapIndexed { i, row ->
                 UiMsg(
                     // Suffisso d'indice: se il gateway omette/duplica l'id, la chiave UI resta unica.
-                    id = "hist-${row.id}-$i", role = row.role, text = textOf(row.content),
+                    // Il prefisso è la chiave letta da mergeDecorations (id del server): non cambiarlo
+                    // senza aggiornare lì.
+                    id = "$HIST_PREFIX${row.id}-$i", role = row.role, text = textOf(row.content),
                     ts = row.timestamp, attachments = imagesOf(row.content),
                     reasoning = (row.reasoning_content ?: row.reasoning).orEmpty(),
                 )
             }
             .filter { it.text.isNotBlank() || it.attachments.isNotEmpty() }
+
+    // ------------------------------------------------------------ decorazioni --
+    /**
+     * Merge delle decorazioni che esistono SOLO sul filo SSE (docs di
+     * research.deliverable, sources di run.completed, followups, contatori `gen`)
+     * su una storia rilettura dal server. Il resync dopo un run ricostruisce gli
+     * item da zero (`seeded`) e li perde: qui si riportano sugli item nuovi.
+     *
+     * L'identificatore NON è allineabile in modo banale: gli item da SSE hanno
+     * l'id dichiarato dal stream (`msg_<uuid>`, sintetico), quelli da historyItems
+     * hanno `hist-<rowId>-<i>`. Quindi:
+     *  1. match per id-messaggio del server quando entrambi lo portano (resync
+     *     successivi: le decorazioni sopravvivono di già agli stati seme);
+     *  2. match per testo uguale (il turno appena streamato è lo stesso riga);
+     *  3. match per prefisso comune (stream parziale vs testo persistito).
+     * Una decorazione esiste una volta sola: non viene duplicata su due righe.
+     * Puro: nessuna IO, testabile su JVM.
+     */
+    fun mergeDecorations(next: List<UiMsg>, previous: List<UiMsg>): List<UiMsg> {
+        if (next.isEmpty() || previous.isEmpty()) return next
+        val byServerId = HashMap<String, UiMsg>()
+        for (p in previous) {
+            if (!hasDecorations(p)) continue
+            serverIdOf(p.id)?.let { byServerId[it] = p }
+        }
+        val loose = previous.filter { it.role == "assistant" && hasDecorations(it) && it.text.isNotBlank() }.asReversed()
+        val used = HashSet<String>()
+        return next.map { n ->
+            val src = serverIdOf(n.id)?.let { byServerId[it] }
+                ?: loose.firstOrNull { it.id !in used && it.text == n.text }
+                ?: loose.firstOrNull {
+                    it.id !in used && n.text.isNotBlank() &&
+                        (it.text.startsWith(n.text) || n.text.startsWith(it.text))
+                }
+            if (src == null) n else {
+                used += src.id
+                n.copy(
+                    gen = n.gen ?: src.gen,
+                    sources = if (n.sources.isEmpty()) src.sources else n.sources,
+                    followups = if (n.followups.isEmpty()) src.followups else src.followups,
+                    docs = if (n.docs.isEmpty()) src.docs else src.docs,
+                    // Il reasoning arriva anche persistito: si prende solo se il
+                    // server non lo ha (server più vecchio del client).
+                    reasoning = if (n.reasoning.isBlank()) src.reasoning else n.reasoning,
+                )
+            }
+        }
+    }
+
+    fun mergeDecorations(next: ChatUiState, previous: ChatUiState): ChatUiState =
+        next.copy(items = mergeDecorations(next.items, previous.items))
+
+    /** Prefisso degli id UI costruiti da historyItems (vedi `historyItems`). */
+    private const val HIST_PREFIX = "hist-"
+
+    /** Id stabile del messaggio lato server contenuto in un id UI, se c'è. */
+    private fun serverIdOf(itemId: String): String? = itemId
+        .takeIf { it.startsWith(HIST_PREFIX) }
+        ?.substring(HIST_PREFIX.length)
+        ?.substringBefore('-')
+        ?.takeIf { it.isNotBlank() }
+
+    private fun hasDecorations(m: UiMsg) =
+        m.gen != null || m.sources.isNotEmpty() || m.followups.isNotEmpty() || m.docs.isNotEmpty()
 
     fun appendUser(state: ChatUiState, text: String, attachments: List<String> = emptyList()): ChatUiState =
         state.copy(

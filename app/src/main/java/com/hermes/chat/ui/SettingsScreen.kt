@@ -60,7 +60,11 @@ import com.hermes.chat.AppSettings
 import com.hermes.chat.ChatViewModel
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
+import com.hermes.chat.HubNotifier
+import com.hermes.chat.PushRegistrar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Impostazioni a schermo intero, struttura a sezioni come ChatGPT:
@@ -186,7 +190,22 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         "Avvisi dei bot (cron)",
                         "Notifiche dei job pianificati e degli specialisti, anche a app chiusa.",
                         settings.hubNotices,
-                    ) { scope.launch { app.updateSettings { st -> st.copy(hubNotices = it) } } }
+                    ) { on ->
+                        scope.launch {
+                            app.updateSettings { st -> st.copy(hubNotices = on) }
+                            // K: il toggle deve accendere/spegnere DAVVERO le due vie
+                            // (push FCM + worker a app chiusa), non solo il flag:
+                            // prima, spegnendo, il worker continuava a notificare.
+                            if (on) {
+                                HubNotifier.schedule(context)
+                                app.runtime.value?.config?.let { cfg ->
+                                    runCatching { PushRegistrar.ensureRegistered(app, cfg) }
+                                }
+                            } else {
+                                HubNotifier.cancel(context)
+                            }
+                        }
+                    }
                 }
 
                 // ----------------------------------------------- aspetto --
@@ -221,8 +240,14 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         "Svuota cache locale",
                         cacheMsg ?: "Rimuove la copia offline di chat e messaggi (mai quelle sul server).",
                         onClick = {
-                            app.cacheStore.clearAll()
-                            cacheMsg = "Cache locale svuotata."
+                            // M: deleteRecursively su centinaia di file sulla Main è
+                            // un scatto visibile; il clear va su IO e il messaggio
+                            // arriva quando ha finito.
+                            cacheMsg = "Svuotamento…"
+                            scope.launch {
+                                withContext(Dispatchers.IO) { app.cacheStore.clearAll() }
+                                cacheMsg = "Cache locale svuotata."
+                            }
                         },
                     )
                 }

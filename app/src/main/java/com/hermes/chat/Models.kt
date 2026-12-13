@@ -74,8 +74,28 @@ data class MsgRow(
     val reasoning: String? = null,
 )
 
+/**
+ * Finestra messaggi echoed dal gateway (shape reale letta su
+ * api_server_store.read_session_messages_response, 2026-12-13): `has_more` e
+ * `next_cursor` compaiono SOLO con order=latest/before_cursor — la finestra a
+ * ritroso che usa l'app. Tipizzato per non dover inventare parametri: `until` e
+ * `before` qui non esistono perché il server non li accetta.
+ */
 @Serializable
-data class MessagesPage(val data: List<MsgRow> = emptyList())
+data class MessagesPagination(
+    val limit: Int = 0,
+    val offset: Int = 0,
+    val order: String = "",
+    val returned: Int = 0,
+    val has_more: Boolean? = null,
+    val next_cursor: String? = null,
+)
+
+@Serializable
+data class MessagesPage(
+    val data: List<MsgRow> = emptyList(),
+    val pagination: MessagesPagination? = null,
+)
 
 // Catalogo comandi slash per il menu "/" del composer (GET /api/commands).
 // kind: "skill" = invocazione skill del gateway, "control" = comando hub (/model…).

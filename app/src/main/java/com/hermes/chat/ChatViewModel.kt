@@ -76,6 +76,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var collector: Job? = null
         // Vista attività: ultimo tool in esecuzione nella run (solo display).
         @Volatile var currentTool: String? = null
+        /**
+         * Epoch di inizio di QUESTA run: la telemetria engine è un log globale del
+         * motore, l'unica cosa che lega una entry al turno è l'orario. Con due run
+         * live e un solo contatore globale i numeri finivano sulla run sbagliata.
+         */
+        var startEpochSec: Double = 0.0
     }
     private val live = HashMap<String, LiveRun>()
 
@@ -119,8 +125,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionsEpoch = 0
 
     // Telemetria engine (contatori reali da /v1/engine/metrics): null = niente numeri.
+    // Il JOB di polling è uno solo perché il canvas live segue la chat aperta; ciò che
+    // è per-run è l'epoch di inizio (LiveRun.startEpochSec), unico legame con il log.
     private var telemetryJob: Job? = null
-    private var runStartEpochSec = 0.0
     private val _liveGen = MutableStateFlow<LiveGen?>(null)
     val liveGen: StateFlow<LiveGen?> = _liveGen.asStateFlow()
 
@@ -229,24 +236,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _projects.value = hermesApp.configStore.loadProjectsCache()
             _projMap.value = sessionProjectMap(_projects.value)
         }
+        // J: si esce quando il TRIO ha risposto una volta, non appena l'engine c'è:
+        // con l'hub che sale a pezzi (engine pronto, route hub ancora giù) uscire
+        // presto lasciava bot e progetti finché l'avvio successivo.
         viewModelScope.launch {
             repeat(12) {
-                if (client() != null) {
-                    refreshEngine()
-                    loadBots()
-                    refreshProjects()
-                }
-                if (_engine.value != null) return@launch
+                if (client() != null && bootstrapOnce()) return@launch
                 delay(2_000)
             }
         }
         // Inbox hub: mentre l'app è viva gli avvisi di cron/bot arrivano in <1 minuto
         // (a app chiusa copre il worker a 15 min). read_at è server-side, quindi
         // loop e worker non consegnano mai doppioni.
+        // I: il loop gira SOLO con l'Owner almeno STARTED — un Service/ViewModel vivo
+        // ma senza UI visibile non deve tenere sveglio il radio per due richieste al
+        // minuto per sempre: la copertura in background è di HubPollWorker (15 min).
         viewModelScope.launch {
             delay(10_000)
             while (true) {
-                if (hermesApp.settings.value.hubNotices) {
+                if (isUiForeground() && hermesApp.settings.value.hubNotices) {
                     client()?.let { c ->
                         HubNotifier.pollAndNotify(hermesApp, c)
                         // Badge Inbox: cron del bot attivo in errore o con streak di
@@ -262,6 +270,35 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(60_000)
             }
         }
+    }
+
+    /** true se c'è una UI dell'app visibile (stessa condizione usata da settleRun). */
+    private fun isUiForeground(): Boolean = try {
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    } catch (_: Throwable) {
+        // ProcessLifecycleOwner non ancora inizializzato (processo in avvio): meglio
+        // non polling che un crash nell'init del ViewModel.
+        false
+    }
+
+    /**
+     * Un giro di avvio: engine + bot + progetti letti insieme. true solo se hanno
+     * risposto TUTTI e tre (il boot loop si ferma lì). I valori null lasciano in UI
+     * l'ultimo buono/cached: mai sovrascrivere con un vuoto.
+     */
+    private suspend fun bootstrapOnce(): Boolean {
+        val c = client() ?: return false
+        val engine = runCatching { EngineMetrics.engineInfo(c.engineMetrics()) }.getOrNull()
+        val bots = runCatching { c.hubBots() }.getOrNull()
+        val projects = runCatching { c.listProjects() }.getOrNull()
+        if (engine != null) _engine.value = engine
+        if (bots != null && _bots.value.isEmpty()) _bots.value = bots
+        if (projects != null) {
+            val valid = projects.filter { it.id.isNotBlank() }
+            setProjects(valid)
+            migrateLegacyProjects(valid.isEmpty())
+        }
+        return engine != null && bots != null && projects != null
     }
 
     /** Riduce gli eventi della run sul suo stato; aggiorna la UI solo se è la chat aperta. */
@@ -281,7 +318,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     telemetryJob?.cancel()
                     _liveGen.value = null
                     _genJobs.value = emptyList()
-                    attachRunMetrics()
+                    attachRunMetrics(run)
                     if (ev.type == "run.failed") {
                         _ui.update { it.copy(banner = it.chat.error ?: "Il run è fallito sul server.") }
                     }
@@ -330,38 +367,58 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (attached) resyncMessages() else refreshCachedMessages(run.sid)
             refreshSessions()
         }
-        ChatService.finished(
-            getApplication(),
-            run.sid,
-            _ui.value.let { st ->
-                if (st.sessionId == run.sid) st.sessionTitle else null
-            } ?: settled.items.lastOrNull { it.role == "assistant" }?.text?.take(80),
+        val notify = hermesApp.settings.value.notifyDone && err == null && settled.error == null &&
             // Notifica "completata" solo se il run è davvero andato a buon fine
             // (con errore o run.failed è fuorviante: c'è già il banner) e solo se
             // l'utente NON sta guardando quella chat: app in background oppure
             // stream in background mentre l'utente è su un'altra sessione.
-            notify = hermesApp.settings.value.notifyDone && err == null && settled.error == null &&
-                !(attached && ProcessLifecycleOwner.get().lifecycle.currentState
-                    .isAtLeast(Lifecycle.State.STARTED)),
-        )
+            !(attached && ProcessLifecycleOwner.get().lifecycle.currentState
+                .isAtLeast(Lifecycle.State.STARTED))
+        val title = _ui.value.let { st ->
+            if (st.sessionId == run.sid) st.sessionTitle else null
+        } ?: settled.items.lastOrNull { it.role == "assistant" }?.text?.take(80)
+        // Il servizio foreground (e la sua notifica ongoing) rappresenta LE run vive,
+        // non la singola: `finished` a ogni settleRun fermava il servizio e sparava la
+        // notifica di fine run mentre un'altra chat stava ancora streamando.
+        if (live.isEmpty()) {
+            ChatService.finished(getApplication(), run.sid, title, notify = notify)
+        } else {
+            ChatService.start(getApplication())
+            if (notify) ChatService.notifyDone(getApplication(), run.sid, title)
+        }
     }
 
+    /**
+     * Chiusura netta di una run (stop utente, nuovo invio sulla stessa sessione,
+     * cambio bot, cancellazione sessione, onCleared): a differenza di settleRun non
+     * c'è un esito da notificare, ma se non resta nessuna run viva il servizio
+     * foreground va spento — altrimenti la notifica "Hermes sta rispondendo" resta
+     * ongoing per sempre (watchdog, setBot, deleteSession, onCleared).
+     */
     private fun closeRun(run: LiveRun) {
         if (live[run.sid] === run) live.remove(run.sid)
         publishActivity()
         run.watchdog?.cancel()
         run.collector?.cancel()
         run.source?.cancel()
+        if (live.isEmpty()) {
+            ChatService.finished(getApplication(), null, null, notify = false)
+        }
     }
 
     private fun closeAllRuns() {
         live.values.toList().forEach { closeRun(it) }
     }
 
-    /** Polling del motore mentre il run è in corso: tok/s live reale (niente stime). */
-    private fun startTelemetry() {
+    /**
+     * Polling del motore mentre il run è in corso: tok/s live reale (niente stime).
+     * Il job è uno solo perché il canvas segue la chat aperta; l'epoch resta della
+     * run passata e si scrive UNA volta sola (riattaccare la stessa run non deve
+     * spostare la finestra di ricerca delle sue metriche).
+     */
+    private fun startTelemetry(run: LiveRun) {
         telemetryJob?.cancel()
-        runStartEpochSec = System.currentTimeMillis() / 1000.0
+        if (run.startEpochSec == 0.0) run.startEpochSec = System.currentTimeMillis() / 1000.0
         telemetryJob = viewModelScope.launch {
             while (_ui.value.chat.running) {
                 val c = client() ?: break
@@ -386,11 +443,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Attacca i contatori misurati della chiamata-risposta all'ultimo messaggio assistant. */
-    private fun attachRunMetrics() = viewModelScope.launch {
+    private fun attachRunMetrics(run: LiveRun) = viewModelScope.launch {
         delay(500) // il motore scrive nel log di richiesta a fine chiamata
         val c = client() ?: return@launch
         try {
-            val gen = EngineMetrics.lastRunMetrics(c.engineMetrics(), runStartEpochSec) ?: return@launch
+            val gen = EngineMetrics.lastRunMetrics(c.engineMetrics(), run.startEpochSec) ?: return@launch
             _ui.update { st ->
                 val idx = st.chat.items.indexOfLast { it.role == "assistant" && it.state != "streaming" }
                 if (idx < 0) st else {
@@ -506,14 +563,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _sessions.value = emptyList()
         // Catalogo comandi e skill cambiano col bot: si ricaricherà col nuovo client.
         _slashCommands.value = emptyList()
-        // La cache sessioni è della lista corrente: con un altro bot non vale più.
-        hermesApp.cacheStore.clearSessions()
         _projectFilter.value = null
         // Il client corrente cambia: gli stream dei run vecchi non hanno più un client
         // valido a cui appartenere, si chiudono tutti (nuovo bot = nuovo contesto).
         closeAllRuns()
         newChat()
         viewModelScope.launch {
+            // La cache sessioni è della lista corrente: con un altro bot non vale più.
+            // (Spostata qui: si cancella su IO, non sulla Main.)
+            withContext(Dispatchers.IO) { hermesApp.cacheStore.clearSessions() }
             hermesApp.saveBot(profile)
             loadBots()
             refreshSessions()
@@ -537,7 +595,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // La telemetria generazione segue la chat aperta: se ha una run in corso si
         // riattacca, altrimenti si azzera (altrimenti mostra i numeri di un'altra run).
         if (run != null && run.chat.running) {
-            startTelemetry()
+            startTelemetry(run)
         } else {
             telemetryJob?.cancel()
             _liveGen.value = null
@@ -545,9 +603,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val target = profile?.takeIf { it.isNotBlank() } ?: _bot.value
+            // L: niente fallback sul client vecchio. Se il runtime del bot richiesto
+            // non arriva, leggere con `client()` significherebbe interrogare l'altro
+            // bot: la sessione non esiste lì → 404 o, peggio, una chat fantasma.
             val c = withTimeoutOrNull(5_000) {
                 hermesApp.runtime.first { it != null && it.config.botProfile == target }?.client
-            } ?: client() ?: return@launch
+            } ?: run {
+                // Niente lettura col bot sbagliato, ma la UI non resta a guardare
+                // uno spinner per sempre: si ferma e dice cosa non è pronto.
+                _ui.update {
+                    if (it.sessionId == id) it.copy(
+                        loading = false,
+                        banner = "Il bot \"${target.ifBlank { "Hermes" }}\" non è pronto: riprova tra un secondo.",
+                    ) else it
+                }
+                return@launch
+            }
             // Cache letta su IO (file potenzialmente grandi): prima paint, poi rete.
             val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadMessages(id) }
             if (cached != null) {
@@ -593,7 +664,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_projMap.value.containsKey(id)) assignProject(id, null)
         viewModelScope.launch {
             runCatching { c.deleteSession(id) }
-                .onSuccess { hermesApp.cacheStore.saveSessions(_sessions.value) }
+                .onSuccess {
+                    // La cache messaggi della sessione cancellata NON si ricicla:
+                    // senza clearMessages resterebbe per sempre su disco (e un id
+                    // futuro potrebbe riusare quel file).
+                    withContext(Dispatchers.IO) {
+                        hermesApp.cacheStore.clearMessages(id)
+                        hermesApp.cacheStore.saveSessions(_sessions.value)
+                    }
+                }
                 .onFailure { e -> _ui.update { it.copy(banner = "Eliminazione fallita: ${errorText(e)}") }; refreshSessions() }
         }
     }
@@ -607,7 +686,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _sessions.update { rows ->
                         rows.map { if (it.id == id) it.copy(title = title ?: it.title, pinned = pinned ?: it.pinned) else it }
                     }
-                    hermesApp.cacheStore.saveSessions(_sessions.value)
+                    // SharedPreferences + JSON sulla Main: con la lista lunga è jank
+                    // (stessa correzione già applicata in refreshSessions).
+                    withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(_sessions.value) }
                     if (_ui.value.sessionId == id) _ui.update { it.copy(sessionTitle = title ?: it.sessionTitle) }
                 }
                 .onFailure { e -> _ui.update { it.copy(banner = "Aggiornamento sessione fallito: ${errorText(e)}") }; refreshSessions() }
@@ -640,8 +721,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         if (_ui.value.sessionId != null) newChat()
         _sessions.value = emptyList()
-        hermesApp.cacheStore.clearSessions()
+        closeAllRuns()
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { hermesApp.cacheStore.clearSessions() }
             val failed = ids.count { id -> runCatching { c.deleteSession(id) }.isFailure }
             if (failed > 0) {
                 _ui.update { it.copy(banner = "$failed di ${ids.size} chat non eliminate (il resto sì): lista ricaricata dal server.") }
@@ -927,10 +1009,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         startCollector(run)
         run.watchdog = startWatchdog(run)
         ChatService.start(getApplication())
-        startTelemetry()
+        startTelemetry(run)
         run.source = c.chatStream(sid, messageJson,
             onEvent = { ev -> run.bus.tryEmit(ev) },
-            onClosed = { err -> settleRun(run, err) },
+            // A: `onClosed` arriva dal thread OkHttp (dispatcher SSE), ma settleRun
+            // legge e muta `live`, `run.chat` e `_ui` — tutto stato scritto anche
+            // dalla Main. Senza marshalling la HashMap si corrompe sotto race
+            // (run perse/notifica ongoing che non si spegne).
+            onClosed = { err ->
+                viewModelScope.launch(Dispatchers.Main.immediate) { settleRun(run, err) }
+            },
             projectId = projectId,
             research = research)
     }
@@ -958,15 +1046,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         startCollector(run)
         run.watchdog = startWatchdog(run)
         ChatService.start(getApplication())
-        startTelemetry()
+        startTelemetry(run)
         if (_ui.value.sessionId == sid) _ui.update { it.copy(chat = seed, loading = false) }
         run.source = c.attachRun(runId, -1,
             onEvent = { ev -> run.bus.tryEmit(ev) },
             onClosed = { err ->
+                // Come in startRun: la callback arriva dal thread OkHttp, settleRun
+                // tocca `live`/`_ui` che vivono sulla Main.
+                val mapped = if ((err as? GatewayException)?.code == 404) null else err
+                viewModelScope.launch(Dispatchers.Main.immediate) { settleRun(run, mapped) }
                 // Un run finito tra il dettaglio sessione e l'attach risponde 404: non
                 // c'è più un run da aspettare. Non è un errore da mostrare: si
                 // riconcilia la storia senza banner (settleRun con err=null).
-                settleRun(run, if ((err as? GatewayException)?.code == 404) null else err)
             })
     }
 
@@ -1000,7 +1091,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (attempt.isSuccess) {
                     val rows = attempt.getOrThrow()
                     withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
-                    _ui.update { if (it.sessionId == id && !it.chat.running) it.copy(chat = Reducer.seeded(rows), banner = null) else it }
+                    // D: `seeded(rows)` ricostruisce gli item DA ZERO e porta via le
+                    // decorazioni che esistono solo sul filo (docs di ricerca, fonti,
+                    // follow-up, contatori). Si rimergiano sugli item nuovi prima di
+                    // sostituire la chat.
+                    _ui.update {
+                        if (it.sessionId == id && !it.chat.running) {
+                            it.copy(
+                                chat = Reducer.mergeDecorations(Reducer.seeded(rows), it.chat),
+                                banner = null,
+                            )
+                        } else it
+                    }
                     return@launch
                 }
                 last = attempt.exceptionOrNull()

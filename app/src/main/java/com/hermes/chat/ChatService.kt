@@ -123,6 +123,16 @@ class ChatService : Service() {
             runCatching { ctx.startForegroundService(Intent(ctx, ChatService::class.java)) }
         }
 
+        /**
+         * Notifica "risposta completata" SENZA toccare il servizio: usata quando
+         * restano altre run vive (il foreground service deve restare su, ma la
+         * risposta appena finita non deve perdere la sua notifica).
+         */
+        fun notifyDone(ctx: Context, sessionId: String?, title: String?) {
+            ensureChannels(ctx)
+            postDone(ctx, title, sessionId)
+        }
+
         fun finished(ctx: Context, sessionId: String?, title: String?, notify: Boolean = true) {
             val i = Intent(ctx, ChatService::class.java).setAction(ACTION_DONE)
                 .putExtra(EXTRA_TITLE, title)
