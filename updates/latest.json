@@ -1,11 +1,11 @@
 {
-  "versionCode": 154,
-  "versionName": "0.1.0-gh154",
-  "tagName": "hermeschat-154",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-154/HermesChat-154.apk",
+  "versionCode": 155,
+  "versionName": "0.1.0-gh155",
+  "tagName": "hermeschat-155",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-155/HermesChat-155.apk",
   "assetSize": 5229766,
-  "sha256": "26ff97bb31e8a21a5580f2220ba2ce92dfdb858111884cab6ae0b8b1c30ab86e",
-  "signature": "MEQCIA2KErTWEVHPPN5b0Dd7Jr6yKOgc/vK1JnKEbeksu4v+AiBPWzEJ0BQ9XZL56FYK9epqxDXaIPHWIsULYz61wFGztQ==",
-  "publishedAt": "2026-12-13T17:08:12Z",
-  "notes": ["test(link): fix compilazione test — import, helper payload, nomi senza punteggiatura non ammessa", "merge: fix/core-build (core concurrency/FGS/resync/cache/pagination/telemetry + build-CI-OTA) su fix/link2-ui", "feat(link): modalità Attacco controller — client attack_run, command bar, risultati+cronologia persistita, batch concurrency, partiali correlate per run_id", "fix(build/CI/OTA): no wildcard push CI, release guard, versionCode from tags, okhttp 4.12.1, update-signer test", "fix(core): concurrency of settleRun, foreground service per run-set, resync keeps SSE decorations, cache IO+prune, real pagination, per-run telemetry"]
+  "sha256": "5f88ee88d2a3eff152d8f03802acb9c7a540dbca4f4a90e77599bc53f8138804",
+  "signature": "MEYCIQDJ10oTotx8pIOw1+DVaKFVPye/TmCZt+mjgYGEXAyqtAIhAMp2WlWlPQceFnYC7FZvVuul2wDl2d+kJvK2Nukgekvs",
+  "publishedAt": "2026-12-13T19:40:18Z",
+  "notes": ["fix(link): una sola nota di esito per run — il frame WS completed su run già chiusa via HTTP è mergeato senza nota duplicata (guard su finished); test: merge completed idempotente"]
 }
