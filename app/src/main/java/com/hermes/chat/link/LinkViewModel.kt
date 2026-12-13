@@ -867,6 +867,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 "(${runId ?: "senza run_id"}) — nessun dato aggiunto")
             return
         }
+        // Se l'HTTP ha già chiuso la stessa run il frame è ridondante: unire è
+        // idempotente (mergeAttackCompleted), ma la nota la emette UNA sola via.
+        val alreadySettled = existing.finished
         val settled = parseAttackResult(res, existing.runId, existing.kind, existing.target, existing.startTs)
         _ui.update { s ->
             s.copy(
@@ -875,7 +878,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         persistAttackHistory()
-        attackNote(
+        if (!alreadySettled) attackNote(
             "attack ${settled.kind} su ${settled.target}: ${settled.lines.size} righe (da evt)" +
                 (settled.durationMs?.let { " · $it ms" } ?: ""),
         )

@@ -1,8 +1,12 @@
 package com.hermes.chat.link
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -216,5 +220,31 @@ class LinkAttackTest {
         assertEquals(listOf("default"), scopesForRenew(profiles, "ap-2", fallback = listOf("default")))
         // Profilo sconosciuto ⇒ fallback, mai lista vuota silenziosa.
         assertEquals(listOf("default"), scopesForRenew(profiles, "ap-9", fallback = listOf("default")))
+    }
+
+    @Test
+    fun mergeCompletedIsIdempotentOnRedundantFrames() {
+        // La stessa run può chiudersi due volte (risposta HTTP + frame WS
+        // completed): il merge non deve raddoppiare righe o creare due card.
+        val base = listOf(
+            LinkAttackResult(
+                runId = "ar-dup", kind = "scan_ports", target = "127.0.0.1",
+                startTs = 1L, lines = listOf(JsonPrimitive("h1")), finished = true,
+                durationMs = 10L, appliedSeqs = listOf(0L),
+            ),
+        )
+        val again = mergeAttackCompleted(base, parseAttackResult(
+            buildJsonObject {
+                put("run_id", "ar-dup")
+                put("kind", "scan_ports")
+                put("target", "127.0.0.1")
+                put("duration_ms", 10L)
+                put("lines", JsonArray(listOf(JsonPrimitive("h1"))))
+            },
+            "ar-dup", "scan_ports", "127.0.0.1", 1L,
+        ))
+        assertEquals(1, again.size)
+        assertEquals(listOf("h1"), again.first().lines.map { (it as JsonPrimitive).content })
+        assertTrue(again.first().finished)
     }
 }
