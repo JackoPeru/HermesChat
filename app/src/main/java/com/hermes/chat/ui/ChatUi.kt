@@ -728,6 +728,17 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
         }
     }
 
+    // Recapiti media e messaggi da altri device arrivano SENZA un run: la chat aperta
+    // si riallinea da sola (polling leggero, solo con app in foreground e nessun run),
+    // così il file recapitato compare appena il server lo deposita.
+    LaunchedEffect(ui.sessionId) {
+        if (ui.sessionId == null) return@LaunchedEffect
+        while (true) {
+            delay(3_000)
+            vm.syncOpenSession()
+        }
+    }
+
     // reverseLayout: l'indice 0 è il messaggio più recente in basso.
     LaunchedEffect(ui.chat.items.size, ui.chat.items.lastOrNull()?.text?.length) {
         if (listState.firstVisibleItemIndex == 0) listState.scrollToItem(0)
@@ -772,10 +783,13 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     modifier = Modifier.fillMaxSize().layerBackdrop(glass),
                     contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp),
                 ) {
-                    // run in corso → riga di stato in coda (fondo): mai tagliato fuori.
-                    if (ui.chat.running) {
+                    // Il canvas media vive anche DOPO la fine del turno: il job gira sul
+                    // GPU manager e il file arriva in chat da solo (nessun LLM da
+                    // aspettare). Sparire a fine turno era il bug.
+                    val genActive = genJobs.any { it.status in com.hermes.chat.GEN_ACTIVE_STATUSES }
+                    if (ui.chat.running || genActive || genJobs.isNotEmpty()) {
                         item(key = "run-status") {
-                            RunStatusLine(ui.chat, liveGen)
+                            RunStatusLine(ui.chat, liveGen, genActive)
                         }
                         // Generazione media in corso sul GPU manager → canvas con % reale
                         // (sopra la riga di stato: è l'output che sta nascendo).
@@ -1431,7 +1445,11 @@ private fun relativeTime(epochSeconds: Double): String {
  * tok/s reali alla fase prefill dichiarata, non la decidono loro.
  */
 @Composable
-private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.chat.LiveGen?) {
+private fun RunStatusLine(
+    chat: com.hermes.chat.ChatUiState,
+    live: com.hermes.chat.LiveGen?,
+    genActive: Boolean = false,
+) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     // `tick >= 0` legge lo stato: senza lettura la composizione non si iscrive e
@@ -1445,7 +1463,10 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
     // "Nessun segnale" solo quando la fase NON è dichiarata: un tool lungo o un prefill
     // dichiarato (run.phase) sono silenzio per natura — l'etichetta della fase ha già il
     // suo cronometro, e gridare "guasto" mentre il run è in una fase nota è falso.
-    val stuck = idleSec > 20 && !engineBusy && chat.activeTool == null && chat.phase == null
+    // Una generazione media in coda NON è silenzio: il server sta lavorando, e mentre
+    // la UI del job è a schermo non si deve gridare "nessun segnale" né chiudere nulla.
+    val stuck = idleSec > 20 && !engineBusy && !genActive &&
+        chat.activeTool == null && chat.phase == null
     // Velocità reale dal motore: in prefill il numero vivo è live.prefill_tok_s_mean
     // (live.tok_s è null PER PROGETTO mentre legge — probe sul motore reale del
     // 2026-12-10), in decodifica live.tok_s. Il motore non lo espone → nessun numero.
@@ -1464,6 +1485,9 @@ private fun RunStatusLine(chat: com.hermes.chat.ChatUiState, live: com.hermes.ch
         read + reused
     }.orEmpty()
     val label = when {
+        // Turno chiuso, job media ancora vivo sul server: si aspetta il FILE, non l'LLM.
+        genActive && !chat.running ->
+            "Generazione media in corso sul server — l'immagine/video arriva qui appena è pronto"
         stuck -> "Nessun segnale dal gateway da ${idleSec}s: verifica rete/Tailscale"
         // Nessun frame del run: sola connessione HTTP davvero in corso.
         !chat.runEventSeen -> "Connessione al gateway…"

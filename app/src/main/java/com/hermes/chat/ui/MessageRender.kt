@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.List
@@ -36,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +47,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -76,6 +81,7 @@ import com.hermes.chat.parseMarkdown
 val LocalGatewayClient = staticCompositionLocalOf<GatewayClient?> { null }
 
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic")
+private val VIDEO_EXT = setOf("mp4", "m4v", "webm", "mkv", "mov")
 
 /**
  * Degli allegati l'app non vede mai file su disco: restano data URL base64 (ImagePickerCodec
@@ -691,7 +697,9 @@ private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
     val url = client.mediaUrl(rawPath)
     val name = rawPath.substringAfterLast('/')
     val ext = name.substringAfterLast('.', "").lowercase()
-    if (ext in IMAGE_EXT) {
+    if (ext in VIDEO_EXT) {
+        VideoCard(rawPath, client)
+    } else if (ext in IMAGE_EXT) {
         // SubcomposeAsyncImage: se il media non si decodifica (404, formato
         // esotico, file marcio) la card NON resta un riquadro muto — diventa la
         // riga file con "apri" (URL col token), come i non-immagine.
@@ -754,6 +762,81 @@ private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
                 // Token in query: il browser non ha il Bearer header, e il
                 // gateway risponde 401 all'URL plain (verificato 2026-12-13).
                 modifier = Modifier.clickable { runCatching { uriHandler.openUri(client.mediaUrlWithToken(rawPath)) } }.padding(8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Video in chat, riprodotto INLINE: non una riga file con "apri". Il player è
+ * `VideoView` del framework (nessuna dipendenza nuova) perché l'auth del media proxy
+ * passa ANCHE in query (`?token=`, verificato live) e il player di sistema non sa
+ * mandare header custom. Il proxy risponde 206 Range: seek e streaming funzionano.
+ * Quando la card esce dalla composizione (scroll, cambio chat) il video si ferma —
+ * nessun audio che continua fuori schermo. Il primo frame fa da poster: la card non
+ * resta mai nera e muta.
+ */
+@Composable
+private fun VideoCard(rawPath: String, client: GatewayClient) {
+    val name = rawPath.substringAfterLast('/')
+    val url = remember(rawPath) { client.mediaUrlWithToken(rawPath) }
+    var playing by remember(rawPath) { mutableStateOf(false) }
+    var ratio by remember(rawPath) { mutableFloatStateOf(9f / 16f) }
+    var player by remember(rawPath) { mutableStateOf<android.widget.VideoView?>(null) }
+    DisposableEffect(rawPath) {
+        onDispose {
+            runCatching { player?.stopPlayback() }
+            player = null
+            playing = false
+        }
+    }
+    Box(
+        Modifier
+            .padding(vertical = 6.dp)
+            .width(280.dp)
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black)
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.widget.VideoView(ctx).apply {
+                    setVideoURI(android.net.Uri.parse(url))
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        if (mp.videoHeight > 0) ratio = mp.videoWidth.toFloat() / mp.videoHeight
+                        seekTo(1) // poster: primo frame visibile senza far partire l'audio
+                    }
+                    setOnCompletionListener { playing = false }
+                }.also { player = it }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (!playing) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color(0x59000000))
+                    .clickable {
+                        player?.let { v ->
+                            runCatching { if (v.isPlaying) v.pause() else v.start() }
+                            playing = true
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "Riproduci $name",
+                    tint = Color.White,
+                    modifier = Modifier.size(56.dp),
+                )
+            }
+        } else {
+            Box(
+                Modifier.matchParentSize().clickable {
+                    player?.let { v -> runCatching { v.pause() }; playing = false }
+                },
             )
         }
     }

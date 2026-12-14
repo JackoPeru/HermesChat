@@ -131,6 +131,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _liveGen = MutableStateFlow<LiveGen?>(null)
     val liveGen: StateFlow<LiveGen?> = _liveGen.asStateFlow()
 
+    // Sorveglianza dei job media: la run finisce PRIMA della generazione, quindi il
+    // canvas non può dipendere dalla telemetria del turno (job separato, si spegne
+    // da solo quando il GPU manager non ha più nulla in coda).
+    private var genWatchJob: Job? = null
+    // Un solo sync in volo per la chat aperta (polling leggero di riallineamento).
+    private var syncInFlight = false
+
     // Job di generazione media attivi sul GPU manager: canvas con progresso reale (dal job store).
     private val _genJobs = MutableStateFlow<List<GenJob>>(emptyList())
     val genJobs: StateFlow<List<GenJob>> = _genJobs.asStateFlow()
@@ -362,7 +369,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
                     telemetryJob?.cancel()
                     _liveGen.value = null
-                    _genJobs.value = emptyList()
+                    // Il job media può sopravvivere al turno: canvas al watcher, così il
+                    // file compare in chat da solo appena il manager lo dichiara pronto.
+                    startGenWatch()
                     attachRunMetrics(run)
                     if (ev.type == "run.failed") {
                         _ui.update { it.copy(banner = it.chat.error ?: "Il run è fallito sul server.") }
@@ -483,7 +492,88 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(1_200)
             }
             _liveGen.value = null
+            // Fine turno ≠ fine generazione: il job resta sotto osservazione.
+            startGenWatch()
+        }
+    }
+
+    /**
+     * Il canvas della generazione media segue il GPU manager, NON il turno: quando
+     * l'agente chiude la run (il file arriva dal watcher, senza LLM) il job può essere
+     * ancora queued/running. Questo watcher lo tiene a schermo con il progresso vero e,
+     * appena il manager lo dichiara terminale, riallinea la chat aperta: così l'immagine
+     * o il video compaiono da soli appena il file è pronto.
+     */
+    private fun startGenWatch() {
+        if (genWatchJob?.isActive == true) return
+        genWatchJob = viewModelScope.launch {
+            var idle = 0
+            var wasActive = _genJobs.value.any { it.status in GEN_ACTIVE_STATUSES }
+            while (true) {
+                val c = client() ?: break
+                val jobs = withContext(Dispatchers.IO) {
+                    runCatching { EngineMetrics.genJobs(c.genJobs()) }.getOrNull()
+                }
+                if (jobs == null) {
+                    // Hub senza /v1/engine/gen-jobs (o rete giù): nessun canvas inventato.
+                    if (!wasActive) _genJobs.value = emptyList()
+                    break
+                }
+                _genJobs.value = jobs
+                if (jobs.any { it.status in GEN_ACTIVE_STATUSES }) {
+                    wasActive = true
+                    idle = 0
+                } else {
+                    idle++
+                    if (wasActive) {
+                        // Attivo → terminale: il file esiste sul server. Si riallinea
+                        // subito, senza aspettare un turno LLM o un gesto dell'utente.
+                        wasActive = false
+                        syncOpenSession()
+                    }
+                    if (idle >= 4) break // ultimo frame ~8 s, poi il canvas sparisce
+                }
+                delay(2_000)
+            }
             _genJobs.value = emptyList()
+            genWatchJob = null
+        }
+    }
+
+    /**
+     * Riallinea la chat APERTA ai messaggi del server quando nessuna run è in corso:
+     * è la via con cui compaiono in chat i file recapitati da
+     * `POST /api/sessions/{id}/media` (watcher media, nessun turno LLM) e i messaggi
+     * scritti da un altro device. Riscrive solo se il set è davvero cambiato, e
+     * riporta le decorazioni (fonti, contatori, follow-up) sugli item nuovi.
+     */
+    fun syncOpenSession() {
+        val id = _ui.value.sessionId ?: return
+        val st = _ui.value
+        if (st.chat.running || st.loading || syncInFlight) return
+        if (!isUiForeground()) return
+        val c = client() ?: return
+        syncInFlight = true
+        viewModelScope.launch {
+            try {
+                val rows = withContext(Dispatchers.IO) {
+                    runCatching { c.listMessages(id) }.getOrNull()
+                } ?: return@launch
+                withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
+                val fresh = Reducer.historyItems(rows)
+                _ui.update { cur ->
+                    if (cur.sessionId != id || cur.chat.running) cur
+                    else {
+                        val now = cur.chat.items
+                        val same = now.size == fresh.size &&
+                            (fresh.isEmpty() || now.lastOrNull()?.text == fresh.last().text)
+                        if (same) cur
+                        else cur.copy(chat = cur.chat.copy(items = Reducer.mergeDecorations(fresh, now)))
+                    }
+                }
+            } finally {
+                syncInFlight = false
+            }
         }
     }
 
@@ -689,6 +779,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // se c'è un active_run non terminale si marca chat.running, si ricorda
             // il suo runId (lo Stop funziona anche da qui) e si apre lo stream dei
             // suoi eventi con replay completo — lo stesso dispatcher dei run locali.
+            // Coda media ancora viva sul GPU manager: il canvas deve comparire anche se
+            // la run che l'ha avviata è già chiusa (il file arriva dal watcher).
+            if (live[id] == null && _ui.value.sessionId == id) startGenWatch()
             if (_ui.value.sessionId == id && live[id] == null) {
                 runCatching { c.sessionDetail(id) }.onSuccess { detail ->
                     val ar = detail.active_run ?: return@onSuccess
@@ -786,6 +879,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // restano aperti e continuano ad accumulare stato nei loro LiveRun.
         // "Nuova chat" non deve poter uccidere nessuna run: era il bug segnalato.
         telemetryJob?.cancel()
+        genWatchJob?.cancel()
+        genWatchJob = null
         _liveGen.value = null
         _genJobs.value = emptyList()
         stopTts()
@@ -1285,6 +1380,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         closeAllRuns()
+        genWatchJob?.cancel()
         stopTts()
     }
 }

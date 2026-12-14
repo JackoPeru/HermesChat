@@ -42,6 +42,12 @@ data class EngineInfo(val model: String, val drafting: String?)
 /** Un job di generazione media ACTIVE sul GPU manager (dal job store, non stimato). */
 data class GenJob(val kind: String, val status: String, val progress: Double)
 
+/**
+ * Stati con cui un job media sta ancora producendo: finché ce n'è uno il turno NON è
+ * "silenzioso" (il server sta lavorando, il file arriverà da solo) e il canvas resta.
+ */
+val GEN_ACTIVE_STATUSES = setOf("queued", "running", "pending", "starting", "preparing", "retrying")
+
 /** Motore come lo vede il feed attività (GET /api/activity → "engine"): stessi campi
  *  `live` del /metrics, letti con la STESSA normalizzazione della telemetria chat. */
 data class ActivityEngine(
