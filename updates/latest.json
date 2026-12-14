@@ -1,11 +1,11 @@
 {
-  "versionCode": 157,
-  "versionName": "0.1.0-gh157",
-  "tagName": "hermeschat-157",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-157/HermesChat-157.apk",
-  "assetSize": 5246150,
-  "sha256": "8080dbe31198c607781ad18cf5823e07524e128264d37fcf51876a5e03e0e5e1",
-  "signature": "MEQCIGwjls0O+xikyEu0MW6gM5Zyk82Rcfs88okNy8gbO31eAiATznQR+qx9eOFyH0JXrbPMmD5I20Beq9yaehXQrO0WkA==",
-  "publishedAt": "2026-12-13T22:37:35Z",
-  "notes": ["feat(chat): selettore modello+reasoning effort per-chat nel composer"]
+  "versionCode": 158,
+  "versionName": "0.1.0-gh158",
+  "tagName": "hermeschat-158",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-158/HermesChat-158.apk",
+  "assetSize": 5262534,
+  "sha256": "6c0bb236653155ccc2db3125823993907eccd457a803fcb4916207615b40d6d5",
+  "signature": "MEQCIEAVncRHh0njOt91iCGEd6EG+U3JB6kmIl7meNhxyuTyAiBJV0lYGCxzQwlM4PPjuarq3iNn8RpUAJ2XzqV4oY8yFA==",
+  "publishedAt": "2026-12-14T09:05:05Z",
+  "notes": ["feat(chat): il canvas media e la chat sopravvivono alla fine del turno — job media seguiti dal GPU manager, recapito automatico dei file senza LLM, video inline"]
 }
