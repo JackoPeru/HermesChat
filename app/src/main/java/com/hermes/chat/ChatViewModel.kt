@@ -203,6 +203,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Il gateway ha rifiutato la scelta (modello/provider sconosciuto o non collegato):
+     * il chip non deve continuare a mostrare un modello che il server non userà. Si
+     * toglie la selezione per questa chat e si spiega il motivo nel banner.
+     */
+    fun dropModelSel(sessionId: String?, reason: String) {
+        setModelSel(sessionId, null)
+        _ui.update { it.copy(banner = reason) }
+    }
+
     /** Il catalogo modelli del gateway: si carica solo all'apertura del picker. */
     suspend fun loadModelCatalog(): ModelOptionsResponse {
         val c = client() ?: throw GatewayException(0, "Gateway non configurato")
@@ -212,6 +222,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** Chiave delle selezioni fatte su una chat NON ancora creata sul gateway. */
         const val NEW_CHAT_KEY = "__new__"
+
+        /** Frasi con cui il gateway spiega un pick rifiutato (400): vedi _model_pick_error. */
+        private val MODEL_PICK_ERRORS = listOf(
+            "non è disponibile su", "modello '", "provider '", "indica il provider",
+        )
     }
 
     private val _projMap = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -423,7 +438,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         run.collector = null
         val attached = _ui.value.sessionId == run.sid
         if (attached) {
-            if (err != null) _ui.update { it.copy(banner = errorText(err)) }
+            if (err != null) {
+                // Il gateway rifiuta un pick non valido con un 400 parlante (modello
+                // sconosciuto / provider non collegato / ambiguo): il chip non deve
+                // restare su un modello che il server non userà, quindi la selezione
+                // per questa chat viene tolta e il motivo finisce nel banner.
+                val gx = err as? GatewayException
+                val pickRejected = gx?.code == 400 && MODEL_PICK_ERRORS.any {
+                    gx.message.orEmpty().contains(it, ignoreCase = true)
+                }
+                if (pickRejected) dropModelSel(run.sid, errorText(err) + " — chat riportata al modello del bot.")
+                else _ui.update { it.copy(banner = errorText(err)) }
+            }
             _ui.update { it.copy(chat = settled) }
         }
         // Il run può essere continuato in background: storia e title cambiano lato server.
