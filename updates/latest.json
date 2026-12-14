@@ -1,11 +1,11 @@
 {
-  "versionCode": 158,
-  "versionName": "0.1.0-gh158",
-  "tagName": "hermeschat-158",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-158/HermesChat-158.apk",
+  "versionCode": 159,
+  "versionName": "0.1.0-gh159",
+  "tagName": "hermeschat-159",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-159/HermesChat-159.apk",
   "assetSize": 5262534,
-  "sha256": "6c0bb236653155ccc2db3125823993907eccd457a803fcb4916207615b40d6d5",
-  "signature": "MEQCIEAVncRHh0njOt91iCGEd6EG+U3JB6kmIl7meNhxyuTyAiBJV0lYGCxzQwlM4PPjuarq3iNn8RpUAJ2XzqV4oY8yFA==",
-  "publishedAt": "2026-12-14T09:05:05Z",
-  "notes": ["feat(chat): il canvas media e la chat sopravvivono alla fine del turno — job media seguiti dal GPU manager, recapito automatico dei file senza LLM, video inline"]
+  "sha256": "6196cdfeee7a6cab4703538cf59e9592fd8caa0fff021f40087e1e20dfaa829e",
+  "signature": "MEUCIQCHmHkawG+6sQCO3b2Q6BTo9diB6c3L+bYNI+KnXm6gIQIgIk6PEN5xHph32XMiHOVXAsK1qDCiKOIHA0qZsb7TGCo=",
+  "publishedAt": "2026-12-14T09:35:29Z",
+  "notes": ["fix(chat): il modello scelto vince davvero — require_model_lock nel body e clear del lock quando si torna a Predefinito"]
 }
