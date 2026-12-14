@@ -181,13 +181,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setModelSel(sessionId: String?, sel: ModelSel?) {
         val key = sessionId ?: NEW_CHAT_KEY
+        val hadPick = _modelSels.value[key] != null
+        val cleared = sel == null || sel.isEmpty
         _modelSels.update { m ->
             val n = m.toMutableMap()
-            if (sel == null || sel.isEmpty) n.remove(key) else n[key] = sel
+            if (cleared) n.remove(key) else n[key] = sel
             n
         }
         viewModelScope.launch {
             withContext(Dispatchers.IO) { hermesApp.cacheStore.saveModelSels(_modelSels.value) }
+        }
+        // "Predefinito" deve annullare DAVVERO la scelta: il modello usato dall'ultimo turno
+        // resta scritto sulla sessione (pin), quindi va azzerato sul server — non basta
+        // smettere di inviarlo nel body del turno successivo.
+        if (cleared && hadPick && sessionId != null) {
+            val c = client() ?: return
+            viewModelScope.launch {
+                runCatching { c.clearSessionModel(sessionId) }
+                    .onFailure { e -> _ui.update { it.copy(banner = "Modello di default non ripristinato: ${errorText(e)}") } }
+            }
         }
     }
 

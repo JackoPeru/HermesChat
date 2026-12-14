@@ -134,6 +134,19 @@ class GatewayClient(config: AppConfig) {
         ApiJson.json.decodeFromString(ModelOptionsResponse.serializer(), execute(req))
     }
 
+    /**
+     * POST /api/sessions/{id}/model {"clear": true} — toglie il modello scelto per questa chat.
+     * Il gateway azzera il runtime lock e il pin della riga sessione: i turni successivi tornano
+     * al modello del bot attivo. Senza questa chiamata "Predefinito" non poteva annullare la
+     * scelta: il lock vive sul server, non nel body del singolo turno.
+     */
+    suspend fun clearSessionModel(sessionId: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/sessions/$sessionId/model"))
+            .post("""{"clear":true}""".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
     suspend fun deleteSession(sessionId: String) = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/sessions/$sessionId")).delete()).build()
         execute(req)
@@ -553,10 +566,11 @@ class GatewayClient(config: AppConfig) {
          * fa iniettare al gateway le istruzioni widget), project_id/research solo se
          * valorizzati. Il campo model NON c'è mai di default (il modello è del bot
          * attivo): compare SOLO se l'utente ha scelto un modello nel selettore (ModelSel),
-         * e vale il solo turno che lo invia — il picker ri-invia la selezione a ogni
-         * messaggio, quindi "Predefinito" la rimuove davvero (niente lock server:
-         * require_model_lock è stato scartato perché dal client non è removibile,
-         * verificato sul gateway live 2026-12-13).
+         * e il picker ri-invia la selezione a ogni messaggio. La scelta viaggia con
+         * `require_model_lock`: senza, la riga `model` della sessione (scritta dal primo
+         * turno) vince e il modello scelto viene ignorato — misurato sul gateway live il
+         * 2026-12-14. Il lock server si annulla con `POST /api/sessions/{id}/model
+         * {"clear":true}` (clearSessionModel), che è ciò che fa "Predefinito".
          */
         fun chatBody(
             messageJson: String, projectId: String? = null, research: Boolean = false,
@@ -573,6 +587,11 @@ class GatewayClient(config: AppConfig) {
                     if (sel.model.isNotEmpty()) {
                         append(",\"model\":").append(jsonString(sel.model))
                         if (sel.provider.isNotEmpty()) append(",\"provider\":").append(jsonString(sel.provider))
+                        // Il modello scelto deve VINCERE sulla riga `model` della sessione (che
+                        // il primo turno scrive sempre): `require_model_lock` è la via che il
+                        // gateway applica davvero — verificato live il 2026-12-14, senza di
+                        // esso il turno girava sul modello globale ignorando la scelta.
+                        append(",\"require_model_lock\":true")
                     }
                     if (sel.effort.isNotEmpty())
                         append(",\"model_options\":{\"reasoning_effort\":")

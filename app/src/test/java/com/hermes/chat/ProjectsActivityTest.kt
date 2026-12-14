@@ -140,6 +140,9 @@ class ProjectsActivityTest {
         assertTrue(b.contains(""""model":"anthropic/claude-sonnet-5.5""""))
         assertTrue(b.contains(""""provider":"nous""""))
         assertTrue(b.contains(""""model_options":{"reasoning_effort":"high"}"""))
+        // Il pin della sessione (colonna `model` scritta dal primo turno) batterebbe la scelta
+        // per-request: senza require_model_lock il picker non cambiava modello (2026-12-14).
+        assertTrue(b.contains(""""require_model_lock":true"""))
     }
 
     @Test
