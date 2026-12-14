@@ -1,11 +1,11 @@
 {
-  "versionCode": 159,
-  "versionName": "0.1.0-gh159",
-  "tagName": "hermeschat-159",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-159/HermesChat-159.apk",
-  "assetSize": 5262534,
-  "sha256": "6196cdfeee7a6cab4703538cf59e9592fd8caa0fff021f40087e1e20dfaa829e",
-  "signature": "MEUCIQCHmHkawG+6sQCO3b2Q6BTo9diB6c3L+bYNI+KnXm6gIQIgIk6PEN5xHph32XMiHOVXAsK1qDCiKOIHA0qZsb7TGCo=",
-  "publishedAt": "2026-12-14T09:35:29Z",
-  "notes": ["fix(chat): il modello scelto vince davvero — require_model_lock nel body e clear del lock quando si torna a Predefinito"]
+  "versionCode": 160,
+  "versionName": "0.1.0-gh160",
+  "tagName": "hermeschat-160",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-160/HermesChat-160.apk",
+  "assetSize": 5262530,
+  "sha256": "fda0b86ec49eb22d60fb749851a58fdf89657e5a602c0db58a47764f11ccef80",
+  "signature": "MEQCID/3TduPLVK1cIj0pDavCOWyKXRDPDMmznpImFUkEwV6AiA0Qz9lkeKU4sTAtWskcPOXWbDLSPa/XwgVCDxgGC0Qhg==",
+  "publishedAt": "2026-12-14T12:14:33Z",
+  "notes": ["fix(chat): un pick rifiutato dal gateway non lascia il chip a mentire — selezione tolta e motivo nel banner"]
 }
