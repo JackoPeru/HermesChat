@@ -1,37 +1,57 @@
 package com.hermes.chat.ui
 
+import android.annotation.SuppressLint
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.BackdropEffectScope
+import com.kyant.backdrop.RuntimeShaderCache
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.effect
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.PI
 
 /**
  * "Liquid glass" per gli elementi fluttuanti (top bar, composer, chip).
  *
  * L'effetto "goccia d'acqua" di Apple non viene dal bordo disegnato: viene da
  * (1) rifrazione del contenuto vero sotto il vetro, concentrata sull'orlo,
- * (2) luce speculare che accarezza l'orlo SOVE dove la superficie è rivolta
+ * (2) luce speculare che accarezza l'orlo solo dove la superficie è rivolta
  * alla sorgente (shader AGSL con angolo+falloff), (3) ombra interna che dà lo
  * spessore, (4) ombra esterna che dà il sollevamento.
  *
  * Per questo qui NON c'è più lo stroke full-perimeter uniforme: era lui a
  * "spezzare" l'immersività (contorno da adesivo, superficie piatta).
- * Su Android < 13 la rifrazione non esiste e lo specular degrada a un bordo
- * chiaro sfumato (BlurMaskFilter, mai uno spigolo duro): il vetro resta vetro.
+ * Nota device (OP7 = Android 12): la libreria attiva lens e specular AGSL solo
+ * da Android 13, ma RuntimeShader/createRuntimeShaderEffect esistono già da
+ * API 31 — lensCompat e SpecularStyle usano gli stessi shader della libreria
+ * con il gate corretto. Su Android 12 la rifrazione ora c'è; sotto API 31 il
+ * specular degrada a bordo chiaro sfumato (BlurMaskFilter), mai spigolo duro.
  */
 
 private val GlossTop = Color.White.copy(alpha = 0.08f)
@@ -77,12 +97,7 @@ fun Modifier.glassPill(backdrop: Backdrop, pal: ChatPalette, corner: Dp): Modifi
             // Banda di distorsione stretta sull'orlo + rifrazione forte: è la
             // lente d'acqua. depthEffect sposta/ingrandisce il centro come una
             // lente vera (senza di questo il vetro resta piatto).
-            lens(
-                refractionHeight = 16f.dp.toPx(),
-                refractionAmount = 30f.dp.toPx(),
-                depthEffect = true,
-                chromaticAberration = true,
-            )
+            lensCompat(refractionHeight = 16f.dp, refractionAmount = 30f.dp)
         },
         // Luce speculare con gradiente direzionale (dall'alto), non un tratto
         // uniforme: accende l'orlo dove la curvatura guarda la luce e spegne
@@ -92,7 +107,7 @@ fun Modifier.glassPill(backdrop: Backdrop, pal: ChatPalette, corner: Dp): Modifi
                 width = 0.75f.dp,
                 blurRadius = 1.25f.dp,
                 alpha = 0.65f,
-                style = HighlightStyle.Default(angle = 95f, falloff = 1.6f),
+                style = SpecularStyle(angleDeg = 95f, falloff = 1.6f),
             )
         },
         // Ombra esterna: l'elemento galleggia sopra la chat.
@@ -121,3 +136,80 @@ fun Modifier.glassPill(backdrop: Backdrop, pal: ChatPalette, corner: Dp): Modifi
             )
         },
     )
+
+/**
+ * lens con il gate giusto: API 33+ usa la libreria; API 31-32 costruisce lo
+ * stesso shader AGSL a mano (RuntimeShader c'è da 31, è solo la libreria a
+ * essere conservativa). Sotto API 31: niente rifrazione, resta il degrado soft.
+ */
+private fun BackdropEffectScope.lensCompat(refractionHeight: Dp, refractionAmount: Dp) {
+    if (refractionHeight <= 0f.dp || refractionAmount <= 0f.dp) return
+    if (Build.VERSION.SDK_INT >= 33) {
+        lens(refractionHeight.toPx(), refractionAmount.toPx(), depthEffect = true, chromaticAberration = true)
+        return
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val radii = cornerRadiiPx(shape, size, layoutDirection, this) ?: return
+    val heightPx = refractionHeight.toPx()
+    val amountPx = refractionAmount.toPx()
+    if (padding > 0f) padding = (padding - heightPx).coerceAtLeast(0f)
+    val shader = obtainRuntimeShaderCompat("RefractionDispersion", RefractionDispersionAGSL).apply {
+        setFloatUniform("size", size.width, size.height)
+        setFloatUniform("offset", -padding, -padding)
+        setFloatUniform("cornerRadii", radii)
+        setFloatUniform("refractionHeight", heightPx)
+        setFloatUniform("refractionAmount", -amountPx)
+        setFloatUniform("depthEffect", 1f)
+        setFloatUniform("chromaticAberration", 1f)
+    }
+    effect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"))
+}
+
+// obtainRuntimeShader della libreria è annotato @RequiresApi(33), ma la sua
+// implementazione è un semplice RuntimeShader(String), che esiste da API 31.
+@SuppressLint("NewApi")
+private fun BackdropEffectScope.obtainRuntimeShaderCompat(key: String, agsl: String): RuntimeShader =
+    obtainRuntimeShader(key, agsl)
+
+@Immutable
+private class SpecularStyle(
+    private val angleDeg: Float,
+    private val falloff: Float,
+    override val color: Color = Color.White.copy(alpha = 0.5f),
+) : HighlightStyle {
+
+    override val blendMode: BlendMode = BlendMode.Plus
+
+    // Il node della libreria chiama createShader solo da API 31; la cache è
+    // annotata @RequiresApi(33) ma vale da 31 (vedi obtainRuntimeShaderCompat).
+    @SuppressLint("NewApi")
+    override fun DrawScope.createShader(shape: Shape, runtimeShaderCache: RuntimeShaderCache): RuntimeShader? {
+        val radii = cornerRadiiPx(shape, size, layoutDirection, this) ?: return null
+        return runtimeShaderCache.obtainRuntimeShader("HermesChatSpecular", SpecularHighlightAGSL).apply {
+            setFloatUniform("size", size.width, size.height)
+            setFloatUniform("cornerRadii", radii)
+            setColorUniform("color", color.copy(alpha = 1f).toArgb())
+            setFloatUniform("angle", angleDeg * (PI.toFloat() / 180f))
+            setFloatUniform("falloff", falloff)
+        }
+    }
+}
+
+/** Raggi effective per angolo, in px: stessa logica di Lens.kt della libreria. */
+private fun cornerRadiiPx(
+    shape: Shape,
+    size: Size,
+    layoutDirection: LayoutDirection,
+    density: Density,
+): FloatArray? {
+    val s = shape
+    if (s !is AbsoluteRoundedCornerShape) return null
+    val maxRadius = size.minDimension / 2f
+    fun CornerSize.px(): Float = with(density) { toPx(size, this).coerceAtMost(maxRadius) }
+    val isLtr = layoutDirection == LayoutDirection.Ltr
+    val tl = if (isLtr) s.topStart.px() else s.topEnd.px()
+    val tr = if (isLtr) s.topEnd.px() else s.topStart.px()
+    val br = if (isLtr) s.bottomEnd.px() else s.bottomStart.px()
+    val bl = if (isLtr) s.bottomStart.px() else s.bottomEnd.px()
+    return floatArrayOf(tl, tr, br, bl)
+}

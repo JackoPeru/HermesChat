@@ -771,11 +771,13 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
         ) {
             // Il contenuto scrollabile è la sorgente che il vetro refratta:
             // scorre SOTTO la top bar e sotto il composer (contentPadding).
+            // Anche la welcome screen deve essere sorgente: senza layerBackdrop
+            // il vetro su chat vuota non avrebbe nulla da rifrangere.
             if (isEmptyChat) {
                 WelcomePane(
                     onPick = { text -> input = text },
                     showSuggestions = settings.suggestions,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().layerBackdrop(glass),
                 )
             } else {
                 LazyColumn(
