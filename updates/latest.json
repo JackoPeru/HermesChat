@@ -1,11 +1,11 @@
 {
-  "versionCode": 162,
-  "versionName": "0.1.0-gh162",
-  "tagName": "hermeschat-162",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-162/HermesChat-162.apk",
+  "versionCode": 163,
+  "versionName": "0.1.0-gh163",
+  "tagName": "hermeschat-163",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-163/HermesChat-163.apk",
   "assetSize": 5278918,
-  "sha256": "f7f0b3328880d0d2654531b928d21132cf5f20c77aba942d91aab2c61026955f",
-  "signature": "MEYCIQDmqxoDq/l8hOYySDA9G2v59PEVwrY/PDRwOLrwcDOf0gIhAIUmincfKyEiu21Jg89Z3Zm/t6m0FafKu8EUoOgMPeyH",
-  "publishedAt": "2026-12-15T17:57:08Z",
-  "notes": ["feat(chat): backfill pannello Deleghe all'apertura (GET /v1/runs/{id}/subagents)"]
+  "sha256": "78cae9016285323d4d3886d0e98a235f772afc4d1fad81dbc1d299936514982b",
+  "signature": "MEUCIQDJUP2Hmi37vBE9GRarE2zZfVANfh2AU8D+ozwvEdmVFAIgWxfPY45reFCfMVU37G1HmLfJRK6n5DEInb21MJI/Bnc=",
+  "publishedAt": "2026-12-15T21:35:03Z",
+  "notes": ["redesign(glass): goccia d'acqua, non adesivo — via lo stroke full-perimeter e il gloss a pennello; rifrazione vera con depthEffect + specular direzionale + ombra interna/esterna (parametri highlight/shadow/innerShadow già presenti in Backdrop 1.0.6)"]
 }
