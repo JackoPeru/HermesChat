@@ -1,11 +1,11 @@
 {
-  "versionCode": 164,
-  "versionName": "0.1.0-gh164",
-  "tagName": "hermeschat-164",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-164/HermesChat-164.apk",
+  "versionCode": 165,
+  "versionName": "0.1.0-gh165",
+  "tagName": "hermeschat-165",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-165/HermesChat-165.apk",
   "assetSize": 5278918,
-  "sha256": "9ace04760741e645f88f6784ebd499ae3698379b798feda6dbc9487e64e8d714",
-  "signature": "MEYCIQCDIU5gwdg6NrG7mPl6P7U76yjjw0gAW9hLVQFjJj5JGQIhAP5xewa1BAtAvho3eaxiXWQLJ0ZVrm+pWTs5UaEeN1P5",
-  "publishedAt": "2026-12-15T21:56:13Z",
-  "notes": ["fix(glass): rifrazione vera anche su Android 12 — lens e specular AGSL della libreria avevano il gate a API 33 ma RuntimeShader esiste da 31: lensCompat/SpecularStyle usano gli stessi shader (Apache-2.0 Kyant0) col gate corretto; welcome screen come sorgente del backdrop"]
+  "sha256": "d2d5a7fadc168a41bd0aec8c039647ccfc0ea34aa2eafe5b1150c1e0ec1bbfcc",
+  "signature": "MEUCIQD30Z/ajexss/5MOaH7jKV4vgzDHE/RwJbjEIoihbUIVAIgeR+wUyDWdGr+EgVRbIE682nruGq7oWM6ZyDA8ys2NvY=",
+  "publishedAt": "2026-12-15T23:11:43Z",
+  "notes": ["fix(glass): lens reale solo da API33; su Android12 lente via transform canvas"]
 }
