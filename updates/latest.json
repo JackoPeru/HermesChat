@@ -1,11 +1,11 @@
 {
-  "versionCode": 160,
-  "versionName": "0.1.0-gh160",
-  "tagName": "hermeschat-160",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-160/HermesChat-160.apk",
-  "assetSize": 5262530,
-  "sha256": "fda0b86ec49eb22d60fb749851a58fdf89657e5a602c0db58a47764f11ccef80",
-  "signature": "MEQCID/3TduPLVK1cIj0pDavCOWyKXRDPDMmznpImFUkEwV6AiA0Qz9lkeKU4sTAtWskcPOXWbDLSPa/XwgVCDxgGC0Qhg==",
-  "publishedAt": "2026-12-14T12:14:33Z",
-  "notes": ["fix(chat): un pick rifiutato dal gateway non lascia il chip a mentire — selezione tolta e motivo nel banner"]
+  "versionCode": 161,
+  "versionName": "0.1.0-gh161",
+  "tagName": "hermeschat-161",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-161/HermesChat-161.apk",
+  "assetSize": 5278914,
+  "sha256": "1d9d85fc639fb810623903002fdbac1cb9a6dea76bf281edad08863f560bcae1",
+  "signature": "MEUCIAUxv9L/Nez55TD5AH+IDPeRnQbXpwGu0UXUoawANwXfAiEAx++uQD1iBKFiwJWX4a/VL1ec0Y9t8oxhqa8pIWxMAbo=",
+  "publishedAt": "2026-12-15T16:14:06Z",
+  "notes": ["feat(chat): pannello Deleghe come lo stack del desktop — figli delegate_task con stato reale (in coda da subagent.spawn_requested, cronometro live, durata dichiarata a fine figlio)"]
 }
