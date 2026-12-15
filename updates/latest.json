@@ -1,11 +1,11 @@
 {
-  "versionCode": 161,
-  "versionName": "0.1.0-gh161",
-  "tagName": "hermeschat-161",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-161/HermesChat-161.apk",
-  "assetSize": 5278914,
-  "sha256": "1d9d85fc639fb810623903002fdbac1cb9a6dea76bf281edad08863f560bcae1",
-  "signature": "MEUCIAUxv9L/Nez55TD5AH+IDPeRnQbXpwGu0UXUoawANwXfAiEAx++uQD1iBKFiwJWX4a/VL1ec0Y9t8oxhqa8pIWxMAbo=",
-  "publishedAt": "2026-12-15T16:14:06Z",
-  "notes": ["feat(chat): pannello Deleghe come lo stack del desktop — figli delegate_task con stato reale (in coda da subagent.spawn_requested, cronometro live, durata dichiarata a fine figlio)"]
+  "versionCode": 162,
+  "versionName": "0.1.0-gh162",
+  "tagName": "hermeschat-162",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-162/HermesChat-162.apk",
+  "assetSize": 5278918,
+  "sha256": "f7f0b3328880d0d2654531b928d21132cf5f20c77aba942d91aab2c61026955f",
+  "signature": "MEYCIQDmqxoDq/l8hOYySDA9G2v59PEVwrY/PDRwOLrwcDOf0gIhAIUmincfKyEiu21Jg89Z3Zm/t6m0FafKu8EUoOgMPeyH",
+  "publishedAt": "2026-12-15T17:57:08Z",
+  "notes": ["feat(chat): backfill pannello Deleghe all'apertura (GET /v1/runs/{id}/subagents)"]
 }
