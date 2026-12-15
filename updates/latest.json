@@ -1,11 +1,11 @@
 {
-  "versionCode": 163,
-  "versionName": "0.1.0-gh163",
-  "tagName": "hermeschat-163",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-163/HermesChat-163.apk",
+  "versionCode": 164,
+  "versionName": "0.1.0-gh164",
+  "tagName": "hermeschat-164",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-164/HermesChat-164.apk",
   "assetSize": 5278918,
-  "sha256": "78cae9016285323d4d3886d0e98a235f772afc4d1fad81dbc1d299936514982b",
-  "signature": "MEUCIQDJUP2Hmi37vBE9GRarE2zZfVANfh2AU8D+ozwvEdmVFAIgWxfPY45reFCfMVU37G1HmLfJRK6n5DEInb21MJI/Bnc=",
-  "publishedAt": "2026-12-15T21:35:03Z",
-  "notes": ["redesign(glass): goccia d'acqua, non adesivo — via lo stroke full-perimeter e il gloss a pennello; rifrazione vera con depthEffect + specular direzionale + ombra interna/esterna (parametri highlight/shadow/innerShadow già presenti in Backdrop 1.0.6)"]
+  "sha256": "9ace04760741e645f88f6784ebd499ae3698379b798feda6dbc9487e64e8d714",
+  "signature": "MEYCIQCDIU5gwdg6NrG7mPl6P7U76yjjw0gAW9hLVQFjJj5JGQIhAP5xewa1BAtAvho3eaxiXWQLJ0ZVrm+pWTs5UaEeN1P5",
+  "publishedAt": "2026-12-15T21:56:13Z",
+  "notes": ["fix(glass): rifrazione vera anche su Android 12 — lens e specular AGSL della libreria avevano il gate a API 33 ma RuntimeShader esiste da 31: lensCompat/SpecularStyle usano gli stessi shader (Apache-2.0 Kyant0) col gate corretto; welcome screen come sorgente del backdrop"]
 }
