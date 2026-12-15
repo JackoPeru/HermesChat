@@ -3,16 +3,16 @@ package com.hermes.chat.ui
 import android.annotation.SuppressLint
 import android.graphics.RuntimeShader
 import android.os.Build
-import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -67,6 +67,26 @@ fun Modifier.glassBar(backdrop: Backdrop, pal: ChatPalette): Modifier =
         effects = {
             vibrancy()
             blur(26f.dp.toPx())
+        },
+        // Cfr. glassPill: su API < 33 lente approssimata col transform canvas.
+        onDrawBackdrop = { db ->
+            if (realLensActive) {
+                db()
+            } else if (!size.isUnspecified && size.width > 0f && size.height > 0f) {
+                val s = 1.03f
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                with(drawContext.canvas) {
+                    save()
+                    translate(cx, cy)
+                    scale(s, s)
+                    translate(-cx, -cy)
+                    db()
+                    restore()
+                }
+            } else {
+                db()
+            }
         },
         shadow = { null },
         onDrawSurface = {
@@ -135,41 +155,58 @@ fun Modifier.glassPill(backdrop: Backdrop, pal: ChatPalette, corner: Dp): Modifi
                 brush = Brush.verticalGradient(0f to GlossTop, 0.45f to Color.Transparent, 1f to GlossBottom),
             )
         },
+        // Su API < 33 la rifrazione AGSL non esiste (RuntimeShader solo da 33):
+        // si disegna il backdrop stesso leggermente ingrandito attorno al centro
+        // del vetro. È l'approssimazione di una lente con i soli mezzi che
+        // Android 12 concede, e dà il "conteneto più grande sotto il vetro" che
+        // una pellicola piatta non dà.
+        onDrawBackdrop = { db ->
+            if (realLensActive) {
+                db()
+            } else if (!size.isUnspecified && size.width > 0f && size.height > 0f) {
+                val s = 1f + (24f.dp.toPx() / size.maxDimension).coerceIn(0.03f, 0.07f)
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                with(drawContext.canvas) {
+                    save()
+                    translate(cx, cy)
+                    scale(s, s)
+                    translate(-cx, -cy)
+                    db()
+                    restore()
+                }
+            } else {
+                db()
+            }
+        },
     )
 
 /**
- * lens con il gate giusto: API 33+ usa la libreria; API 31-32 costruisce lo
- * stesso shader AGSL a mano (RuntimeShader c'è da 31, è solo la libreria a
- * essere conservativa). Sotto API 31: niente rifrazione, resta il degrado soft.
+ * lens: API 33+ usa la rifrazione AGSL vera della libreria. Su Android 12
+ * (API 31-32) NON è possibile: il costruttore di RuntimeShader è pubblico solo
+ * da 33 (verificato su immagine API 32: NoSuchMethodError). Lì si simula la
+ * lente ingrandendo leggermente il contenuto del backdrop verso i bordi — gli
+ * unici RenderEffect disponibili su 31 sono blur/offset/scale/chain.
  */
+@Volatile
+private var realLensActive = false
+
 private fun BackdropEffectScope.lensCompat(refractionHeight: Dp, refractionAmount: Dp) {
     if (refractionHeight <= 0f.dp || refractionAmount <= 0f.dp) return
     if (Build.VERSION.SDK_INT >= 33) {
-        lens(refractionHeight.toPx(), refractionAmount.toPx(), depthEffect = true, chromaticAberration = true)
+        try {
+            lens(refractionHeight.toPx(), refractionAmount.toPx(), depthEffect = true, chromaticAberration = true)
+            realLensActive = true
+        } catch (e: UnsupportedOperationException) {
+            // Shape non riconosciuta dalla libreria (gerarchia Compose cambiata):
+            // degrada alla lente canvas sotto, nessun crash.
+            realLensActive = false
+        }
         return
     }
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val radii = cornerRadiiPx(shape, size, layoutDirection, this) ?: return
-    val heightPx = refractionHeight.toPx()
-    val amountPx = refractionAmount.toPx()
-    if (padding > 0f) padding = (padding - heightPx).coerceAtLeast(0f)
-    val shader = obtainRuntimeShaderCompat("RefractionDispersion", RefractionDispersionAGSL).apply {
-        setFloatUniform("size", size.width, size.height)
-        setFloatUniform("offset", -padding, -padding)
-        setFloatUniform("cornerRadii", radii)
-        setFloatUniform("refractionHeight", heightPx)
-        setFloatUniform("refractionAmount", -amountPx)
-        setFloatUniform("depthEffect", 1f)
-        setFloatUniform("chromaticAberration", 1f)
-    }
-    effect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"))
+    // API < 33: la lente è approssimata nell'onDrawBackdrop del glassPill
+    // (transform canvas, disponibile su tutte le API), non qui.
 }
-
-// obtainRuntimeShader della libreria è annotato @RequiresApi(33), ma la sua
-// implementazione è un semplice RuntimeShader(String), che esiste da API 31.
-@SuppressLint("NewApi")
-private fun BackdropEffectScope.obtainRuntimeShaderCompat(key: String, agsl: String): RuntimeShader =
-    obtainRuntimeShader(key, agsl)
 
 @Immutable
 private class SpecularStyle(
@@ -184,6 +221,9 @@ private class SpecularStyle(
     // annotata @RequiresApi(33) ma vale da 31 (vedi obtainRuntimeShaderCompat).
     @SuppressLint("NewApi")
     override fun DrawScope.createShader(shape: Shape, runtimeShaderCache: RuntimeShaderCache): RuntimeShader? {
+        // Costruttore RuntimeShader pubblico solo da API 33: sotto, la libreria
+        // degrada il highlight a tratto sfumato (BlurMaskFilter).
+        if (Build.VERSION.SDK_INT < 33) return null
         val radii = cornerRadiiPx(shape, size, layoutDirection, this) ?: return null
         return runtimeShaderCache.obtainRuntimeShader("HermesChatSpecular", SpecularHighlightAGSL).apply {
             setFloatUniform("size", size.width, size.height)
@@ -202,14 +242,15 @@ private fun cornerRadiiPx(
     layoutDirection: LayoutDirection,
     density: Density,
 ): FloatArray? {
-    val s = shape
-    if (s !is AbsoluteRoundedCornerShape) return null
-    val maxRadius = size.minDimension / 2f
-    fun CornerSize.px(): Float = with(density) { toPx(size, this).coerceAtMost(maxRadius) }
-    val isLtr = layoutDirection == LayoutDirection.Ltr
-    val tl = if (isLtr) s.topStart.px() else s.topEnd.px()
-    val tr = if (isLtr) s.topEnd.px() else s.topStart.px()
-    val br = if (isLtr) s.bottomEnd.px() else s.bottomStart.px()
-    val bl = if (isLtr) s.bottomStart.px() else s.bottomEnd.px()
-    return floatArrayOf(tl, tr, br, bl)
+    if (size.isUnspecified) return null
+    // Via outline: robusta su tutte le versioni Compose (la gerarchia
+    // RoundedCornerShape/AbsoluteRoundedCornerShape è cambiata tra release).
+    val round = (shape.createOutline(size, layoutDirection, density) as? Outline.Rounded)?.roundRect ?: return null
+    val maxR = size.minDimension / 2f
+    return floatArrayOf(
+        round.topLeftCornerRadius.x.coerceIn(0f, maxR),
+        round.topRightCornerRadius.x.coerceIn(0f, maxR),
+        round.bottomRightCornerRadius.x.coerceIn(0f, maxR),
+        round.bottomLeftCornerRadius.x.coerceIn(0f, maxR),
+    )
 }
