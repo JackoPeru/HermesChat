@@ -459,6 +459,17 @@ class GatewayClient(config: AppConfig) {
             .getOrDefault(emptyList())
     }
 
+    /** GET /v1/runs/{id}/subagents: backfill del pannello deleghe (gateway ≥
+     * run-subagents-backfill). Ritorna eventi subagent.* sintetici già nella forma
+     * del riduttore: si seminano prima/insieme al replay, le guardie di stato
+     * impediscono qualsiasi degradazione. Gateway senza rotta (404): lista vuota,
+     * nessun errore mostrato. */
+    suspend fun runSubagentEvents(runId: String): List<StreamEvent> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("v1/runs/$runId/subagents")).get()).build()
+        runCatching { subagentBackfillOf(ApiJson.json.parseToJsonElement(execute(req))) }
+            .getOrDefault(emptyList())
+    }
+
     /** GET /v1/hub/push-config → true se il server ha FCM configurato. */
     suspend fun hubPushConfigured(): Boolean = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/hub/push-config")).get()).build()

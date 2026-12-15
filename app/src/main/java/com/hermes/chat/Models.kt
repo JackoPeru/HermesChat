@@ -241,6 +241,9 @@ data class SubagentInfo(
     val status: String?,
     val summary: String?,
     val durationS: Double?,
+    /** ms epoch dell'avvio dichiarato (solo backfill /v1/runs/{id}/subagents;
+     *  null = non dichiarato: il reducer usa il proprio orologio). */
+    val startedTs: Long? = null,
 )
 
 /** Fonte citabile allegata dal gateway al run terminato. */
@@ -249,6 +252,41 @@ data class SourceRef(val url: String, val title: String)
 fun followupsOf(el: JsonElement?): List<String> =
     ((el as? JsonObject)?.get("followups") as? JsonArray)?.mapNotNull { primText(it) }
         ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
+
+/**
+ * Righe di backfill da GET /v1/runs/{id}/subagents (tabella run_subagents del
+ * gateway, popolata dai frame live) -> eventi subagent.* sintetici: stessa via
+ * del riduttore, nessun secondo stato parallelo. Il server dichiara solo ciò
+ * che ha affermato: queued | running | completed/failed/interrupted.
+ * started_at (epoch secondi) finisce in startedTs (ms): il cronometro della
+ * riga usa il tempo dichiarato dal server, non l'ora del seed.
+ */
+fun subagentBackfillOf(el: JsonElement?): List<StreamEvent> {
+    val rows = (el as? JsonObject)?.get("subagents") as? JsonArray ?: return emptyList()
+    return rows.mapNotNull { rowEl ->
+        val row = rowEl as? JsonObject ?: return@mapNotNull null
+        val id = primText(row["subagent_id"]) ?: return@mapNotNull null
+        val status = primText(row["status"]) ?: return@mapNotNull null
+        val info = SubagentInfo(
+            id = id,
+            parentId = null,
+            goal = primText(row["goal"]) ?: "",
+            taskIndex = (row["task_index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+            taskCount = (row["task_count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1,
+            status = status,
+            summary = primText(row["summary"]),
+            durationS = (row["duration_s"] as? JsonPrimitive)?.content?.toDoubleOrNull(),
+            startedTs = (row["started_at"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                ?.let { (it * 1000).toLong() },
+        )
+        val type = when (status) {
+            "queued" -> "subagent.spawn_requested"
+            "running" -> "subagent.start"
+            else -> "subagent.complete"
+        }
+        StreamEvent(type = type, sub = info)
+    }
+}
 
 fun parseSseData(raw: String): StreamEvent? {
     val obj = runCatching { ApiJson.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null

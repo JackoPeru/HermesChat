@@ -202,10 +202,13 @@ object Reducer {
     private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
         "run.started" -> state.copy(
             running = true, runId = ev.runId ?: state.runId, error = null,
-            // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero,
-            // nessuna delega residua del turno precedente.
+            // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero.
+            // Le deleghe si azzerano solo per un run DIVERSO da quello già seguito:
+            // il replay attaccato riporta il run.started del run corrente e non deve
+            // cancellare le righe appena seminate dal backfill (poi il replay
+            // riapplica ciò che è ancora nel backlog, con le guardie di stato).
             phase = null, phaseTs = 0L, promptTokensApprox = null, activeTool = null, reasoningSeen = false,
-            subagents = emptyList(),
+            subagents = if (ev.runId != null && ev.runId == state.runId) state.subagents else emptyList(),
         )
 
         // La fase vera sul filo: durante il prefill l'SSE è muto per progetto, il client
@@ -331,7 +334,9 @@ object Reducer {
 
         "subagent.start" -> upsertSubagent(state, ev) { row ->
             if (row.status == "running" || row.status == "queued") {
-                row.copy(status = "running", startedTs = if (row.startedTs > 0) row.startedTs else System.currentTimeMillis())
+                // startedTs: prima il tempo dichiarato (backfill), poi l'orologio locale.
+                row.copy(status = "running", startedTs = if (row.startedTs > 0) row.startedTs
+                else ev.sub?.startedTs ?: System.currentTimeMillis())
             } else row
         }
 

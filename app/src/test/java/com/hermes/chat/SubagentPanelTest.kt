@@ -120,4 +120,72 @@ class SubagentPanelTest {
         assertEquals("3m22s", Reducer.formatDuration(202))
         assertEquals("1h04m", Reducer.formatDuration(3845))
     }
+
+    // ------------------------------------------------------------- backfill --
+    // GET /v1/runs/{id}/subagents (tabella run_subagents) semina lo stato già
+    // dichiarato: aprire una chat con run attivo deve mostrare le righe anche se
+    // i frame originali sono fuori dal backlog del replay.
+
+    private val backfillJson = """{"run_id":"r9","subagents":[
+        {"subagent_id":"sa-0-a","task_index":0,"task_count":2,"goal":"tuning A","status":"running",
+         "started_at":1797300000.5,"ended_at":null,"duration_s":null,"summary":"","updated_at":1797300100.0},
+        {"subagent_id":"sa-1-b","task_index":1,"task_count":2,"goal":"tuning B","status":"queued"},
+        {"subagent_id":"sa-2-c","task_index":2,"task_count":3,"goal":"valida","status":"completed",
+         "started_at":1797300000.0,"ended_at":1797300043.5,"duration_s":42.5,"summary":"ok","updated_at":1797300043.5}
+    ]}"""
+
+    @Test
+    fun `backfill rows become rows with declared state and declared start`() {
+        val events = subagentBackfillOf(ApiJson.json.parseToJsonElement(backfillJson))
+        assertEquals(3, events.size)
+        var state = Reducer.apply(ChatUiState(), ev("""{"type":"run.started","run_id":"r9"}"""))
+        for (e in events) state = Reducer.apply(state, e)
+        val running = state.subagents.first { it.key == "sa-0-a" }
+        assertEquals("running", running.status)
+        assertEquals("l orologio dichiarato dal server, non quello del seed",
+            1797300000500L, running.startedTs)
+        assertEquals("queued", state.subagents.first { it.key == "sa-1-b" }.status)
+        val done = state.subagents.first { it.key == "sa-2-c" }
+        assertEquals("done", done.status)
+        assertEquals(42.5, done.durationS!!, 0.001)
+        assertEquals("ok", done.summary)
+    }
+
+    @Test
+    fun `replay run started of the same run keeps backfilled rows`() {
+        var state = Reducer.apply(ChatUiState(), ev("""{"type":"run.started","run_id":"r9"}"""))
+        for (e in subagentBackfillOf(ApiJson.json.parseToJsonElement(backfillJson))) {
+            state = Reducer.apply(state, e)
+        }
+        // Il replay attaccato riporta il run.started del run stesso: non deve
+        // cancellare le righe appena seminate.
+        state = Reducer.apply(state, ev("""{"event":"run.started","run_id":"r9","seq":1}"""))
+        assertEquals(3, state.subagents.size)
+    }
+
+    @Test
+    fun `stale replay start cannot downgrade a backfilled done row`() {
+        var state = Reducer.apply(ChatUiState(), ev("""{"type":"run.started","run_id":"r9"}"""))
+        for (e in subagentBackfillOf(ApiJson.json.parseToJsonElement(backfillJson))) {
+            state = Reducer.apply(state, e)
+        }
+        // Il backlog può ancora portare il subagent.start di sa-2-c: arriva dopo,
+        // la riga resta done.
+        state = Reducer.apply(state, ev("""{"event":"subagent.start","run_id":"r9","seq":4,
+            "goal":"valida","subagent_id":"sa-2-c","task_index":2,"task_count":3}"""))
+        val done = state.subagents.first { it.key == "sa-2-c" }
+        assertEquals("done", done.status)
+        // E un frame replay di spawn_requested non riapre una coda conclusa.
+        state = Reducer.apply(state, ev("""{"event":"subagent.spawn_requested","run_id":"r9","seq":5,
+            "goal":"valida","subagent_id":"sa-2-c","task_index":2,"task_count":3}"""))
+        assertEquals("done", state.subagents.first { it.key == "sa-2-c" }.status)
+    }
+
+    @Test
+    fun `backfill on a gateway without the route is an empty list`() {
+        // Corpi malformati/assenti: il parser non inventa nulla.
+        assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{"subagents":[]}""")).isEmpty())
+        assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{}""")).isEmpty())
+        assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{"subagents":[{"status":"running"}]}""")).isEmpty())
+    }
 }

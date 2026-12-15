@@ -1235,6 +1235,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         ChatService.start(getApplication())
         startTelemetry(run)
         if (_ui.value.sessionId == sid) _ui.update { it.copy(chat = seed, loading = false) }
+        // Backfill deleghe: il pannello si popola con ciò che il gateway ha già
+        // affermato su questo run (tabella run_subagents), non solo con i frame
+        // ancora nel backlog del replay. Gli eventi sintetici passano dallo stesso
+        // bus: il riduttore ha le guardie, nessun doppione né degradazione.
+        viewModelScope.launch(Dispatchers.IO) {
+            val backfilled = runCatching { c.runSubagentEvents(runId) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                // `live` si tocca solo sulla Main: se il run è già terminato/riaperto,
+                // i semi tardivi non servono.
+                if (live[sid] === run) backfilled.forEach { run.bus.tryEmit(it) }
+            }
+        }
         run.source = c.attachRun(runId, -1,
             onEvent = { ev -> run.bus.tryEmit(ev) },
             onClosed = { err ->
