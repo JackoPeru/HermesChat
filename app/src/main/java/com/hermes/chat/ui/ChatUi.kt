@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -791,6 +792,10 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         item(key = "run-status") {
                             RunStatusLine(ui.chat, liveGen, genActive)
                         }
+                        // Pannello deleghe: sopra la riga di stato (in reverseLayout il
+                        // secondo item è visivamente più in alto). Esiste solo con i
+                        // frame subagent.* del run: mai una riga inventata.
+                        item(key = "subagents") { SubagentPanel(ui.chat.subagents) }
                         // Generazione media in corso sul GPU manager → canvas con % reale
                         // (sopra la riga di stato: è l'output che sta nascendo).
                         item(key = "gen-canvas") { GenerationCanvas(genJobs) }
@@ -1534,6 +1539,101 @@ private fun RunStatusLine(
             style = MaterialTheme.typography.bodySmall,
             color = if (stuck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Pannello deleghe (figli di delegate_task), come lo stack "Subagent/Queued" del
+ * desktop: una riga per figlio con stato reale dal run stream — "in coda" viene
+ * da subagent.spawn_requested (gateway ≥ subagent-spawn-forward), il cronometro
+ * live dalla nascita del subagent.start, la durata finale dal duration_seconds
+ * dichiarato. Nessun numero inventato: senza frame nessun pannello.
+ */
+@Composable
+private fun SubagentPanel(rows: List<com.hermes.chat.SubagentRow>) {
+    if (rows.isEmpty()) return
+    var tick by remember { mutableIntStateOf(0) }
+    // Tick solo se c'è qualcosa che avanza: una riga conclusa non si rianima.
+    if (rows.any { it.status == "queued" || it.status == "running" }) {
+        LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
+    }
+    var expanded by remember { mutableStateOf(true) }
+    val now = System.currentTimeMillis()
+    val running = rows.count { it.status == "running" }
+    val queued = rows.count { it.status == "queued" }
+    val finished = rows.count { it.status == "done" || it.status == "failed" || it.status == "interrupted" }
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Deleghe — " + listOfNotNull(
+                    if (running > 0) "$running in esecuzione" else null,
+                    if (queued > 0) "$queued in coda" else null,
+                    if (finished > 0) "$finished concluse" else null,
+                ).joinToString(" · ").ifBlank { "${rows.size}" },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.weight(1f))
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowDown else androidx.compose.material.icons.Icons.Default.KeyboardArrowUp,
+                if (expanded) "comprimi" else "espandi",
+                Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (expanded) {
+            rows.forEach { row ->
+                val dot = when (row.status) {
+                    "running" -> MaterialTheme.colorScheme.primary
+                    "queued" -> MaterialTheme.colorScheme.outline
+                    "failed" -> MaterialTheme.colorScheme.error
+                    "interrupted" -> MaterialTheme.colorScheme.tertiary
+                    else -> Color(0xFF3FB950)
+                }
+                val tail = when (row.status) {
+                    "queued" -> "in coda…"
+                    "running" -> if (row.startedTs > 0 && tick >= 0)
+                        "· " + com.hermes.chat.Reducer.formatDuration((now - row.startedTs) / 1000) else "· in esecuzione"
+                    "done" -> "fatta" + (row.durationS?.let { " · " + com.hermes.chat.Reducer.formatDuration(it.toLong()) } ?: "")
+                    "failed" -> "fallita"
+                    "interrupted" -> "interrotta"
+                    else -> row.status
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                    Text(
+                        (if (row.taskCount > 1) "#${row.taskIndex + 1}/${row.taskCount} " else "") +
+                            row.goal.ifBlank { "subagent" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        tail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
     }
 }
 

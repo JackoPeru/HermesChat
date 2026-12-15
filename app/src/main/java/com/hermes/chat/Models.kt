@@ -220,6 +220,27 @@ data class StreamEvent(
     // Documento dichiarato da "research.deliverable" (turno di ricerca profonda):
     // arriva dopo assistant.completed e prima di run.completed.
     val doc: DocRef? = null,
+    // Ciclo di vita dei figli di delegate_task (eventi subagent.*). Il gateway li
+    // mette sul run stream con gli stessi campi per tutti e tre i frame:
+    // spawn_requested (figlio accodato/avviato), start (sta girando), complete
+    // (status/summary/duration_seconds). task_index sul filo è 0-based.
+    val sub: SubagentInfo? = null,
+)
+
+/**
+ * Payload di un evento subagent.* (verificato su api_server_runs._SUBAGENT_EVENT_KEYS:
+ * goal, task_count, task_index, subagent_id, child_session_id, delegation_id,
+ * parent_id, depth, status, summary, duration_seconds).
+ */
+data class SubagentInfo(
+    val id: String?,
+    val parentId: String?,
+    val goal: String,
+    val taskIndex: Int,
+    val taskCount: Int,
+    val status: String?,
+    val summary: String?,
+    val durationS: Double?,
 )
 
 /** Fonte citabile allegata dal gateway al run terminato. */
@@ -258,6 +279,26 @@ fun parseSseData(raw: String): StreamEvent? {
             SourceRef(u, primText(o["title"])?.takeIf { it.isNotBlank() } ?: u)
         }?.take(8).orEmpty(),
         doc = if (type == "research.deliverable") docOf(obj, str("message_id").orEmpty()) else null,
+        sub = if (type.startsWith("subagent.")) subagentOf(obj) else null,
+    )
+}
+
+/**
+ * Frame subagent.* del run stream. `goal` arriva sia nel campo goal sia come
+ * preview (redatti); l'identificatore stabile (subagent_id/delegation_id) è
+ * deciso dal reducer, che usa task_index come chiave di riserva.
+ */
+private fun subagentOf(obj: JsonObject): SubagentInfo {
+    fun num(key: String): Int? = (obj[key] as? JsonPrimitive)?.content?.toIntOrNull()
+    return SubagentInfo(
+        id = primText(obj["subagent_id"]) ?: primText(obj["delegation_id"]),
+        parentId = primText(obj["parent_id"]),
+        goal = primText(obj["goal"]) ?: primText(obj["preview"]) ?: "",
+        taskIndex = num("task_index") ?: 0,
+        taskCount = num("task_count") ?: 1,
+        status = primText(obj["status"]),
+        summary = primText(obj["summary"]),
+        durationS = (obj["duration_seconds"] as? JsonPrimitive)?.content?.toDoubleOrNull(),
     )
 }
 

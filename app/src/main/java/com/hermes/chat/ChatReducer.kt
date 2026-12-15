@@ -61,6 +61,30 @@ data class ChatUiState(
      * (/v1/runs/{id}/events) può riconsegnare frame già visti; i buchi di seq sono
      * normali (backlog limitato), si controlla solo la monotonicità per-run. */
     val seqMarks: Map<String, Long> = emptyMap(),
+    /** Figli di delegate_task del run corrente (eventi subagent.*): il pannello
+     * "Subagent / Coda" identico al desktop. Si azzera a fine turno. */
+    val subagents: List<SubagentRow> = emptyList(),
+)
+
+/**
+ * Una riga del pannello deleghe. `key` è la chiave stabile del figlio:
+ * subagent_id dichiarato dal gateway, in fallback task-<task_index> (il filo
+ * porta sempre entrambi su gateway ≥ subagent-spawn-forward).
+ * Status: queued (spawn_requested, in attesa sulla pool) | running | done |
+ * failed | interrupted. taskIndex è 0-based sul filo; il badge mostra +1 solo
+ * quando la delegazione ha più task.
+ */
+data class SubagentRow(
+    val key: String,
+    val taskIndex: Int,
+    val taskCount: Int,
+    val goal: String,
+    val status: String,
+    /** ms epoch del subagent.start: cronometro live della riga (0 se non avviato). */
+    val startedTs: Long = 0L,
+    /** Durata dichiarata da subagent.complete (duration_seconds); null = mai dichiarata. */
+    val durationS: Double? = null,
+    val summary: String = "",
 )
 
 object Reducer {
@@ -178,8 +202,10 @@ object Reducer {
     private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
         "run.started" -> state.copy(
             running = true, runId = ev.runId ?: state.runId, error = null,
-            // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero.
+            // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero,
+            // nessuna delega residua del turno precedente.
             phase = null, phaseTs = 0L, promptTokensApprox = null, activeTool = null, reasoningSeen = false,
+            subagents = emptyList(),
         )
 
         // La fase vera sul filo: durante il prefill l'SSE è muto per progetto, il client
@@ -294,6 +320,35 @@ object Reducer {
             if (i == state.items.lastIndex && m.role == "tool") m.copy(state = "failed") else m
         })
 
+        // ------------------------------------------------------- subagent.* --
+        // Ciclo di vita dei figli di delegate_task (gateway ≥ subagent-spawn-forward
+        // invia tutti e tre i frame; gateway più vecchi inviano solo start/complete:
+        // in quel caso la riga nasce direttamente come running, mai inventata queued).
+        "subagent.spawn_requested" -> upsertSubagent(state, ev) { row ->
+            // Un ri-arrival (replay) non deve degradare una riga già partita.
+            if (row.status == "queued") row else row.copy(goal = ev.sub?.goal?.takeIf { it.isNotBlank() } ?: row.goal)
+        }
+
+        "subagent.start" -> upsertSubagent(state, ev) { row ->
+            if (row.status == "running" || row.status == "queued") {
+                row.copy(status = "running", startedTs = if (row.startedTs > 0) row.startedTs else System.currentTimeMillis())
+            } else row
+        }
+
+        "subagent.complete" -> upsertSubagent(state, ev) { row ->
+            val declared = ev.sub?.status
+            val status = when {
+                declared == "failed" || declared == "error" -> "failed"
+                declared == "interrupted" || declared == "cancelled" || declared == "stopped" -> "interrupted"
+                else -> "done"
+            }
+            row.copy(
+                status = status,
+                durationS = ev.sub?.durationS ?: row.durationS,
+                summary = ev.sub?.summary?.takeIf { it.isNotBlank() } ?: row.summary,
+            )
+        }
+
         "assistant.completed" -> {
             val id = ev.messageId
             val full = ev.content
@@ -333,7 +388,7 @@ object Reducer {
 
         "run.completed" -> {
             val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
-            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false)
+            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false, subagents = emptyList())
         }
 
         // Run interrotto/fallito dal server: assesta lo stato, tiene il partial. Senza questo
@@ -343,6 +398,7 @@ object Reducer {
                 if (it.state == "streaming") it.copy(state = "failed") else it
             }
             state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false,
+                subagents = emptyList(),
                 error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }
 
@@ -355,8 +411,54 @@ object Reducer {
                 if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it
             },
             running = false, phase = null, activeTool = null, reasoningSeen = false,
+            subagents = emptyList(),
         )
 
         else -> state
+    }
+
+    // ------------------------------------------------------------ subagenti --
+    /**
+     * Upsert di una riga delega: la chiave è l'identificatore dichiarato dal
+     * gateway (subagent_id/delegation_id); senza quello il task_index, che la
+     * pool alloca comunque monotonico per delegazione. Cap 12 righe: una
+     * delegazione più larga resta visibile nei totali del tool, non in 50 righe.
+     */
+    private fun upsertSubagent(
+        state: ChatUiState,
+        ev: StreamEvent,
+        transform: (SubagentRow) -> SubagentRow,
+    ): ChatUiState {
+        val info = ev.sub ?: return state
+        val key = info.id?.takeIf { it.isNotBlank() } ?: "task-${info.taskIndex}"
+        val existing = state.subagents.indexOfFirst { it.key == key }
+        val row = if (existing >= 0) {
+            transform(state.subagents[existing])
+        } else {
+            transform(
+                SubagentRow(
+                    key = key, taskIndex = info.taskIndex, taskCount = info.taskCount,
+                    goal = info.goal, status = "queued",
+                )
+            )
+        }
+        val rows = if (existing >= 0) {
+            state.subagents.toMutableList().also { it[existing] = row }
+        } else if (state.subagents.size >= 12) {
+            state.subagents
+        } else {
+            state.subagents + row
+        }
+        return state.copy(subagents = rows)
+    }
+
+    /** "49s" / "3m22s" / "1h04m": l'etichetta di durata del pannello deleghe. */
+    fun formatDuration(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0L)
+        return when {
+            s < 60 -> "${s}s"
+            s < 3600 -> "${s / 60}m%02ds".format(s % 60)
+            else -> "${s / 3600}h%02dm".format((s % 3600) / 60)
+        }
     }
 }
