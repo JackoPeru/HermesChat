@@ -1,11 +1,11 @@
 {
-  "versionCode": 165,
-  "versionName": "0.1.0-gh165",
-  "tagName": "hermeschat-165",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-165/HermesChat-165.apk",
+  "versionCode": 166,
+  "versionName": "0.1.0-gh166",
+  "tagName": "hermeschat-166",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-166/HermesChat-166.apk",
   "assetSize": 5278918,
-  "sha256": "d2d5a7fadc168a41bd0aec8c039647ccfc0ea34aa2eafe5b1150c1e0ec1bbfcc",
-  "signature": "MEUCIQD30Z/ajexss/5MOaH7jKV4vgzDHE/RwJbjEIoihbUIVAIgeR+wUyDWdGr+EgVRbIE682nruGq7oWM6ZyDA8ys2NvY=",
-  "publishedAt": "2026-12-15T23:11:43Z",
-  "notes": ["fix(glass): lens reale solo da API33; su Android12 lente via transform canvas"]
+  "sha256": "a3727f65ffbf4ed4b901aae4057f203afec6472deb039e04d3a8b70e28447893",
+  "signature": "MEYCIQCLfnuXUdz9dQGRahrsIgX9X3rjhmgXnrmy/FQACR/cbAIhALR1BgPtXGEg5Ql+aMr60j1W9nTcbX4d8UGrfBseIslO",
+  "publishedAt": "2026-12-16T11:41:40Z",
+  "notes": ["feat(assistente): thread pinned del bot + filtro cron + notifiche li aperte"]
 }
