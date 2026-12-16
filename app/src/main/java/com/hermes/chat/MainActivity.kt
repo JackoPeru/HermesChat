@@ -107,6 +107,17 @@ class MainActivity : ComponentActivity() {
         // (data.host + data.path dariva "newnull" per hermeschat://new: path è null.)
         when (data.host) {
             "new" -> app.submitDeepLink("new")
+            "assistant" -> {
+                // Tap di una notifica di attività del bot: apre il thread
+                // Assistente (l'id si risolve all'apertura via /v1/hub/bot_chat).
+                // ?s= porta la sessione del run come fallback se la discovery
+                // non è viva; ?p= seleziona prima il bot giusto.
+                val s = data.getQueryParameter("s").orEmpty()
+                val p = data.getQueryParameter("p").orEmpty()
+                app.submitDeepLink(
+                    if (s.isNotBlank()) "assistant/$s${if (p.isNotBlank()) "@$p" else ""}" else "assistant",
+                )
+            }
             "session" -> data.pathSegments.firstOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?.let {

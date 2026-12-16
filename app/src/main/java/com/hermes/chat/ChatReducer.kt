@@ -16,8 +16,10 @@ import androidx.compose.runtime.Immutable
 @Immutable
 data class UiMsg(
     val id: String,
-    val role: String, // user | assistant | commentary | tool
+    val role: String, // user | assistant | commentary | tool | notice
     val text: String,
+    /** Titolo della notice "notice" (job dei cron nella chat del bot). Altrimenti vuoto. */
+    val title: String = "",
     val state: String = "done", // streaming | done | failed
     val ts: Double = 0.0,
     val attachments: List<String> = emptyList(), // data URL / http URL di immagini
@@ -92,20 +94,47 @@ object Reducer {
     /** Storia dal server → items UI. I tool-message restano fuori dalla MVP. */
     fun seeded(msgs: List<MsgRow>): ChatUiState = ChatUiState(items = historyItems(msgs))
 
-    /** Mappa per-riga preservando il role reale del server (testo + immagini). */
+    /**
+     * Mappa per-riga preservando il role reale del server (testo + immagini).
+     * Fanno eccezione le righe role=user scritte da un job di fondo nella chat
+     * continua del bot: il gateway le marca `[Cronjob "..."]` + testo — non è un
+     * turno dell'utente, diventano una notice compatta (titolo = rigo header).
+     */
     fun historyItems(msgs: List<MsgRow>): List<UiMsg> =
         msgs.filter { it.role == "user" || it.role == "assistant" }
             .mapIndexed { i, row ->
+                val text = textOf(row.content)
+                val notice = if (row.role == "user") cronjobNoticeOf(text) else null
                 UiMsg(
                     // Suffisso d'indice: se il gateway omette/duplica l'id, la chiave UI resta unica.
                     // Il prefisso è la chiave letta da mergeDecorations (id del server): non cambiarlo
                     // senza aggiornare lì.
-                    id = "$HIST_PREFIX${row.id}-$i", role = row.role, text = textOf(row.content),
+                    id = "$HIST_PREFIX${row.id}-$i",
+                    role = if (notice != null) "notice" else row.role,
+                    text = notice?.second ?: text,
+                    title = notice?.first.orEmpty(),
                     ts = row.timestamp, attachments = imagesOf(row.content),
                     reasoning = (row.reasoning_content ?: row.reasoning).orEmpty(),
                 )
             }
-            .filter { it.text.isNotBlank() || it.attachments.isNotEmpty() }
+            .filter { it.text.isNotBlank() || it.attachments.isNotEmpty() || it.title.isNotBlank() }
+
+    /**
+     * Riconosce una riga bot-initiated della chat continua del bot: il prefisso
+     * è `[Cronjob "<job>" ...]` (verificato sul gateway: i recap di muse-* e dei
+     * cron arrivano come role=user con questo header). Ritorna (titolo, corpo):
+     * titolo = header senza parentesi, corpo = tutto ciò che segue. Testo normale
+     * o header senza chiusura: null (resta una riga user).
+     */
+    fun cronjobNoticeOf(text: String): Pair<String, String>? {
+        val t = text.trim()
+        if (!t.startsWith("[Cronjob")) return null
+        val close = t.indexOf(']')
+        if (close < 0) return null
+        val title = t.substring(1, close).trim()
+        if (title.isEmpty()) return null
+        return Pair(title, t.substring(close + 1).trim())
+    }
 
     // ------------------------------------------------------------ decorazioni --
     /**

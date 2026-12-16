@@ -170,12 +170,22 @@ fun MainScaffold(app: HermesChatApp) {
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
-    // Deep link: hermeschat://new e hermeschat://session/<id> (widget + adb).
+    // Deep link: hermeschat://new, hermeschat://session/<id> e hermeschat://assistant
+    // (widget + adb + tap notifiche).
     val deepLink by app.pendingDeepLink.collectAsState()
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
         when {
             link == "new" -> vm.newChat()
+            link == "assistant" || link.startsWith("assistant/") -> {
+                // "assistant[/<sessionId>[@<profile>]]": l'id del thread si risolve
+                // nel VM; la sessione (se c'è) è il fallback se la discovery non è viva.
+                val rest = if (link == "assistant") "" else link.removePrefix("assistant/")
+                vm.openAssistant(
+                    rest.substringBefore('@').takeIf { it.isNotEmpty() },
+                    rest.substringAfter('@', "").takeIf { it.isNotEmpty() },
+                )
+            }
             link.startsWith("session/") -> {
                 // "session/<id>[@<profile>]": il profilo arriva dalle notifiche dei
                 // cron di altri bot; apre la chat del bot giusto senza bug di stato.

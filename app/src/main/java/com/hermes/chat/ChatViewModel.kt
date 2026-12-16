@@ -47,6 +47,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _sessions = MutableStateFlow<List<SessionRow>>(emptyList())
     val sessions: StateFlow<List<SessionRow>> = _sessions.asStateFlow()
 
+    // Chat continua del bot ("Bot Chat"): il suo id viene dalla discovery
+    // GET /v1/hub/bot_chat (mirror profilato incluso). La sessione è reale ma
+    // hidden: NON arriva da /api/sessions, quindi la riga "Assistente" in cima al
+    // drawer è sintetizzata qui. Gateway senza rotta (404/401): null → nessun pin,
+    // nessun errore (contratto dell'agente gateway, 2026-12-16).
+    private val _botChatId = MutableStateFlow<String?>(null)
+    val botChatId: StateFlow<String?> = _botChatId.asStateFlow()
+
     private val _ui = MutableStateFlow(ChatScreenState())
     val ui: StateFlow<ChatScreenState> = _ui.asStateFlow()
 
@@ -347,6 +355,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 delay(60_000)
+            }
+        }
+        // Thread Assistente aperto: i messaggi bot-initiated (recap dei cron nella
+        // chat continua) arrivano SENZA un turno dell'utente, quindi la chat aperta
+        // si riallinea con un poll leggero di /messages ogni 3 s. syncOpenSession
+        // ha già tutte le guardie richieste: gira solo in foreground, mai con una
+        // run attiva (mai azzerare/degradare stato per lo stesso runId), e riscrive
+        // la lista solo se il set è cambiato riportando le decorazioni con
+        // Reducer.mergeDecorations — mai un reseed cieco.
+        viewModelScope.launch {
+            while (true) {
+                delay(3_000)
+                val id = _botChatId.value ?: continue
+                if (_ui.value.sessionId != id) continue
+                if (_ui.value.chat.running || live.containsKey(id)) continue
+                syncOpenSession()
             }
         }
     }
@@ -686,11 +710,71 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { rows ->
                     // Risposta obsoleta (bot cambiato nel frattempo): scarta.
                     if (ep != sessionsEpoch) return@onSuccess
-                    val valid = rows.filter { it.id.isNotBlank() }
+                    val valid = withAssistantPin(rows.filter { it.id.isNotBlank() })
                     _sessions.value = valid
                     withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(valid) }
+                    // Discovery bot_chat: la lista è il momento giusto (una GET in
+                    // più, best-effort). Se la rotta non c'è il pin semplicemente
+                    // non appare; si ritenta a ogni refresh finché non arriva.
+                    if (_botChatId.value == null) refreshAssistantPin()
                 }
                 .onFailure { e -> if (ep == sessionsEpoch) _ui.update { it.copy(banner = errorText(e)) } }
+        }
+    }
+
+    /**
+     * Risolve la chat continua del bot attivo (GET /v1/hub/bot_chat, contract
+     * {"session_id": "..."}): 404/401/shape errata → null, nessun pin e nessun
+     * crash. Con l'id, la riga "Assistente" entra in cima al drawer (pinned=true:
+     * groupByDate la mette nel gruppo "Fissate").
+     */
+    private fun refreshAssistantPin() {
+        val c = client() ?: return
+        val ep = sessionsEpoch
+        viewModelScope.launch {
+            val id = withContext(Dispatchers.IO) { runCatching { c.hubBotChatId() }.getOrNull() }
+            if (ep != sessionsEpoch) return@launch // bot cambiato: id di un altro bot
+            if (id == null) return@launch
+            _botChatId.value = id
+            _sessions.update { withAssistantPin(it) }
+        }
+    }
+
+    /** La riga "Assistente" è sintetizzata qui: la sessione è hidden sul server. */
+    private fun assistantRow(id: String) = SessionRow(
+        id = id, title = "Assistente", source = "hub", pinned = true,
+        message_count = 1, started_at = System.currentTimeMillis() / 1000.0,
+    )
+
+    /** ID: la riga Assistente sta in cima (pinned). Idempotente: mai doppioni. */
+    private fun withAssistantPin(rows: List<SessionRow>): List<SessionRow> {
+        val id = _botChatId.value ?: return rows
+        return listOf(assistantRow(id)) + rows.filterNot { it.id == id }
+    }
+
+    /**
+     * Apre il thread "Assistente". L'id viene dalla discovery; se non è ancora
+     * risolta si prova una sola risoluzione col client del bot target e, se la
+     * rotta non risponde (404/401), si apre la sessione portata dalla notifica
+     * (fallback ?s=) o non si fa nulla: mai un crash.
+     */
+    fun openAssistant(fallbackSessionId: String? = null, profile: String? = null) {
+        if (!profile.isNullOrBlank() && profile != _bot.value) setBot(profile)
+        val target = profile?.takeIf { it.isNotBlank() } ?: _bot.value
+        _botChatId.value?.takeIf { _bot.value == target }?.let { openSession(it); return }
+        viewModelScope.launch {
+            val c = withTimeoutOrNull(5_000) {
+                hermesApp.runtime.first { it != null && it.config.botProfile == target }?.client
+            }
+            val sid = c?.let {
+                withContext(Dispatchers.IO) { runCatching { it.hubBotChatId() }.getOrNull() }
+            }
+            if (sid != null && _bot.value == target) {
+                _botChatId.value = sid
+                _sessions.update { withAssistantPin(it) }
+            }
+            val pick = sid ?: fallbackSessionId?.takeIf { it.isNotBlank() }
+            if (pick != null) openSession(pick, profile)
         }
     }
 
@@ -734,6 +818,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _bot.value = profile
         sessionsEpoch++
         _sessions.value = emptyList()
+        // La chat continua è per-bot: l'id del bot vecchio non vale col nuovo client
+        // (verrà ririsolto dal refreshSessions qui sotto).
+        _botChatId.value = null
         // Catalogo comandi e skill cambiano col bot: si ricaricherà col nuovo client.
         _slashCommands.value = emptyList()
         _projectFilter.value = null
@@ -893,7 +980,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Elimina TUTTE le chat del bot corrente (il gateway non ha una route bulk). */
     fun deleteAllSessions() {
         val c = client() ?: return
-        val ids = _sessions.value.map { it.id }
+        // La riga "Assistente" è la chat continua del bot: "elimina tutte le chat"
+        // non deve cancellare la sessione di servizio del server.
+        val ids = _sessions.value.filterNot { it.id == _botChatId.value }.map { it.id }
         if (ids.isEmpty()) return
         if (_ui.value.sessionId != null) newChat()
         _sessions.value = emptyList()

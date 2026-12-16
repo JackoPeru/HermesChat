@@ -2,6 +2,7 @@ package com.hermes.chat
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -381,6 +382,20 @@ class GatewayClient(config: AppConfig) {
         botsOf(ApiJson.json.parseToJsonElement(execute(req)))
     }
 
+    /**
+     * GET /v1/hub/bot_chat → id della chat continua del bot ("Bot Chat": sessione
+     * reale ma hidden, NON listata da /api/sessions; letta/scritta per id). La
+     * rotta è mirrorata anche sotto /p/<profile> e `url()` applica il profilo del
+     * client: ogni bot risolve la SUA chat. Gateway senza discovery (404) o token
+     * cattivo (401): null — il pin "Assistente" semplicemente non compare, nessun
+     * errore in UI. Contratto dell'agente gateway: {"session_id": "..."}.
+     */
+    suspend fun hubBotChatId(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            botChatIdOf(execute(authed(Request.Builder().url(url("v1/hub/bot_chat")).get()).build()))
+        }.getOrNull()
+    }
+
     /** PATCH /api/sessions/{id}: rinomina e/o fissa. Campi non toccati omessi. */
     suspend fun updateSession(sessionId: String, title: String? = null, pinned: Boolean? = null) =
         withContext(Dispatchers.IO) {
@@ -569,6 +584,19 @@ class GatewayClient(config: AppConfig) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+
+        /**
+         * Parse di GET /v1/hub/bot_chat → {"session_id": "..."} (contratto discovery).
+         * Forma vuota, id vuoto o corpo non-JSON (pagina di errore): null — mai un
+         * crash del chiamante. Pura, testata su fixture in AssistantThreadTest.
+         */
+        fun botChatIdOf(body: String): String? = runCatching {
+            (ApiJson.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
+                ?.get("session_id")
+                // contentOrNull: JsonNull ESTENDE JsonPrimitive (content = "null"),
+                // il cast nudo restituiva la stringa "null" come id.
+                ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
 
         /**
          * Body di chat/stream, costruito qui (e testato qui) perché è il punto in cui

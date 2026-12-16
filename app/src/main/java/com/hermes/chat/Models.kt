@@ -128,6 +128,41 @@ data class NoticeRow(
 @Serializable
 data class NoticesPage(val items: List<NoticeRow> = emptyList())
 
+/**
+ * Regola di routing delle notifiche (pura, testata in AssistantThreadTest): le
+ * attività dell'assistente — recap dei job muse-*, bot-chat, notice "assistant" —
+ * appartengono al thread "Assistente", non alla sessione di servizio del run
+ * (che la lista nasconde con visibleInHistory()). Il match guarda id+titolo: gli
+ * item del watcher hub hanno titoli tipo 'muse-proactive-watch · Dec 16 11:30'.
+ */
+fun noticeConcernsAssistant(n: HubNotice): Boolean {
+    val hay = listOf(n.id, n.title).joinToString(" ").lowercase()
+    return hay.contains("muse-") || hay.contains("bot chat") || hay.contains("bot-chat") ||
+        hay.contains("assistant")
+}
+
+/**
+ * URI del tap-notifica. La forma è lo stesso meccanismo di deep link per profilo
+ * del release 115 (hermeschat://session/<id>?p=...), con in più il ramo
+ * Assistente: `hermeschat://assistant` (l'id si risolve all'apertura via
+ * /v1/hub/bot_chat) + `?s=<sessionId>` come fallback nel caso la discovery non
+ * sia viva (404) — così il tap non resta mai senza destinazione.
+ */
+fun noticeDeepLinkUri(n: HubNotice): String {
+    val prof = n.profile.takeUnless { it.isNullOrBlank() || it == "default" }
+    if (noticeConcernsAssistant(n)) {
+        val q = listOfNotNull(
+            n.sessionId.takeIf { it.isNotBlank() }?.let { "s=$it" },
+            prof?.let { "p=$it" },
+        )
+        return "hermeschat://assistant" + if (q.isEmpty()) "" else "?" + q.joinToString("&")
+    }
+    if (n.sessionId.isNotBlank()) {
+        return "hermeschat://session/${n.sessionId}" + (prof?.let { "?p=$it" } ?: "")
+    }
+    return "hermeschat://new"
+}
+
 // --- Cron jobs (GET/POST /api/jobs) ---------------------------------------
 // Shape verificata sul gateway v1.0.0 live (2026-12-09): le route sono sotto
 // /p/<profile>/api/jobs come tutte le route chat. I campi tempo sono ISO string;

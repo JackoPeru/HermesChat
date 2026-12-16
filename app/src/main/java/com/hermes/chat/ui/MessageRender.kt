@@ -162,6 +162,40 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
 
         "tool" -> ToolChip(msg, onImage)
 
+        // Notice compatta per le righe bot-initiated della chat continua del bot
+        // (recap dei cron: "[Cronjob \"...\"]" + testo, marcate da historyItems):
+        // titolo = rigo header, corpo sotto in tono attenuato. MAI una bubble user:
+        // non è un turno dell'utente.
+        "notice" -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(
+                        msg.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (msg.text.isNotBlank()) {
+                        Text(
+                            msg.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         else -> { // assistant: testo pieno, senza bolla (stile ChatGPT)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 if (msg.text.isBlank() && msg.state == "failed") {

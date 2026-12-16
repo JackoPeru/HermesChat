@@ -101,21 +101,14 @@ object HubNotifier {
     private fun post(context: Context, n: HubNotice) {
         ensureChannels(context)
         val pm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Tap: apri l'app sulla chat del run del cron (nessun messaggio precompilato).
+        // Tap: la rotazione è la regola pura noticeDeepLinkUri (Models.kt): le
+        // attività assistant/muse-*/bot-chat aprono il thread Assistente (con la
+        // sessione del run come fallback ?s=), le altre aprono la chat del run.
         // Il profilo nel deep link fa selezionare il bot giusto PRIMA di aprire la
         // sessione: sessioni di altri profili lette col client sbagliato = chat vuota.
         val launch = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = if (n.sessionId.isNotBlank()) {
-                // Il profilo nel deep link fa selezionare il bot giusto PRIMA di aprire
-                // la sessione: sessioni di altri profili lette col client sbagliato =
-                // chat vuota.
-                val q = n.profile.takeUnless { it.isBlank() || it == "default" }
-                    ?.let { "?p=$it" } ?: ""
-                android.net.Uri.parse("hermeschat://session/${n.sessionId}$q")
-            } else {
-                android.net.Uri.parse("hermeschat://new")
-            }
+            data = android.net.Uri.parse(noticeDeepLinkUri(n))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val pending = PendingIntent.getActivity(
