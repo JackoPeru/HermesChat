@@ -1,11 +1,11 @@
 {
-  "versionCode": 166,
-  "versionName": "0.1.0-gh166",
-  "tagName": "hermeschat-166",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-166/HermesChat-166.apk",
-  "assetSize": 5278918,
-  "sha256": "a3727f65ffbf4ed4b901aae4057f203afec6472deb039e04d3a8b70e28447893",
-  "signature": "MEYCIQCLfnuXUdz9dQGRahrsIgX9X3rjhmgXnrmy/FQACR/cbAIhALR1BgPtXGEg5Ql+aMr60j1W9nTcbX4d8UGrfBseIslO",
-  "publishedAt": "2026-12-16T11:41:40Z",
-  "notes": ["feat(assistente): thread pinned del bot + filtro cron + notifiche li aperte"]
+  "versionCode": 167,
+  "versionName": "0.1.0-gh167",
+  "tagName": "hermeschat-167",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-167/HermesChat-167.apk",
+  "assetSize": 5295302,
+  "sha256": "9a5e202f68a60926b74a49abdaacd3c8f8fdb3da78b766c2c17e095ee4a3328f",
+  "signature": "MEYCIQC2yjIijRh0z7BR0lJA1UqqnOl4/bea0Zs7SdqmC/tqkQIhAMMTEOWksEBR65uYobwnEkI9anAykgEP1zXeIv1GUaQx",
+  "publishedAt": "2026-12-16T13:11:53Z",
+  "notes": ["feat(drawer): voce \"Assistente\" di sezione con badge non-letti + deleghe oltre il run padre"]
 }
