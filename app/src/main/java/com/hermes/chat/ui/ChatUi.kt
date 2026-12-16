@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -98,6 +99,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -116,6 +118,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
+import com.hermes.chat.AssistantUnread
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
 import com.hermes.chat.ModelSel
@@ -167,6 +170,10 @@ fun MainScaffold(app: HermesChatApp) {
     var showInbox by remember { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
     val jobAlerts by vm.jobAlerts.collectAsState()
+    // Voce "Assistente" del drawer: esiste solo se la discovery del thread continuo
+    // del bot ha risposto (null → nessuna riga, nessun errore) + i suoi non-letti.
+    val assistantId by vm.botChatId.collectAsState()
+    val assistantUnread by vm.assistantUnread.collectAsState()
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
@@ -231,6 +238,9 @@ fun MainScaffold(app: HermesChatApp) {
                     onInbox = { showInbox = true; scope.launch { drawerState.close() } },
                     onActivity = { showActivity = true; scope.launch { drawerState.close() } },
                     jobAlerts = jobAlerts,
+                    assistantId = assistantId,
+                    assistantUnread = assistantUnread,
+                    onAssistant = { vm.openAssistant(); scope.launch { drawerState.close() } },
                     onDelete = { vm.deleteSession(it) },
                     onRename = { id -> renameTarget = sessions.firstOrNull { it.id == id } },
                     onPin = { id -> sessions.firstOrNull { it.id == id }?.let { vm.updateSession(it.id, pinned = !it.pinned) } },
@@ -286,6 +296,9 @@ private fun DrawerContent(
     onInbox: () -> Unit,
     onActivity: () -> Unit,
     jobAlerts: Int,
+    assistantId: String?,
+    assistantUnread: Int,
+    onAssistant: () -> Unit,
     onDelete: (String) -> Unit,
     onRename: (String) -> Unit,
     onPin: (String) -> Unit,
@@ -332,6 +345,23 @@ private fun DrawerContent(
                 Text("Nuova chat", style = MaterialTheme.typography.titleSmall)
             }
             Spacer(Modifier.height(10.dp))
+            // ── Voce "Assistente" ───────────────────────────────────────────────
+            // Ispira la voce "Dot" di ChatGPT: NON è una chat della lista e non sta
+            // nel gruppo "Fissate" — è una sezione sua, ancorata in alto sotto "Nuova
+            // chat" e separata da un filetto. Compare solo se la discovery
+            // GET /v1/hub/bot_chat ha risposto (assistantId == null → 404/401: la riga
+            // non esiste e non c'è alcun errore in UI). Il badge sono i messaggi del
+            // bot sopra il watermark letto (AssistantUnread), cappello "99+".
+            if (assistantId != null) {
+                HorizontalDivider(color = pal.divider)
+                Spacer(Modifier.height(10.dp))
+                AssistantDrawerEntry(
+                    unread = assistantUnread,
+                    active = currentId == assistantId,
+                    onClick = onAssistant,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             // Navigazione in ALTO del drawer (come l'app ChatGPT): 2x2 compatta,
             // una riga di icona+label, senza sottotitoli. Le chat restano libere.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -755,6 +785,17 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
         if (listState.firstVisibleItemIndex == 0) listState.scrollToItem(0)
     }
 
+    // "Sono arrivato in fondo" lo sa solo la UI: il ViewModel non può misurarlo. Con
+    // reverseLayout l'indice 0 È il fondo (offset 0 = ultimo messaggio attaccato al
+    // composer), quindi è il segnale reale che l'utente ha letto tutto: diventa il
+    // watermark del thread Assistente, e scrollando in alto i messaggi nuovi tornano
+    // non-letti. Altre chat: il ViewModel ignora il segnale.
+    LaunchedEffect(ui.sessionId) {
+        snapshotFlow {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }.collect { vm.setOpenChatAtBottom(it) }
+    }
+
     val isEmptyChat = ui.chat.items.isEmpty() && !ui.loading
 
     // Gli id del gateway (16 hex) come titolo sono brutti: se il titolo è un
@@ -804,14 +845,17 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         item(key = "run-status") {
                             RunStatusLine(ui.chat, liveGen, genActive)
                         }
-                        // Pannello deleghe: sopra la riga di stato (in reverseLayout il
-                        // secondo item è visivamente più in alto). Esiste solo con i
-                        // frame subagent.* del run: mai una riga inventata.
-                        item(key = "subagents") { SubagentPanel(ui.chat.subagents) }
                         // Generazione media in corso sul GPU manager → canvas con % reale
                         // (sopra la riga di stato: è l'output che sta nascendo).
                         item(key = "gen-canvas") { GenerationCanvas(genJobs) }
                     }
+                    // Pannello deleghe: item a SÉ, fuori dal gate "run in corso". Con i
+                    // figli di delegate_task ancora in coda/in esecuzione la sezione resta
+                    // anche dopo run.completed del run padre (il task in background è vivo,
+                    // e il desktop lo mostra allo stesso modo). Sotto la riga di stato: in
+                    // reverseLayout il secondo item è visivamente più in alto. Mai una riga
+                    // inventata: esiste solo con i frame subagent.* / la tabella del run.
+                    item(key = "subagents") { SubagentPanel(ui.chat.subagents) }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
                         MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it }, onFollowup = { vm.send(it) }, onSend = { vm.send(it) })
                     }
@@ -1439,6 +1483,56 @@ private fun NavTile(
     }
 }
 
+/**
+ * Voce "Assistente" del drawer: sezione autonoma in alto, stile "Dot" di ChatGPT.
+ * Il "dot" è disegnato (l'icon set core non ha un circle) nell'avatar tondo già
+ * usato dalla riga Impostazioni: coerenza col tema dell'app, nessuna icona nuova.
+ * Una riga sola (come il riferimento): label + badge non-letti a destra, mai oltre
+ * "99+" (AssistantUnread.badgeText). Il badge a 0 non si disegna.
+ */
+@Composable
+private fun AssistantDrawerEntry(unread: Int, active: Boolean, onClick: () -> Unit) {
+    val pal = chatPalette()
+    val badge = AssistantUnread.badgeText(unread)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) pal.drawerHover else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(30.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Il punto: colore primario del tema = l'identità del bot che lavora.
+            Box(Modifier.size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Assistente",
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (badge.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(badge, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onError)
+            }
+        }
+    }
+}
+
 private fun relativeTime(epochSeconds: Double): String {
     if (epochSeconds <= 0) return ""
     val ms = (epochSeconds * 1000).toLong()
@@ -1555,22 +1649,32 @@ private fun RunStatusLine(
 }
 
 /**
- * Pannello deleghe (figli di delegate_task), come lo stack "Subagent/Queued" del
- * desktop: una riga per figlio con stato reale dal run stream — "in coda" viene
- * da subagent.spawn_requested (gateway ≥ subagent-spawn-forward), il cronometro
- * live dalla nascita del subagent.start, la durata finale dal duration_seconds
- * dichiarato. Nessun numero inventato: senza frame nessun pannello.
+ * Sezione deleghe (figli di delegate_task), come lo stack del desktop: chip
+ * "N Subagent" + banner "Riprenderò quando il task in background sarà finito" +
+ * pannello collassabile con una riga per figlio (goal + stato reale dal run
+ * stream). "in coda" viene da subagent.spawn_requested (gateway ≥
+ * subagent-spawn-forward), il cronometro live dalla nascita del subagent.start, la
+ * durata finale dal duration_seconds dichiarato. Nessun numero inventato: senza
+ * frame nessun pannello.
+ *
+ * La sezione NON è legata al run padre: con un figlio queued/running resta visibile
+ * anche dopo run.completed (è il task in background che continua a vivere sul
+ * gateway); quando tutti i figli sono terminali e non c'è un active_run il
+ * ViewModel svuota la lista e qui non si disegna più nulla.
  */
 @Composable
 private fun SubagentPanel(rows: List<com.hermes.chat.SubagentRow>) {
     if (rows.isEmpty()) return
     var tick by remember { mutableIntStateOf(0) }
     // Tick solo se c'è qualcosa che avanza: una riga conclusa non si rianima.
-    if (rows.any { it.status == "queued" || it.status == "running" }) {
+    if (rows.any { com.hermes.chat.Reducer.isPendingSubagent(it) }) {
         LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     }
     var expanded by remember { mutableStateOf(true) }
     val now = System.currentTimeMillis()
+    // I figli NON terminali (queued/running) sono la regola unica in Reducer: sono
+    // loro che tengono in vita chip + banner, anche dopo run.completed del padre.
+    val pending = rows.filter { com.hermes.chat.Reducer.isPendingSubagent(it) }
     val running = rows.count { it.status == "running" }
     val queued = rows.count { it.status == "queued" }
     val finished = rows.count { it.status == "done" || it.status == "failed" || it.status == "interrupted" }
@@ -1587,22 +1691,72 @@ private fun SubagentPanel(rows: List<com.hermes.chat.SubagentRow>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Chip "N Subagent" (la sezione collassabile è quella che l'utente vede
+            // anche sul desktop): N = i figli della sezione. Accanto, i conteggi per
+            // stato misurati dai frame: nessuna stima, nessun stato inventato.
             Text(
-                "Deleghe — " + listOfNotNull(
-                    if (running > 0) "$running in esecuzione" else null,
-                    if (queued > 0) "$queued in coda" else null,
-                    if (finished > 0) "$finished concluse" else null,
-                ).joinToString(" · ").ifBlank { "${rows.size}" },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                "${rows.size} Subagent",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             )
-            Spacer(Modifier.weight(1f))
+            val detail = listOfNotNull(
+                if (running > 0) "$running in esecuzione" else null,
+                if (queued > 0) "$queued in coda" else null,
+                if (finished > 0) "$finished concluse" else null,
+            ).joinToString(" · ")
+            if (detail.isNotEmpty()) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             Icon(
                 if (expanded) Icons.Default.KeyboardArrowDown else androidx.compose.material.icons.Icons.Default.KeyboardArrowUp,
                 if (expanded) "comprimi" else "espandi",
                 Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        // Banner: la stessa promessa del desktop ("Will resume when the background
+        // task finishes"). Una riga per task ancora in coda/in esecuzione (le prime
+        // tre, poi il conteggio): gli stati restano quelli dichiarati dal gateway.
+        if (pending.isNotEmpty()) {
+            Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 6.dp)) {
+                if (pending.size == 1) {
+                    Text(
+                        "Riprenderò quando il task in background sarà finito",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    pending.take(3).forEach { row ->
+                        Text(
+                            "Riprenderò quando «${row.goal.ifBlank { "task in background" }}» sarà finito",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (pending.size > 3) {
+                        Text(
+                            "+${pending.size - 3} altri task in background",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
         if (expanded) {
             rows.forEach { row ->

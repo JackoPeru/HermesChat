@@ -138,4 +138,102 @@ class AssistantThreadTest {
         assertEquals(listOf("continua"), merged.first { it.id.startsWith("hist-20-") }.followups)
         assertEquals("notice", merged.last().role)
     }
+
+    // ------------------------- voce "Assistente" in cima al drawer (167) --
+    // La chat continua del bot NON è una chat della lista: una voce di sezione sua,
+    // ancorata in alto (stile "Dot"), con badge di non-letti. Le due regole che la
+    // guida sono pure: `assistantEntryId` (voce solo se la discovery risponde) e
+    // `hideBotChatSession` (mai in "Fissate", nemmeno se un gateway la elencasse).
+
+    @Test
+    fun `the drawer entry exists only when discovery answered`() {
+        assertEquals("20260929_072229_7e18ab", assistantEntryId("20260929_072229_7e18ab"))
+        // 404/401/id vuoto: la voce non c'è, e non c'è alcun errore da mostrare.
+        assertNull(assistantEntryId(GatewayClient.botChatIdOf("""{"error":"not_found"}""")))
+        assertNull(assistantEntryId(null))
+        assertNull(assistantEntryId(""))
+        assertNull(assistantEntryId("   "))
+    }
+
+    @Test
+    fun `the bot chat is never a row of the list, not even a pinned one`() {
+        val botChat = "20260929_072229_7e18ab"
+        val rows = listOf(
+            SessionRow(id = "chat-1", title = "Normale", message_count = 3, started_at = 1.0),
+            // Anche se un gateway in futuro la elencasse pinned, "Fissate" non la prende:
+            // il filtro è a monte della grouping per date.
+            SessionRow(id = botChat, title = "Bot Chat", pinned = true, message_count = 40, started_at = 2.0),
+        )
+        assertTrue(rows.first { it.id == botChat }.visibleInHistory())
+        val kept = hideBotChatSession(rows, botChat)
+        assertEquals(listOf("chat-1"), kept.map { it.id })
+        assertTrue(kept.none { it.pinned })
+        // Discovery non risolta: la lista resta così com'è (nulla da nascondere).
+        assertEquals(2, hideBotChatSession(rows, null).size)
+        assertEquals(2, hideBotChatSession(rows, "").size)
+    }
+
+    // --------------------------------------- badge "non letti" (AssistantUnread) --
+
+    private fun msg(id: Long, role: String, text: String, ts: Double = 0.0) =
+        MsgRow(id = id, role = role, content = JsonPrimitive(text), timestamp = ts)
+
+    private val window = listOf(
+        msg(10, "user", "domanda mia"),
+        msg(11, "assistant", "risposta già letta"),
+        msg(12, "user", "[Cronjob \"muse-deliver\" is delivering a notice to the user]\nrecap"),
+        msg(13, "assistant", "risposta nuova"),
+        msg(14, "user", "[Cronjob \"watchdog\" output ...]\ngateway DOWN"),
+        msg(15, "tool", "output di tool"),
+    )
+
+    @Test
+    fun `unread is what the bot wrote above the watermark, never my own turns`() {
+        val mark = ReadMark(lastId = 11)
+        // 12 e 14 sono recap dei job di fondo (notice), 13 è dell'assistente: contano.
+        assertEquals(3, AssistantUnread.count(window, mark))
+        // 10 è un turno DELL'UTENTE: non è mai un non-letto, nemmeno senza watermark.
+        assertEquals(4, AssistantUnread.count(window, ReadMark()))
+        // tool/commentary non arrivano nella chat continua e non contano comunque.
+        assertFalse(AssistantUnread.countsAsUnread(msg(15, "tool", "x")))
+        assertFalse(AssistantUnread.countsAsUnread(msg(16, "commentary", "x")))
+        assertFalse(AssistantUnread.countsAsUnread(msg(17, "user", "fatto?")))
+        assertTrue(AssistantUnread.countsAsUnread(msg(18, "user", "[Cronjob \"x\"] recap")))
+        assertTrue(AssistantUnread.countsAsUnread(msg(19, "assistant", "risposta")))
+    }
+
+    @Test
+    fun `opening the thread at the bottom clears the badge`() {
+        // Regola del "watermark = ultimo id letto": riapplicata alla stessa finestra
+        // non resta nulla di più recente → badge 0 (il ViewModel la scrive in cache).
+        val mark = AssistantUnread.watermarkOf(window)
+        assertEquals(ReadMark(15L, 0.0), mark)
+        assertEquals(0, AssistantUnread.count(window, mark))
+    }
+
+    @Test
+    fun `watermark is the declared id, timestamp only when ids are missing`() {
+        val w = listOf(msg(7, "assistant", "a", 100.0), msg(9, "assistant", "b", 120.0))
+        assertEquals(ReadMark(9L, 120.0), AssistantUnread.watermarkOf(w))
+        // Con gli id del gateway si confrontano gli id (monotoni), non gli orologi.
+        assertTrue(AssistantUnread.isNewer(msg(10, "assistant", "c", 50.0), ReadMark(9, 120.0)))
+        assertFalse(AssistantUnread.isNewer(msg(9, "assistant", "b", 130.0), ReadMark(9, 120.0)))
+        // Gateway senza id: si passa al solo timestamp.
+        assertTrue(AssistantUnread.isNewer(msg(0, "assistant", "x", 130.0), ReadMark(0, 120.0)))
+        assertFalse(AssistantUnread.isNewer(msg(0, "assistant", "x", 90.0), ReadMark(0, 120.0)))
+        // Finestra senza id né timestamp: nessun watermark scritto (mai "tutto non letto").
+        assertTrue(AssistantUnread.watermarkOf(listOf(msg(0, "assistant", "senza id", 0.0))).isEmpty)
+        assertTrue(ReadMark().isEmpty)
+        assertFalse(ReadMark(lastId = 1).isEmpty)
+    }
+
+    @Test
+    fun `badge text hides at zero and caps at 99 plus`() {
+        assertEquals("", AssistantUnread.badgeText(0))
+        assertEquals("", AssistantUnread.badgeText(-5))
+        assertEquals("1", AssistantUnread.badgeText(1))
+        assertEquals("99", AssistantUnread.badgeText(99))
+        assertEquals("99+", AssistantUnread.badgeText(100))
+        assertEquals("99+", AssistantUnread.badgeText(4211))
+    }
 }

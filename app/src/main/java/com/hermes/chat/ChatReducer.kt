@@ -94,6 +94,54 @@ object Reducer {
     /** Storia dal server → items UI. I tool-message restano fuori dalla MVP. */
     fun seeded(msgs: List<MsgRow>): ChatUiState = ChatUiState(items = historyItems(msgs))
 
+    // ------------------------------------------------ deleghe in background --
+    /**
+     * Stati NON terminali di un figlio di delegate_task: sono gli unici che
+     * tengono in vita chip "N Subagent", banner "Riprenderò quando il task in
+     * background sarà finito" e il poll di continuazione. Gli stati sono solo
+     * quelli dichiarati dal gateway (subagent.* / tabella run_subagents): qui non
+     * si aggiunge nulla.
+     */
+    private val PENDING_SUBAGENT_STATUSES = setOf("queued", "running")
+
+    fun isPendingSubagent(row: SubagentRow): Boolean = row.status in PENDING_SUBAGENT_STATUSES
+
+    fun hasPendingSubagents(rows: List<SubagentRow>): Boolean = rows.any { isPendingSubagent(it) }
+
+    /**
+     * Cosa resta delle righe deleghe quando il run PADRE finisce o la storia viene
+     * rilettura da zero: se c'è ancora un figlio in coda/in esecuzione le righe
+     * restano (è la visibilità del task in background che l'utente ha sul desktop),
+     * se sono tutte concluse la lista si svuota e in UI non c'è più banner/chip.
+     */
+    fun subagentsOrEmpty(rows: List<SubagentRow>): List<SubagentRow> =
+        if (hasPendingSubagents(rows)) rows else emptyList()
+
+    /**
+     * Status terminativi di un run (stesso set di `_session_active_run` del
+     * gateway): con qualunque altro status (queued/running/waiting_for_approval/
+     * stopping…) il run è vivo e un secondo client può attaccarvisi.
+     */
+    private val ACTIVE_RUN_TERMINAL_STATUSES =
+        setOf("completed", "failed", "cancelled", "interrupted", "stopped", "unknown", "")
+
+    /** Il run vivo dichiarato dal dettaglio sessione: null se non c'è/è terminale. */
+    fun liveActiveRun(ar: ActiveRunInfo?): ActiveRunInfo? =
+        ar?.takeIf { it.run_id.isNotBlank() && it.status !in ACTIVE_RUN_TERMINAL_STATUSES }
+
+    /**
+     * Regola del poll di continuazione (pura, testata): con figli non terminali e
+     * NESSUNO stream aperto su quella sessione, un active_run va attaccato — è così
+     * che la ripresa dell'agente dopo la fine dei sub arriva in chat in streaming.
+     * Con lo stream già aperto non si fa nulla (mai due stream sulla stessa run).
+     */
+    fun shouldAttachContinuation(
+        rows: List<SubagentRow>,
+        activeRun: ActiveRunInfo?,
+        streamOpen: Boolean,
+    ): Boolean =
+        hasPendingSubagents(rows) && !streamOpen && liveActiveRun(activeRun) != null
+
     /**
      * Mappa per-riga preservando il role reale del server (testo + immagini).
      * Fanno eccezione le righe role=user scritte da un job di fondo nella chat
@@ -422,7 +470,12 @@ object Reducer {
 
         "run.completed" -> {
             val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
-            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false, subagents = emptyList())
+            // Fine del run PADRE: i figli ancora in coda/in esecuzione RESTANO —
+            // sono il task in background che l'utente vede anche sul desktop, e la
+            // chat deve continuare a dire che riprenderà. Tutte concluse = si toglie
+            // tutto (banner/chip), come fa il desktop quando la sezione sparisce.
+            state.copy(items = settled, running = false, phase = null, activeTool = null,
+                reasoningSeen = false, subagents = subagentsOrEmpty(state.subagents))
         }
 
         // Run interrotto/fallito dal server: assesta lo stato, tiene il partial. Senza questo
@@ -432,7 +485,7 @@ object Reducer {
                 if (it.state == "streaming") it.copy(state = "failed") else it
             }
             state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false,
-                subagents = emptyList(),
+                subagents = subagentsOrEmpty(state.subagents),
                 error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }
 
@@ -445,7 +498,7 @@ object Reducer {
                 if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it
             },
             running = false, phase = null, activeTool = null, reasoningSeen = false,
-            subagents = emptyList(),
+            subagents = subagentsOrEmpty(state.subagents),
         )
 
         else -> state

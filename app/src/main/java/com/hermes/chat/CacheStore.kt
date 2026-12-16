@@ -21,9 +21,15 @@ class CacheStore(private val root: File) {
     @Serializable
     private data class CachedModelSels(val savedAt: Long, val rows: Map<String, ModelSel>)
 
+    // Watermark di lettura della chat continua del bot (badge non-letti del drawer):
+    // chiave = id della sessione del bot (per-bot, come tutto il resto della cache).
+    @Serializable
+    private data class CachedReadMarks(val savedAt: Long, val rows: Map<String, ReadMark>)
+
     private fun cacheDir() = File(root, "cache")
     private fun sessionsFile() = File(cacheDir(), "sessions.json")
     private fun modelSelsFile() = File(cacheDir(), "modelsels.json")
+    private fun readMarksFile() = File(cacheDir(), "assistant_reads.json")
     private fun messagesFile(sessionId: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(sessionId.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(24)
@@ -55,6 +61,10 @@ class CacheStore(private val root: File) {
         var removed = 0
         val files = dir.listFiles()?.filter { it.isFile } ?: return@runCatching 0
         for (f in files) {
+            // Età: le cache che possono essere riscritte da zero (la lista, i messaggi,
+            // le selezioni modello). assistant_reads.json è FUORI: è un file minuscolo
+            // (una riga per chat continua del bot) e perderlo significherebbe far
+            // tornare "non letti" messaggi già letti mesi dopo.
             if (f.name.startsWith("msg_") || f.name == "sessions.json" || f.name == "modelsels.json") {
                 if (nowMs - f.lastModified() > maxAgeMs && f.delete()) removed++
             }
@@ -120,6 +130,31 @@ class CacheStore(private val root: File) {
         messagesFile(sessionId).parentFile?.mkdirs()
         messagesFile(sessionId).writeText(
             ApiJson.json.encodeToString(CachedMessages.serializer(), CachedMessages(System.currentTimeMillis(), rows))
+        )
+    }
+
+    /**
+     * Watermark di lettura della chat continua del bot (badge non-letti della voce
+     * Assistente). Chiave = id della sessione del bot: la chat è una per profilo,
+     * e su setBot l'id cambia → il watermark vecchio non viene mai usato.
+     * File minuscolo (una riga per bot), sopravvive a riavvii e change di rete.
+     */
+    fun loadReadMarks(): Map<String, ReadMark> = runCatching {
+        ApiJson.json.decodeFromString(CachedReadMarks.serializer(), readMarksFile().readText()).rows
+    }.getOrDefault(emptyMap())
+
+    /** Nessun watermark = mai letto: ReadMark vuoto (tutto ciò che si legge è nuovo). */
+    fun loadReadMark(sessionId: String): ReadMark = loadReadMarks()[sessionId] ?: ReadMark()
+
+    fun saveReadMark(sessionId: String, mark: ReadMark) = runCatching {
+        val rows = loadReadMarks().toMutableMap()
+        rows[sessionId] = mark
+        readMarksFile().parentFile?.mkdirs()
+        readMarksFile().writeText(
+            ApiJson.json.encodeToString(
+                CachedReadMarks.serializer(),
+                CachedReadMarks(System.currentTimeMillis(), rows),
+            )
         )
     }
 }

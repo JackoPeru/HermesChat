@@ -1,6 +1,7 @@
 package com.hermes.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -187,5 +188,95 @@ class SubagentPanelTest {
         assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{"subagents":[]}""")).isEmpty())
         assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{}""")).isEmpty())
         assertTrue(subagentBackfillOf(ApiJson.json.parseToJsonElement("""{"subagents":[{"status":"running"}]}""")).isEmpty())
+    }
+
+    // ---------------------------------- figli oltre il run padre + continuazione --
+    // Il task in background vive sul gateway, non sul run padre: con un figlio
+    // queued/running la sezione (chip + banner) resta anche dopo run.completed, e
+    // l'app tiene aperta la porta alla ripresa dell'agente (active_run → attach del
+    // fan-out). Regole pure in Reducer: qui si testa che non inventino nulla.
+
+    private fun backfilled(): ChatUiState {
+        var state = Reducer.apply(ChatUiState(), ev("""{"type":"run.started","run_id":"r9"}"""))
+        for (e in subagentBackfillOf(ApiJson.json.parseToJsonElement(backfillJson))) {
+            state = Reducer.apply(state, e)
+        }
+        return state
+    }
+
+    @Test
+    fun `pending children survive the parent run completed`() {
+        var state = backfilled()
+        // sa-2-c già conclusa dal backfill; resta vivo sa-0-a (running) e sa-1-b (queued).
+        state = Reducer.apply(state, ev("""{"event":"run.completed","run_id":"r9","seq":7}"""))
+        assertEquals("la sezione deleghe non sparisce col run padre", 3, state.subagents.size)
+        assertEquals("running", state.subagents.first { it.key == "sa-0-a" }.status)
+        assertTrue(Reducer.hasPendingSubagents(state.subagents))
+        // Il run è chiuso: banner/chip restano, lo stato "run in corso" no.
+        assertFalse(state.running)
+    }
+
+    @Test
+    fun `all children terminal removes the section`() {
+        var state = backfilled()
+        state = Reducer.apply(state, ev("""{"event":"subagent.complete","run_id":"r9","seq":8,
+            "subagent_id":"sa-0-a","task_index":0,"task_count":2,"status":"completed","duration_seconds":12.0}"""))
+        state = Reducer.apply(state, ev("""{"event":"subagent.complete","run_id":"r9","seq":9,
+            "subagent_id":"sa-1-b","task_index":1,"task_count":2,"status":"completed","duration_seconds":3.0}"""))
+        assertFalse("nessun figlio non terminale", Reducer.hasPendingSubagents(state.subagents))
+        state = Reducer.apply(state, ev("""{"event":"run.completed","run_id":"r9","seq":10}"""))
+        assertEquals(emptyList<SubagentRow>(), state.subagents)
+        // Anche la regola chiamata a parte è d'accordo: nulla da mostrare.
+        assertEquals(emptyList<SubagentRow>(), Reducer.subagentsOrEmpty(state.subagents))
+    }
+
+    @Test
+    fun `no subagents never yields a banner nor a continuation poll`() {
+        // Chat normale senza delegate_task: nemmeno un item, nemmeno un poll.
+        val state = Reducer.apply(ChatUiState(), ev("""{"type":"run.started","run_id":"r1"}"""))
+        assertFalse(Reducer.hasPendingSubagents(state.subagents))
+        assertEquals(emptyList<SubagentRow>(), Reducer.subagentsOrEmpty(state.subagents))
+        assertFalse(Reducer.shouldAttachContinuation(
+            state.subagents, ActiveRunInfo("r1", "running"), streamOpen = false))
+    }
+
+    @Test
+    fun `active_run with pending children and no stream is the attach door`() {
+        val rows = backfilled().subagents
+        val live = ActiveRunInfo("r10", "running", 1797300000.0)
+        assertTrue(Reducer.shouldAttachContinuation(rows, live, streamOpen = false))
+        // Stream già aperto su quella sessione: mai un secondo fan-out sullo stesso run.
+        assertFalse(Reducer.shouldAttachContinuation(rows, live, streamOpen = true))
+        // Figli tutti conclusi: niente poll di continuazione (la sezione è già via).
+        val done = listOf(SubagentRow(key = "sa-x", taskIndex = 0, taskCount = 1, goal = "x", status = "done"))
+        assertFalse(Reducer.shouldAttachContinuation(done, live, streamOpen = false))
+    }
+
+    @Test
+    fun `session detail fixture decides what counts as a live run`() {
+        // Fixture del dettaglio sessione (GET /api/sessions/{id}) con active_run vivo:
+        // è la porta per l'attach, anche a chat appena riaperta (stato = history).
+        val d = ApiJson.json.decodeFromString(
+            SessionDetailResponse.serializer(),
+            """{"session":{"id":"s1","active_run":{"run_id":"r10","status":"running","started_at":1797300000.0}}}""",
+        )
+        assertEquals("r10", Reducer.liveActiveRun(d.session!!.active_run)?.run_id)
+        // Status terminativi: mai attaccarsi a un run chiuso.
+        for (dead in listOf("completed", "failed", "cancelled", "interrupted", "stopped", "")) {
+            val x = ApiJson.json.decodeFromString(
+                SessionDetailResponse.serializer(),
+                """{"session":{"id":"s1","active_run":{"run_id":"r10","status":"$dead"}}}""",
+            )
+            assertNull("$dead", Reducer.liveActiveRun(x.session!!.active_run))
+        }
+        // Run ancora vivo ma in attesa (l'utente rivede gli stati run/phase già usati).
+        for (alive in listOf("queued", "running", "waiting_for_approval", "stopping")) {
+            val x = ApiJson.json.decodeFromString(
+                SessionDetailResponse.serializer(),
+                """{"session":{"id":"s1","active_run":{"run_id":"r10","status":"$alive"}}}""",
+            )
+            assertEquals("$alive deve restare attaccabile", "r10", Reducer.liveActiveRun(x.session!!.active_run)?.run_id)
+        }
+        assertNull(Reducer.liveActiveRun(null))
     }
 }

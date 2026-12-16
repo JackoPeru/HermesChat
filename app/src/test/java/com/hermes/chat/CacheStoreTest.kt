@@ -83,4 +83,44 @@ class CacheStoreTest {
         assertEquals(rows, store.loadSessions())
         assertEquals(rows, store.loadSessions())
     }
+
+    // ---------------- watermark di lettura del thread Assistente (badge) --
+    // Il badge non-letti della voce "Assistente" deve sopravvivere al riavvio
+    // dell'app: chiave = id della sessione del bot (per-bot, come il resto).
+
+    @Test
+    fun `read mark survives the app restart, per bot-chat key`() {
+        val root = tmpRoot()
+        val store = CacheStore(root)
+        // Mai letto = ReadMark vuoto (badge = tutto ciò che si legge da ora), non crash.
+        assertEquals(ReadMark(), store.loadReadMark("bot-1"))
+        store.saveReadMark("bot-1", ReadMark(lastId = 42, lastTs = 120.0))
+        store.saveReadMark("bot-2", ReadMark(lastId = 7))
+        // Un secondo store sulla stessa root è il riavvio dell'app.
+        assertEquals(ReadMark(42L, 120.0), CacheStore(root).loadReadMark("bot-1"))
+        assertEquals(ReadMark(7L, 0.0), CacheStore(root).loadReadMark("bot-2"))
+        // Id di un altro profilo/bot (o id vecchio di un bot cambiato): nessun incrocio.
+        assertEquals(ReadMark(), CacheStore(root).loadReadMark("bot-3"))
+    }
+
+    @Test
+    fun `saveReadMark overwrites the same key and never duplicates it`() {
+        val store = CacheStore(tmpRoot())
+        store.saveReadMark("bot-1", ReadMark(lastId = 1))
+        store.saveReadMark("bot-1", ReadMark(lastId = 99, lastTs = 5.0))
+        val marks = store.loadReadMarks()
+        assertEquals(1, marks.size)
+        assertEquals(ReadMark(99L, 5.0), marks["bot-1"])
+    }
+
+    @Test
+    fun `prune keeps the read-mark file alive`() {
+        // Il watermark è piccolo e serve a mesi di distanza: non va buttato col resto.
+        val root = tmpRoot()
+        val store = CacheStore(root)
+        store.saveReadMark("bot-1", ReadMark(lastId = 3))
+        File(root, "cache/assistant_reads.json").setLastModified(System.currentTimeMillis() - 40 * dayMs)
+        store.prune()
+        assertEquals(ReadMark(3L, 0.0), store.loadReadMark("bot-1"))
+    }
 }

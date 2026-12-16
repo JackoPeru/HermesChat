@@ -49,11 +49,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // Chat continua del bot ("Bot Chat"): il suo id viene dalla discovery
     // GET /v1/hub/bot_chat (mirror profilato incluso). La sessione è reale ma
-    // hidden: NON arriva da /api/sessions, quindi la riga "Assistente" in cima al
-    // drawer è sintetizzata qui. Gateway senza rotta (404/401): null → nessun pin,
-    // nessun errore (contratto dell'agente gateway, 2026-12-16).
+    // hidden: NON arriva da /api/sessions e NON è una chat della lista — dal
+    // release 167 ha una voce di sezione propria in cima al drawer (stile "Dot").
+    // Gateway senza rotta (404/401): null → nessuna voce, nessun errore (contratto
+    // dell'agente gateway, 2026-12-16).
     private val _botChatId = MutableStateFlow<String?>(null)
     val botChatId: StateFlow<String?> = _botChatId.asStateFlow()
+
+    // Non-letti del thread Assistente: badge della voce in cima al drawer. Contato
+    // client-side sull'ultima finestra di messaggi, contro il watermark persistito in
+    // CacheStore (chiave = id della sessione del bot).
+    private val _assistantUnread = MutableStateFlow(0)
+    val assistantUnread: StateFlow<Int> = _assistantUnread.asStateFlow()
+
+    /** Watermark di lettura in memoria (caricati alla discovery, riscritti su IO). */
+    private val _readMarks = HashMap<String, ReadMark>()
+    private var badgeInFlight = false
+
+    /**
+     * true solo quando la lista della chat APERTA è ancorata in fondo (lo riporta la
+     * UI: il ViewModel non può saperlo). È la condizione reale di "l'utente ha
+     * letto fino all'ultimo messaggio": con la chat aperta ma scrollata in alto i
+     * messaggi nuovi restano non-letti.
+     */
+    @Volatile private var openChatAtBottom = false
+
 
     private val _ui = MutableStateFlow(ChatScreenState())
     val ui: StateFlow<ChatScreenState> = _ui.asStateFlow()
@@ -231,6 +251,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         /** Chiave delle selezioni fatte su una chat NON ancora creata sul gateway. */
         const val NEW_CHAT_KEY = "__new__"
 
+        /** Finestra di messaggi letta dal poll del badge (non-letti Assistente). */
+        private const val BADGE_WINDOW = 30
+
         /** Frasi con cui il gateway spiega un pick rifiutato (400): vedi _model_pick_error. */
         private val MODEL_PICK_ERRORS = listOf(
             "non è disponibile su", "modello '", "provider '", "indica il provider",
@@ -371,6 +394,33 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (_ui.value.sessionId != id) continue
                 if (_ui.value.chat.running || live.containsKey(id)) continue
                 syncOpenSession()
+            }
+        }
+        // Badge non-letti della voce Assistente: quando la chat NON è aperta (e l'app
+        // è in foreground) una GET /messages?limit=30 leggera conta le righe sopra il
+        // watermark persistito. Finestra di 30: il badge non può salire oltre, e il
+        // poll non pesa sulla rete.
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                val id = _botChatId.value ?: continue
+                if (_ui.value.sessionId == id) continue
+                if (_ui.value.chat.running || live.containsKey(id)) continue
+                if (!isUiForeground()) continue
+                refreshAssistantBadge(id)
+            }
+        }
+        // Ripresa dopo un task in background (figli di delegate_task): mentre la chat
+        // aperta ha figli non terminali l'app legge il dettaglio sessione e, se
+        // compare un active_run senza stream aperto, ci si attacca — la continuazione
+        // dell'agente arriva così in streaming, con gli stessi stati run/phase già
+        // usati. 4 s: abbastanza rapido da sembrare vivo, abbastanza lento da non
+        // sembrare un secondo stream.
+        viewModelScope.launch {
+            while (true) {
+                delay(4_000)
+                if (!isUiForeground()) continue
+                pollSessionContinuation()
             }
         }
     }
@@ -633,8 +683,67 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         else cur.copy(chat = cur.chat.copy(items = Reducer.mergeDecorations(fresh, now)))
                     }
                 }
+                // Stessa finestra letta = anche il watermark/badge del thread
+                // Assistente si aggiornano qui (zero non-letti se la lista è in fondo).
+                noteAssistantRows(id, rows)
             } finally {
                 syncInFlight = false
+            }
+        }
+    }
+
+    /**
+     * Un giro del poll di continuazione (4 s, solo foreground): la chat aperta ha
+     * figli di delegate_task NON terminali. Si riallinea lo stato dei figli dalla
+     * tabella del gateway (`GET /v1/runs/{runId}/subagents` → stessi eventi sintetici
+     * del backfill, mai uno stato inventato) e, se il dettaglio sessione dichiara un
+     * active_run e non c'è nessuno stream aperto su quella sessione, ci si attacca:
+     * è così che la ripresa dell'agente dopo la fine dei sub arriva in chat in
+     * streaming. Figli tutti conclusi e nessun active_run → banner/chip via.
+     */
+    private var continuationInFlight = false
+    private fun pollSessionContinuation() {
+        val id = _ui.value.sessionId ?: return
+        if (!Reducer.hasPendingSubagents(_ui.value.chat.subagents)) return
+        val c = client() ?: return
+        val runId = _ui.value.chat.runId
+        if (continuationInFlight) return
+        continuationInFlight = true
+        viewModelScope.launch {
+            try {
+                if (_ui.value.sessionId != id) return@launch
+                // 1) stato reale dei figli dalla fonte (il replay può non averli più).
+                if (runId != null) {
+                    val events = withContext(Dispatchers.IO) {
+                        runCatching { c.runSubagentEvents(runId) }.getOrDefault(emptyList())
+                    }
+                    if (events.isNotEmpty() && _ui.value.sessionId == id) {
+                        _ui.update { st ->
+                            if (st.sessionId != id) st
+                            else st.copy(chat = events.fold(st.chat) { acc, ev -> Reducer.apply(acc, ev) })
+                        }
+                    }
+                }
+                if (_ui.value.sessionId != id) return@launch
+                // 2) il run di continuazione esiste? (mai attaccarsi a uno terminale)
+                val detail = withContext(Dispatchers.IO) {
+                    runCatching { c.sessionDetail(id) }.getOrNull()
+                }
+                val ar = Reducer.liveActiveRun(detail?.active_run)
+                if (ar != null && Reducer.shouldAttachContinuation(
+                        _ui.value.chat.subagents, ar, live.containsKey(id))
+                ) {
+                    attachActiveRun(c, id, ar.run_id)
+                    return@launch
+                }
+                // 3) nessun run vivo e nessun figlio in corso: la sezione si toglie,
+                //    come fa il desktop quando il task in background finisce.
+                _ui.update { st ->
+                    if (st.sessionId != id || st.chat.running || live.containsKey(id)) st
+                    else st.copy(chat = st.chat.copy(subagents = Reducer.subagentsOrEmpty(st.chat.subagents)))
+                }
+            } finally {
+                continuationInFlight = false
             }
         }
     }
@@ -695,8 +804,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // SharedPreferences + JSON sulla Main: con liste grandi è jank/ANR a freddo.
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadSessions() }
-            // Il cache può contenere liste prese da versioni senza filtro: ripulito anche qui.
-            cached?.let { _sessions.value = it.filter { r -> r.visibleInHistory() } }
+            // Il cache può contenere liste prese da versioni senza filtro: ripulito anche qui
+            // (visibilità storia) e senza la chat continua del bot (voce sua nel drawer).
+            cached?.let {
+                _sessions.value = hideBotChatSession(
+                    it.filter { r -> r.visibleInHistory() }, _botChatId.value,
+                )
+            }
             refreshSessions()
             loadBots()
         }
@@ -710,13 +824,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { rows ->
                     // Risposta obsoleta (bot cambiato nel frattempo): scarta.
                     if (ep != sessionsEpoch) return@onSuccess
-                    val valid = withAssistantPin(rows.filter { it.id.isNotBlank() })
+                    val valid = hideBotChatSession(rows.filter { it.id.isNotBlank() }, _botChatId.value)
                     _sessions.value = valid
                     withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(valid) }
                     // Discovery bot_chat: la lista è il momento giusto (una GET in
-                    // più, best-effort). Se la rotta non c'è il pin semplicemente
-                    // non appare; si ritenta a ogni refresh finché non arriva.
-                    if (_botChatId.value == null) refreshAssistantPin()
+                    // più, best-effort). Se la rotta non c'è la voce Assistente
+                    // semplicemente non appare; si ritenta a ogni refresh.
+                    if (_botChatId.value == null) refreshAssistantDiscovery()
                 }
                 .onFailure { e -> if (ep == sessionsEpoch) _ui.update { it.copy(banner = errorText(e)) } }
         }
@@ -724,11 +838,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Risolve la chat continua del bot attivo (GET /v1/hub/bot_chat, contract
-     * {"session_id": "..."}): 404/401/shape errata → null, nessun pin e nessun
-     * crash. Con l'id, la riga "Assistente" entra in cima al drawer (pinned=true:
-     * groupByDate la mette nel gruppo "Fissate").
+     * {"session_id": "..."}): 404/401/shape errata → null, nessuna voce nel drawer
+     * e nessun crash. Con l'id la voce di sezione in cima al drawer compare (non è
+     * una chat della lista: `hideBotChatSession` la tiene fuori da "Fissate").
      */
-    private fun refreshAssistantPin() {
+    private fun refreshAssistantDiscovery() {
         val c = client() ?: return
         val ep = sessionsEpoch
         viewModelScope.launch {
@@ -736,20 +850,73 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (ep != sessionsEpoch) return@launch // bot cambiato: id di un altro bot
             if (id == null) return@launch
             _botChatId.value = id
-            _sessions.update { withAssistantPin(it) }
+            _sessions.update { hideBotChatSession(it, id) }
+            // Watermark persistito (per id sessione) e primo conteggio del badge.
+            // La mappa vive sul thread del ViewModel: si legge su IO, si scrive qui.
+            val marks = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadReadMarks() }
+            _readMarks.putAll(marks)
+            refreshAssistantBadge(id)
         }
     }
 
-    /** La riga "Assistente" è sintetizzata qui: la sessione è hidden sul server. */
-    private fun assistantRow(id: String) = SessionRow(
-        id = id, title = "Assistente", source = "hub", pinned = true,
-        message_count = 1, started_at = System.currentTimeMillis() / 1000.0,
-    )
+    /**
+     * Giro del badge: legge l'ultima finestra di messaggi della chat continua e
+     * conta ciò che sta sopra il watermark. Un errore di rete NON scrive mai uno
+     * zero: resta l'ultimo conteggio (il giro dopo riprova).
+     */
+    private fun refreshAssistantBadge(id: String) {
+        val c = client() ?: return
+        if (badgeInFlight) return
+        badgeInFlight = true
+        viewModelScope.launch {
+            try {
+                val rows = withContext(Dispatchers.IO) {
+                    runCatching { c.listMessages(id, BADGE_WINDOW) }.getOrNull()
+                } ?: return@launch
+                if (id != _botChatId.value) return@launch // bot cambiato: finestra di un altro bot
+                noteAssistantRows(id, rows)
+            } finally {
+                badgeInFlight = false
+            }
+        }
+    }
 
-    /** ID: la riga Assistente sta in cima (pinned). Idempotente: mai doppioni. */
-    private fun withAssistantPin(rows: List<SessionRow>): List<SessionRow> {
-        val id = _botChatId.value ?: return rows
-        return listOf(assistantRow(id)) + rows.filterNot { it.id == id }
+    /**
+     * Watermark/badge dai messaggi appena letti della chat continua del bot.
+     * - chat APERTA e lista ancorata in fondo → l'utente ha visto tutto: watermark =
+     *   ultimo id dell'ultima finestra, badge a 0 (persistito, vale anche dopo il
+     *   riavvio dell'app).
+     * - chat chiusa, o aperta ma scrollata in alto → badge = righe dell'assistente
+     *   più recenti del watermark (mai i turni dell'utente: AssistantUnread).
+     * - nessun watermark ancora scritto (prima installazione) → si semina adesso: il
+     *   pregresso non è "non letto", da qui in poi sì.
+     */
+    private fun noteAssistantRows(id: String, rows: List<MsgRow>) {
+        if (id != _botChatId.value) return
+        val seen = AssistantUnread.watermarkOf(rows)
+        if (seen.isEmpty) return
+        val stored = _readMarks[id]
+        val open = _ui.value.sessionId == id
+        if ((open && openChatAtBottom) || stored == null) {
+            _readMarks[id] = seen
+            if (open && openChatAtBottom) _assistantUnread.value = 0
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { hermesApp.cacheStore.saveReadMark(id, seen) }
+            }
+            return
+        }
+        _assistantUnread.value = AssistantUnread.count(rows, stored)
+    }
+
+    /**
+     * La UI dice se la lista della chat aperta è in fondo (reverseLayout: indice 0).
+     * Segnale reale, non presunto: è così che "arrivato in fondo" diventa il
+     * watermark, e uno scroll in alto riporta i messaggi nuovi tra i non-letti.
+     */
+    fun setOpenChatAtBottom(atBottom: Boolean) {
+        if (_ui.value.sessionId != _botChatId.value) return
+        if (atBottom == openChatAtBottom) return
+        openChatAtBottom = atBottom
     }
 
     /**
@@ -771,7 +938,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (sid != null && _bot.value == target) {
                 _botChatId.value = sid
-                _sessions.update { withAssistantPin(it) }
+                _sessions.update { hideBotChatSession(it, sid) }
+                _readMarks.putAll(withContext(Dispatchers.IO) { hermesApp.cacheStore.loadReadMarks() })
             }
             val pick = sid ?: fallbackSessionId?.takeIf { it.isNotBlank() }
             if (pick != null) openSession(pick, profile)
@@ -819,8 +987,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         sessionsEpoch++
         _sessions.value = emptyList()
         // La chat continua è per-bot: l'id del bot vecchio non vale col nuovo client
-        // (verrà ririsolto dal refreshSessions qui sotto).
+        // (verrà ririsolto dal refreshSessions qui sotto). Idem il badge: zero fino a
+        // quando la discovery del nuovo bot non ha risposto (voce nascosta).
         _botChatId.value = null
+        _assistantUnread.value = 0
+        openChatAtBottom = false
         // Catalogo comandi e skill cambiano col bot: si ricaricherà col nuovo client.
         _slashCommands.value = emptyList()
         _projectFilter.value = null
@@ -852,6 +1023,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             sessionId = id, sessionTitle = row?.title,
             chat = run?.chat ?: ChatUiState(), loading = run == null,
         )
+        // Il thread Assistente si apre ANCORATO in fondo (reverseLayout: l'indice 0 è
+        // l'ultimo messaggio): da qui in poi è la UI a dire se l'utente si scosta,
+        // con setOpenChatAtBottom. Per le altre chat il flag non viene mai usato.
+        openChatAtBottom = id == _botChatId.value
         // La telemetria generazione segue la chat aperta: se ha una run in corso si
         // riattacca, altrimenti si azzera (altrimenti mostra i numeri di un'altra run).
         if (run != null && run.chat.running) {
@@ -895,6 +1070,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         } else it
                     }
+                    // Apertura del thread Assistente = l'utente è arrivato in fondo:
+                    // watermark all'ultimo messaggio e badge a 0 (notaAssistantRows
+                    // applica la regola, che per le altre chat è un niente).
+                    noteAssistantRows(id, rows)
                 }
                 .onFailure { e ->
                     _ui.update { if (it.sessionId == id) it.copy(loading = false, banner = if (cached != null) "Storia dal server non aggiornata: ${errorText(e)}" else errorText(e)) else it }
@@ -909,8 +1088,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (live[id] == null && _ui.value.sessionId == id) startGenWatch()
             if (_ui.value.sessionId == id && live[id] == null) {
                 runCatching { c.sessionDetail(id) }.onSuccess { detail ->
-                    val ar = detail.active_run ?: return@onSuccess
-                    if (ar.run_id.isBlank() || ar.status in activeRunTerminalStatuses) return@onSuccess
+                    // Lettura anche qui: se il run è vivo (status non terminale) si
+                    // attacca, così la ripresa dell'agente dopo i task in background
+                    // arriva in streaming invece di restare solo la history.
+                    val ar = Reducer.liveActiveRun(detail.active_run) ?: return@onSuccess
                     attachActiveRun(c, id, ar.run_id)
                 }
             }
@@ -1386,7 +1567,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update {
                         if (it.sessionId == id && !it.chat.running) {
                             it.copy(
-                                chat = Reducer.mergeDecorations(Reducer.seeded(rows), it.chat),
+                                chat = Reducer.mergeDecorations(Reducer.seeded(rows), it.chat).copy(
+                                    // `seeded` ricostruisce lo stato da zero: le deleghe
+                                    // ancora in corso (queued/running) si riportano — è la
+                                    // visibilità del task in background che l'utente ha sul
+                                    // desktop, e il banner deve restare finché un figlio è
+                                    // vivo. Tutte concluse = niente sezione.
+                                    subagents = Reducer.subagentsOrEmpty(it.chat.subagents),
+                                    runId = it.chat.runId,
+                                ),
                                 banner = null,
                             )
                         } else it
@@ -1552,7 +1741,5 @@ internal class TurnToggle(initial: Boolean = false) {
     }
 }
 
-// Status terminativi di un run (stesso set di _session_active_run del gateway): con
-// qualunque altro status (queued/running/waiting_for_approval/stopping…) il run è vivo
-// e il secondo device può attaccarvisi.
-private val activeRunTerminalStatuses = setOf("completed", "failed", "cancelled", "interrupted", "stopped", "unknown", "")
+// Status terminativi di un run: ora in Reducer.liveActiveRun (usati anche dal
+// poll di continuazione, che deve restare una regola pura e testata).

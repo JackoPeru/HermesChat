@@ -43,10 +43,27 @@ data class SessionRow(
  * Sessioni visibili nella cronologia. I run dei job di fondo (source="cron":
  * muse-*, watchdog, ecc.) sono sessioni di servizio — girano comunque, ma non
  * sono chat dell'utente; così come le sessioni vuote (run crashati o di
- * housekeeping, message_count=0). Le pinned (Bot Chat) restano sempre.
+ * housekeeping, message_count=0). La chat continua del bot passa invece da
+ * `hideBotChatSession`: non è una chat della lista, ha una voce sua nel drawer.
  */
 fun SessionRow.visibleInHistory(): Boolean =
     pinned || (source != "cron" && message_count > 0)
+
+/**
+ * La chat continua del bot NON è una chat della lista: dal release 167 ha una
+ * voce di sezione propria in cima al drawer (stile "Dot" di ChatGPT). Va tolta da
+ * qualsiasi lista di sessioni, così non può finire nel gruppo "Fissate" nemmeno
+ * se un gateway in futuro la elencasse in /api/sessions (oggi è hidden: non
+ * arriva dalla lista). Regola pura, testata in AssistantThreadTest.
+ */
+fun hideBotChatSession(rows: List<SessionRow>, botChatId: String?): List<SessionRow> =
+    if (botChatId.isNullOrBlank()) rows else rows.filterNot { it.id == botChatId }
+
+/**
+ * La voce Assistente nel drawer esiste solo se la discovery GET /v1/hub/bot_chat
+ * ha risposto: 404/401/id vuoto → null → nessuna voce, nessun errore in UI.
+ */
+fun assistantEntryId(botChatId: String?): String? = botChatId?.takeIf { it.isNotBlank() }
 
 /** Run vivo sulla sessione: status non terminale (queued/running/…= vivo). */
 @Serializable
