@@ -1,11 +1,11 @@
 {
-  "versionCode": 173,
-  "versionName": "0.1.0-gh173",
-  "tagName": "hermeschat-173",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-173/HermesChat-173.apk",
-  "assetSize": 5311686,
-  "sha256": "f20a7ad087f5f18ce16eded00bfff3d329aab62b36a9fb657171f4583a5d9e75",
-  "signature": "MEUCIDZ7SauCj19BEA5ize03RoW+9JZCLlUGtVtLY1+41IC6AiEA26x23ZNeDwqpFpH3AdzmbOM4Rd/8GG8iBrXHLuEunWU=",
-  "publishedAt": "2026-12-17T17:37:32Z",
-  "notes": ["audit-4: IME sottrae navbar sotto Box già paddato, runEnded a ogni ripartenza client, findLink non quota apostrofi in parola, release guard per vista, close tool per nome, cap subagent anti-flap, badge read anche su sync invariato, stop remoto su elimina-tutte/cambio bot, marks di migrazione persistenti, saveConfig post-validazione su IO, seed base onboarding, focus+attributi TTS, client speech 180s, notifiche gate+id per-run, banner non più a latch, bozza ripristinata, guard followup/createSession, letture limitate, chiavi liste fallback, dismiss Link, share cap Binder, fmtIso naive"]
+  "versionCode": 174,
+  "versionName": "0.1.0-gh174",
+  "tagName": "hermeschat-174",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-174/HermesChat-174.apk",
+  "assetSize": 5328070,
+  "sha256": "b6f8621809d1203ed22698207395e74e63415af35195a3d9b9d6c5757586b3b2",
+  "signature": "MEQCIGxdvRr2IetRUEIZwkX1p/kjQfUurcz8dOJsABaqMnRuAiB/xbeoh3389yXk3dJoZfLcc3DjWE5sheANHWL+MED7TA==",
+  "publishedAt": "2026-12-17T18:31:45Z",
+  "notes": ["gif: immagini animate come immagini, non come video"]
 }
