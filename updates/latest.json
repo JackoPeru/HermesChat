@@ -1,11 +1,11 @@
 {
-  "versionCode": 170,
-  "versionName": "0.1.0-gh170",
-  "tagName": "hermeschat-170",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-170/HermesChat-170.apk",
+  "versionCode": 171,
+  "versionName": "0.1.0-gh171",
+  "tagName": "hermeschat-171",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-171/HermesChat-171.apk",
   "assetSize": 5295302,
-  "sha256": "6832a45ed389a80bfb21bd01d32ca43cae48af5ba1cc7ab1395b1521d327c67f",
-  "signature": "MEUCIEy24rpc6bfyXlpOXycCwnBM5jpwNB+XcrQV7TtdtxcgAiEA2xtQz2HdMnUEuhYZNsMvyrRNmV4Z+4FhZOMlhPou/FI=",
-  "publishedAt": "2026-12-17T13:11:56Z",
-  "notes": ["fix(client): OkHttpClient shared nel companion (dimenticato nel commit di audit)", "audit: 24 correzioni da audit 3-ricognitori (crash saveConfig, race send/cambio chat, doppio endSession Link, threading handler, OkHttp condivisi, stop pre-run, refresh per-sid, scritture cache atomiche, chiavi LazyColumn Attività, IME padding lista, key/URL Link screen, rememberSaveable, zoom/tap viewer, regex hoisted, token media codificato, dark forzo superfici web, header drawer, indurimento release.yml/ci.yml)"]
+  "sha256": "b91b217ca74c47c20ece774121760b24d8f01c085e9a8f8c31554fdf05133cdc",
+  "signature": "MEQCIHl/rL3yH6IHqFcdIqHKXeuVmjxBYCKiO/oS5+RTJWjsAiBkZ9T1Ag7e4DxjGUWKK6SHZo0NJLC0ikzdmmC7ws25cw==",
+  "publishedAt": "2026-12-17T14:33:52Z",
+  "notes": ["audit-2: 26 correzioni (notice hub mai recapitate per unità miste s/ms, dedup listSessions, sessioni duplicate->crash, stop senza runId, TTS job orfano, migrazione progetti one-shot prematura, WavRecorder leak, mic false-positive, IME delta popup+FAB, project file OOM, saveConfig fuori try, worker riattivato a toggle spento, clearAll su Main, chiavi run stabili, message.started nested id, 3 test di guardia)"]
 }
