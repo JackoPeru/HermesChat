@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,6 +100,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
@@ -166,10 +168,10 @@ fun MainScaffold(app: HermesChatApp) {
     // serve drawerState: con il drawer aperto back chiude PRIMA il drawer (pattern
     // standard), non la chat.
     BackHandler(enabled = ui.sessionId != null && !drawerState.isOpen) { vm.newChat() }
-    var showSettings by remember { mutableStateOf(false) }
-    var showLink by remember { mutableStateOf(false) }
-    var showInbox by remember { mutableStateOf(false) }
-    var showActivity by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showLink by rememberSaveable { mutableStateOf(false) }
+    var showInbox by rememberSaveable { mutableStateOf(false) }
+    var showActivity by rememberSaveable { mutableStateOf(false) }
     val jobAlerts by vm.jobAlerts.collectAsState()
     // Voce "Assistente" del drawer: esiste solo se la discovery del thread continuo
     // del bot ha risposto (null → nessuna riga, nessun errore) + i suoi non-letti.
@@ -306,7 +308,7 @@ private fun DrawerContent(
     onExport: (String) -> Unit,
 ) {
     val pal = chatPalette()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<SessionRow?>(null) }
     var menuRow by remember { mutableStateOf<SessionRow?>(null) }
     var moveRow by remember { mutableStateOf<SessionRow?>(null) }
@@ -484,7 +486,7 @@ private fun DrawerContent(
                             Text("Nuovo progetto", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    if (scoped.isNotEmpty()) {
+                    if (filtered.isNotEmpty()) {
                         item {
                             Text("Chat", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -844,7 +846,14 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     state = listState,
                     reverseLayout = true,
                     modifier = Modifier.fillMaxSize().layerBackdrop(glass),
-                    contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp),
+                    // Il fondo paga anche la tastiera: la finestra è edge-to-edge e
+                    // NON si ridimensiona (targetSdk 36); il composer si alza da solo
+                    // con imePadding, la lista senza questo delta nasconde l'ultimo
+                    // messaggio sotto tastiera+composer.
+                    contentPadding = PaddingValues(
+                        top = 62.dp,
+                        bottom = 98.dp + WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current).dp,
+                    ),
                 ) {
                     // Il canvas media vive anche DOPO la fine del turno: il job gira sul
                     // GPU manager e il file arriva in chat da solo (nessun LLM da

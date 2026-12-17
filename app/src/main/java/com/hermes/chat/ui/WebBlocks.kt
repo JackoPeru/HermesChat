@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -46,7 +45,8 @@ private const val MAX_H = 1600
 
 @Composable
 fun UiWidgetView(html: String, onSend: (String) -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = true // il tema dell'app è nero assoluto e NON segue il sistema (Theme.kt):
+    // le superfici web (mermaid/widget) devono seguire l'app, non la modalità di sistema.
     val fg = MaterialTheme.colorScheme.onSurface
     SandboxWebView(widgetPage(html, fg, dark), onSend, rawFallback = html,
         rememberKey = "ui:" + html.hashCode())
@@ -54,7 +54,8 @@ fun UiWidgetView(html: String, onSend: (String) -> Unit) {
 
 @Composable
 fun MermaidView(source: String) {
-    val dark = isSystemInDarkTheme()
+    val dark = true // il tema dell'app è nero assoluto e NON segue il sistema (Theme.kt):
+    // le superfici web (mermaid/widget) devono seguire l'app, non la modalità di sistema.
     SandboxWebView(mermaidPage(source, dark), { /* nessun invio per i diagrammi */ },
         rawFallback = source, rememberKey = "mmd:" + source.hashCode())
 }

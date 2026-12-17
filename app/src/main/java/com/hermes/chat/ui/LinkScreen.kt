@@ -173,9 +173,11 @@ fun LinkScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
-                                vm.saveUrl(urlDraft)
-                                vm.saveKey(keyDraft)
-                                urlSaved = "Salvato."
+                                // keyDraft vuoto è intenzionale (la chiave salvata non
+                                // torna mai nel campo): non deve cancellare la chiave
+                                // del Link già configurata.
+                                if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
+                                urlSaved = if (vm.saveUrl(urlDraft)) "Salvato." else null
                             }) { Text("Salva") }
                             Button(onClick = { vm.connect() }, enabled = state.canConnect) {
                                 Text("Connetti")

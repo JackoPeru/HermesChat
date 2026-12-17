@@ -145,7 +145,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Job del bot attivo in errore/falliti ripetuti: alimenta la badge nel drawer. */
     private val _jobAlerts = MutableStateFlow(0)
     val jobAlerts: StateFlow<Int> = _jobAlerts.asStateFlow()
-    private var refreshJob: Job? = null
+    // Riconciliazioni per sessione: un job unico aveva cancellato il refresh di
+    // un'altra sessione quando due run si chiudevano entro 400 ms (le run live
+    // parallele qui sono progettate, non accidentali).
+    private val refreshJobs = HashMap<String, Job>()
     private var player: MediaPlayer? = null
     private var ttsFile: File? = null
     // Epoch della lista sessioni: un fetch partito con un bot/config vecchio non deve
@@ -527,9 +530,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(chat = settled) }
         }
         // Il run può essere continuato in background: storia e title cambiano lato server.
-        refreshJob?.cancel()
-        refreshJob = viewModelScope.launch {
+        refreshJobs.remove(run.sid)?.cancel()
+        refreshJobs[run.sid] = viewModelScope.launch {
             delay(400)
+            refreshJobs.remove(run.sid)
             if (attached) resyncMessages() else refreshCachedMessages(run.sid)
             refreshSessions()
         }
@@ -1376,6 +1380,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // lo start era in coda, si scrive in quella giusta.
             var sid = _ui.value.sessionId
             var projectId: String? = null
+            // Snapshot della chat COM'ERA all'invio: se l'utente cambia sessione
+            // mentre createSession è in rete, _ui appartiene già all'altra chat e
+            // non va toccata (la run prosegue con il suo seed, in background).
+            val baseChat = _ui.value.chat
             if (sid == null) {
                 runCatching { c.createSession(trimmed.ifEmpty { "Chat da HermesChat" }.take(48)).also { row ->
                     _sessions.update { listOf(row) + it.filterNot { s -> s.id == row.id } }
@@ -1390,7 +1398,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(banner = "Creazione sessione fallita: ${errorText(e)}") }
                     return@launch
                 }.onSuccess { sid = it.id }
-                _ui.update { it.copy(sessionId = sid, sessionTitle = trimmed.take(48)) }
+                if (_ui.value.sessionId == null) {
+                    // Solo se siamo ancora sulla chat vuota da cui è partito l'invio:
+                    // se nel frattempo si è aperta un'altra sessione, _ui è sua e
+                    // scriverci sposterebbe messaggi/contesto nella chat sbagliata.
+                    _ui.update { it.copy(sessionId = sid, sessionTitle = trimmed.take(48)) }
+                }
                 // Chat avviata da un progetto: la nuova sessione ci finisce dentro,
                 // E il progetto parla al turno stesso (project_id nel body).
                 pendingProject?.let { pid ->
@@ -1403,11 +1416,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 projectId = projectOf(sid)
             }
-            _ui.update { it.copy(chat = Reducer.appendUser(it.chat, trimmed, attachments), banner = null) }
-            // Seed della run = stato della chat DOPO l'append dell'utente, catturato
-            // subito: se l'utente cambia chat mentre costruiamo messageJson, il seed
-            // della run resta comunque quello corretto (non leggere _ui dopo).
-            val seed = _ui.value.chat
+            val updatedChat = Reducer.appendUser(baseChat, trimmed, attachments)
+            if (_ui.value.sessionId == sid) {
+                _ui.update { it.copy(chat = updatedChat, banner = null) }
+            }
+            // Seed della run = chat con l'append dell'utente, CALCOLATO LOCALE:
+            // se l'utente ha cambiato chat durante la rete, la UI non viene
+            // toccata e la run parte comunque con il contesto giusto (in background).
+            val seed = updatedChat
             val messageJson = if (attachments.isEmpty()) {
                 GatewayClient.jsonString(trimmed)
             } else {
@@ -1699,7 +1715,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun stop() {
         // runId copre anche i run attaccati da un altro device: openSession lo scrive
         // nello stato insieme ad active_run (POST /v1/runs/{id}/stop li ferma comunque).
-        val runId = _ui.value.chat.runId ?: return
+        val runId = _ui.value.chat.runId
+        if (runId == null) {
+            // run.started non è ancora arrivato (hub freddo / rete lenta): senza
+            // fallback lo Stop è un no-op silenzioso mentre la UI dice "in esecuzione".
+            // Non c'è un id da POSTare: assestiamo localmente la nostra run viva.
+            val sid = _ui.value.sessionId ?: return
+            live[sid]?.let { settleRun(it, null) }
+            return
+        }
         val c = client() ?: return
         viewModelScope.launch {
             runCatching { c.stopRun(runId) }.onFailure { e -> _ui.update { it.copy(banner = "Stop fallito: ${errorText(e)}") } }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -165,7 +166,7 @@ fun ActivityScreen(vm: ChatViewModel, onBack: () -> Unit) {
         ) {
             if (runs.isNotEmpty() || extras.isNotEmpty()) {
                 item { SectionTitle("Run in corso", "apri una riga per agganciarti al suo flusso") }
-                items(runs, key = { "srv_" + it.run_id.ifBlank { it.session_id } }) { r ->
+                itemsIndexed(runs, key = { i, r -> "srv_" + r.run_id.ifBlank { "sid-${r.session_id}-$i" } }) { _, r ->
                     RunRow(
                         row = r,
                         now = now,
@@ -191,7 +192,7 @@ fun ActivityScreen(vm: ChatViewModel, onBack: () -> Unit) {
             }
             if (jobs.isNotEmpty()) {
                 item { SectionTitle("Generazioni", "job media in coda o in corso sul GPU manager") }
-                items(jobs, key = { "gen_" + it.job_id.ifBlank { it.kind } }) { j -> GenJobRow(j) }
+                itemsIndexed(jobs, key = { i, j -> "gen_" + j.job_id.ifBlank { "k-${j.kind}-$i" } }) { _, j -> GenJobRow(j) }
             }
             if (crons.isNotEmpty()) {
                 item { SectionTitle("Cronicità", "i cron dell'hub, col prossimo run in tempo relativo") }

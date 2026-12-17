@@ -2,6 +2,7 @@ package com.hermes.chat.link
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,8 +57,12 @@ class LinkClient(
     private val sid: String = requireNotNull(gatewaySid) {
         "HLK/0.1: il sid nasce dal gateway (POST /v1/link/sessions), mai dal client"
     }
-    private var ws: WebSocket? = null
-    private var handler: Handler? = null
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var handler: Handler? = null
+    // La chiusura può arrivare da più vie (closeCleanly/revoke + onClosed di
+    // OkHttp): la sessione deve essere dichiarata terminata UNA sola volta, o
+    // l'handler vede un secondo onSessionEnded con reason fuorviante.
+    @Volatile private var ended = false
     private var hbJob: Job? = null
     private val seq = AtomicLong(-1)
     private val lastInboundMs = AtomicLong(0)
@@ -66,6 +71,17 @@ class LinkClient(
     @Volatile private var boundDid: String = ""
 
     val sessionId: String get() = sid
+
+    /**
+     * Gli callback dell'handler partono dai thread OkHttp: lo stato del
+     * LinkViewModel (macchina a stati, _ui, timeline) è confinato alla Main —
+     * qui si marshalla UNICA via d'uscita, così nessuna transizione vede
+     * metà scrittura di un'altra (stessa lezione del confinamento 'A:' del
+     * ChatViewModel).
+     */
+    private fun dispatchUi(block: (Handler) -> Unit) {
+        scope.launch(Dispatchers.Main.immediate) { handler?.let(block) }
+    }
 
     fun isConnected(): Boolean = ws != null
 
@@ -80,6 +96,7 @@ class LinkClient(
         this.handler = handler
         this.boundDid = did
         closedLocally = false
+        ended = false
         val httpUrl = gatewayBaseUrl.trim().ensureTrailingSlash()
             .toHttpUrl() // fail-fast su URL malformato: IllegalArgumentException del wrapper OkHttp
             .newBuilder()
@@ -95,7 +112,7 @@ class LinkClient(
         lastInboundMs.set(nowMs())
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                this@LinkClient.handler?.onOpen()
+                this@LinkClient.dispatchUi { it.onOpen() }
                 startHeartbeat()
             }
 
@@ -139,11 +156,11 @@ class LinkClient(
                                 error = HlkError(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non eseguito dal telefono"),
                             ))
                         } else {
-                            this@LinkClient.handler?.onServerRequest(env)
+                            this@LinkClient.dispatchUi { it.onServerRequest(env) }
                         }
                     }
                     HlkType.RESP, HlkType.ERR -> completePending(env)
-                    HlkType.ACK, HlkType.EVT -> this@LinkClient.handler?.onServerFrame(env)
+                    HlkType.ACK, HlkType.EVT -> this@LinkClient.dispatchUi { it.onServerFrame(env) }
                     HlkType.HB -> sendQuiet(HlkEnvelope(
                         type = HlkType.ACK, sid = env.sid, cid = env.cid, did = did,
                         ts = epochSeconds(), seq = nextSeq(),
@@ -259,6 +276,8 @@ class LinkClient(
     }
 
     private fun endSession(code: HlkErrorCode, reason: String?) {
+        if (ended) return
+        ended = true
         hbJob?.cancel()
         hbJob = null
         ws = null
@@ -266,12 +285,12 @@ class LinkClient(
             it.completeExceptionally(HlkException(code, reason ?: "sessione terminata"))
         }
         pending.clear()
-        handler?.onSessionEnded(code, reason)
+        dispatchUi { it.onSessionEnded(code, reason) }
     }
 
     private fun completePending(env: HlkEnvelope) {
         pending[env.cid]?.complete(env)
-        handler?.onServerFrame(env)
+        dispatchUi { it.onServerFrame(env) }
     }
 
     private fun sendQuiet(env: HlkEnvelope) {
