@@ -279,10 +279,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ azioni UI --
 
-    fun saveUrl(url: String) {
-        runCatching { repo.saveLinkUrl(url) }
+    fun saveUrl(url: String): Boolean {
+        return runCatching { repo.saveLinkUrl(url) }
             .onSuccess { _ui.update { s -> s.copy(gatewayUrl = repo.linkUrl(), lastError = null) } }
             .onFailure { e -> banner(e.message ?: "URL non valido") }
+            .isSuccess
     }
 
     fun saveKey(key: String) {

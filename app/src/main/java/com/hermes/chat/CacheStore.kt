@@ -80,6 +80,19 @@ class CacheStore(private val root: File) {
         removed
     }.getOrDefault(0)
 
+    /** Lettura/scrittura atomiche: un kill a metà scrittura non lascia mai JSON
+     *  troncato (il reader corrente farebbe il fallback silenzioso a mappa vuota
+     *  e perdere selezioni modello e watermark "non letti" sarebbe muta). */
+    private fun writeAtomic(f: java.io.File, text: String) {
+        f.parentFile?.mkdirs()
+        val tmp = java.io.File(f.parentFile, f.name + ".part")
+        tmp.writeText(text)
+        java.nio.file.Files.move(
+            tmp.toPath(), f.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        )
+    }
+
     fun loadSessions(): List<SessionRow>? = runCatching {
         if (!pruned) {
             pruned = true
@@ -89,8 +102,7 @@ class CacheStore(private val root: File) {
     }.getOrNull()
 
     fun saveSessions(rows: List<SessionRow>) = runCatching {
-        sessionsFile().parentFile?.mkdirs()
-        sessionsFile().writeText(
+        writeAtomic(sessionsFile(),
             ApiJson.json.encodeToString(CachedSessions.serializer(), CachedSessions(System.currentTimeMillis(), rows))
         )
     }
@@ -115,8 +127,7 @@ class CacheStore(private val root: File) {
     }.getOrDefault(emptyMap())
 
     fun saveModelSels(rows: Map<String, ModelSel>) = runCatching {
-        modelSelsFile().parentFile?.mkdirs()
-        modelSelsFile().writeText(
+        writeAtomic(modelSelsFile(),
             ApiJson.json.encodeToString(CachedModelSels.serializer(),
                 CachedModelSels(System.currentTimeMillis(), rows))
         )
@@ -127,8 +138,7 @@ class CacheStore(private val root: File) {
     }.getOrNull()
 
     fun saveMessages(sessionId: String, rows: List<MsgRow>) = runCatching {
-        messagesFile(sessionId).parentFile?.mkdirs()
-        messagesFile(sessionId).writeText(
+        writeAtomic(messagesFile(sessionId),
             ApiJson.json.encodeToString(CachedMessages.serializer(), CachedMessages(System.currentTimeMillis(), rows))
         )
     }

@@ -50,7 +50,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as HermesChatApp
-        app.submitFirstMessage(intent.getStringExtra("first_message"))
+        // Extra accettati solo da build debuggabili: il componente è exported e
+        // un prompt qualsiasi lo userebbe per far eseguire tool a chi legge con
+        // i tuoi strumenti. (I deep link hermeschat:// aprono solo UI: restano.)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            app.submitFirstMessage(intent.getStringExtra("first_message"))
+        }
         handleDeepLink(app, intent)
         // Inbox hub (cron/bot → notifica): il worker copre l'app chiusa; il loop
         // in-app del ViewModel copre l'app aperta. Idempotente (unique KEEP).
@@ -96,7 +101,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val app = application as HermesChatApp
-        app.submitFirstMessage(intent.getStringExtra("first_message"))
+        // Extra accettati solo da build debuggabili: il componente è exported e
+        // un prompt qualsiasi lo userebbe per far eseguire tool a chi legge con
+        // i tuoi strumenti. (I deep link hermeschat:// aprono solo UI: restano.)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            app.submitFirstMessage(intent.getStringExtra("first_message"))
+        }
         handleDeepLink(app, intent)
     }
 
@@ -221,7 +231,13 @@ fun SetupScreen(app: HermesChatApp) {
                 Text(it, color = if (it == "OK") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = { scope.launch { app.saveConfig(base, token) } }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { scope.launch {
+                // saveConfig ri-throwa l'IllegalArgumentException di ConfigStore su
+                // URL malformato: senza catch la coroutine di rememberCoroutineScope
+                // non ha un handler e il processo muore.
+                runCatching { app.saveConfig(base, token) }
+                    .onFailure { e -> status = e.message ?: "salvataggio fallito" }
+            } }, modifier = Modifier.fillMaxWidth()) {
                 Text("Salva senza verificare")
             }
         }

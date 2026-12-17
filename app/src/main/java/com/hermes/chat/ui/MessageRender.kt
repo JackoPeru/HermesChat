@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -937,10 +939,22 @@ fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
                     }
                 }
                 .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { off ->
-                        if (scale > 1f) { scale = 1f; transX = 0f; transY = 0f }
-                        else { scale = 2.5f; transX = -off.x * 1.5f; transY = -off.y * 1.5f }
-                    })
+                    detectTapGestures(
+                        // Il testo dice "tap/Indietro per chiudere": senza onTap
+                        // l'unica via era la ✕.
+                        onTap = { onDismiss() },
+                        onDoubleTap = { off ->
+                            if (scale > 1f) { scale = 1f; transX = 0f; transY = 0f }
+                            else {
+                                scale = 2.5f
+                                // graphicsLayer scala con pivot al centro: per tenere
+                                // fermo il punto toccato il termine di riferimento è
+                                // il centro, non (0,0).
+                                transX = (off.x - size.width / 2f) * (1f - 2.5f)
+                                transY = (off.y - size.height / 2f) * (1f - 2.5f)
+                            }
+                        },
+                    )
                 },
         ) {
             coil.compose.SubcomposeAsyncImage(
@@ -1017,6 +1031,7 @@ fun FullImageViewer(rawUrl: String, onDismiss: () -> Unit) {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 44.dp, end = 20.dp)
+                    .semantics { contentDescription = "Chiudi immagine" }
                     .clickable { onDismiss() },
             )
         }

@@ -30,15 +30,11 @@ class GatewayClient(config: AppConfig) {
     private val profileSegs = config.botProfile.takeIf { it.isNotBlank() }?.let { listOf("p", it) } ?: emptyList()
     private val token = config.token
 
-    private val api: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .build()
-
-    private val stream: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .build()
+    // Pool e thread appartengono al transport, non alla configurazione del bot:
+    // client per istanza (refreshRuntime, HubPollWorker, PushRegistrar, setup)
+    // lasciavano connessioni idle e thread pool vivi per tutta la vita del processo.
+    private val api: OkHttpClient = sharedApi
+    private val stream: OkHttpClient = sharedStream
 
     private fun url(path: String, query: Map<String, String> = emptyMap()) =
         root.toHttpUrl().newBuilder().apply {
@@ -561,7 +557,9 @@ class GatewayClient(config: AppConfig) {
         val name = if (slash >= 0) path.substring(slash + 1) else path
         val parent = if (slash > 0) path.substring(0, slash) else ""
         if (name.isEmpty()) return root
-        val builder = urlRoot("v1/media/$name").newBuilder()
+        // Segmento aggiunto via HttpUrl: un basename con '#', '?' o '%' non deve
+        // frammentare la URL (l'immagine verrebbe chiesta con il path sbagliato).
+        val builder = urlRoot("v1/media/").newBuilder().addPathSegment(name)
         if (parent.isNotEmpty()) builder.addQueryParameter("root", parent)
         return builder.toString()
     }
@@ -579,7 +577,9 @@ class GatewayClient(config: AppConfig) {
     fun mediaUrlWithToken(rawPath: String): String {
         val u = mediaUrl(rawPath)
         if (u.startsWith("data:") || token.isBlank()) return u
-        return u + (if (u.contains('?')) "&" else "?") + "token=" + token
+        // addQueryParameter codifica: il token non deve rompere la query (e non
+        // resta nudo in cronologia/condivisione più di quanto già non faccia).
+        return u.toHttpUrl().newBuilder().addQueryParameter("token", token).build().toString()
     }
 
     companion object {

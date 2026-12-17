@@ -44,10 +44,15 @@ jobs:
           # stesso codice): si esce senza pubblicare.
           MATCHED=$(git ls-remote --tags origin 'refs/tags/hermeschat-*' \
             | awk -v sha="$GITHUB_SHA" '$1 == sha { print $2; exit }')
-          if [ -n "$MATCHED" ]; then
+          # "Pubblicato" = tag E feed coerenti: se il tag è stato creato ma il
+          # commit del feed è fallito, l'OTA è ferma e una re-run deve ripubblicare
+          # (versionCode nuovo sullo stesso codice: sicuro, il client è fail-closed).
+          TAGNAME="${MATCHED#refs/tags/}"
+          if [ -n "$MATCHED" ] && git show origin/main:updates/latest.json 2>/dev/null | grep -q "\"$TAGNAME\""; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
-            echo "Questo SHA e gia pubblicato come ${MATCHED}: nessuna nuova release."
+            echo "Questo SHA e gia pubblicato come ${TAGNAME}: nessuna nuova release."
           else
+            [ -n "$MATCHED" ] && echo "::warning::tag ${TAGNAME} presente ma assente dal feed: ripubblicazione in corso"
             echo "already_published=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -69,13 +74,17 @@ jobs:
       - name: Decode keystore (fail-closed)
         if: steps.guard.outputs.already_published != 'true'
         shell: bash
+        env:
+          # Secret via env: l'interpolazione dentro lo script inietta il valore
+          # nel testo del comando (apici/$( ) nel valore rompono la sintassi).
+          HERMESCHAT_KEYSTORE_BASE64: ${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           test -n "${HERMESCHAT_KEYSTORE_PASSWORD:-}" || { echo "::error::HERMESCHAT_KEYSTORE_PASSWORD mancante"; exit 1; }
           test -n "${HERMESCHAT_KEY_ALIAS:-}" || { echo "::error::HERMESCHAT_KEY_ALIAS mancante"; exit 1; }
           test -n "${HERMESCHAT_KEY_PASSWORD:-}" || { echo "::error::HERMESCHAT_KEY_PASSWORD mancante"; exit 1; }
-          test -n "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" || { echo "::error::HERMESCHAT_KEYSTORE_BASE64 mancante"; exit 1; }
-          echo "${{ secrets.HERMESCHAT_KEYSTORE_BASE64 }}" | base64 --decode > "$HERMESCHAT_KEYSTORE_PATH"
+          test -n "${HERMESCHAT_KEYSTORE_BASE64:-}" || { echo "::error::HERMESCHAT_KEYSTORE_BASE64 mancante"; exit 1; }
+          echo "${HERMESCHAT_KEYSTORE_BASE64}" | base64 --decode > "$HERMESCHAT_KEYSTORE_PATH"
           test -s "$HERMESCHAT_KEYSTORE_PATH" || { echo "::error::keystore vuoto"; exit 1; }
 
       - name: Compute release notes (dal tag precedente)
@@ -101,6 +110,16 @@ jobs:
         if: steps.guard.outputs.already_published != 'true'
         shell: bash
         run: cp app/build/outputs/apk/release/app-release.apk "HermesChat-${HERMESCHAT_VERSION_CODE}.apk"
+
+      - name: Archive R8 mapping
+        if: steps.guard.outputs.already_published != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          # Senza la mappa gli stack trace degli utenti OTA restano illeggibili
+          # (l'APK release è minificato/oscuficato).
+          name: mapping-${HERMESCHAT_VERSION_CODE}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
 
       - name: Publish GitHub release (idempotente, sullo SHA buildato)
         if: steps.guard.outputs.already_published != 'true'

@@ -49,7 +49,7 @@ private fun splitTableRow(line: String): List<String> {
 private fun tableSeparator(line: String): List<Align>? {
     if (!line.contains('|') || !line.contains('-')) return null
     return splitTableRow(line).map { c ->
-        if (!Regex("^:?-+:?$").matches(c)) return null
+        if (!TSEP_CELL_RE.matches(c)) return null
         when {
             c.startsWith(":") && c.endsWith(":") -> Align.CENTER
             c.endsWith(":") -> Align.RIGHT
@@ -61,6 +61,11 @@ private fun tableSeparator(line: String): List<Align>? {
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
 private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
 private val LINK_RE = Regex("\\[([^\\]]+)]\\(([^)\\s]+)\\)")
+// Hoisted: parseMarkdown rigira per intero a ogni token in streaming, le Regex
+// ricompilate per riga costavano ~una compilazione per riga per delta.
+private val HEADING_RE = Regex("^(#{1,6})\\s+(.*)$")
+private val BULLET_RE = Regex("^(\\s*)[-*]\\s+(.*)$")
+private val TSEP_CELL_RE = Regex("^:?-+:?$")
 // Solo questi scheme finiscono in un LinkAnnotation cliccabile (UriHandler Android
 // apre intent con essi); tutto il resto resta testo letterale.
 private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")
@@ -127,14 +132,14 @@ fun parseMarkdown(src: String): List<Blk> {
             continue
         }
 
-        val heading = Regex("^(#{1,6})\\s+(.*)$").find(line)
+        val heading = HEADING_RE.find(line)
         if (heading != null) {
             flushPara()
             blocks.add(Blk.Heading(heading.groupValues[1].length, parseInline(heading.groupValues[2])))
             continue
         }
 
-        val bullet = Regex("^(\\s*)[-*]\\s+(.*)$").find(line)
+        val bullet = BULLET_RE.find(line)
         if (bullet != null) {
             flushPara()
             blocks.add(Blk.Bullet(bullet.groupValues[1].length / 2, parseInline(bullet.groupValues[2])))
