@@ -1,11 +1,11 @@
 {
-  "versionCode": 169,
-  "versionName": "0.1.0-gh169",
-  "tagName": "hermeschat-169",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-169/HermesChat-169.apk",
+  "versionCode": 170,
+  "versionName": "0.1.0-gh170",
+  "tagName": "hermeschat-170",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-170/HermesChat-170.apk",
   "assetSize": 5295302,
-  "sha256": "117acc54945b85f64a37937e6f60fe42f571f93e30407c1f14765a95809b3a8a",
-  "signature": "MEYCIQD+1qTACnqkAIhGdU68mCdTL/xiXXgAlFC1qqUM5Kz6AgIhAOubWos2yOxWitf/mdQEbiaqHS91mxNg/4Log4SjHXPf",
-  "publishedAt": "2026-12-17T11:54:49Z",
-  "notes": ["merge: feature/drawer-newchat-fab (Fab Nuova in fondo al drawer)", "feat(drawer): pill \"Nuova\" fluttuante in basso a destra sopra la lista chat — compatta (wrap-content, penna+testo), azione identica alla riga Nuova chat; contentPadding sotto la lista perché l'ultima riga non resti mai coperta"]
+  "sha256": "6832a45ed389a80bfb21bd01d32ca43cae48af5ba1cc7ab1395b1521d327c67f",
+  "signature": "MEUCIEy24rpc6bfyXlpOXycCwnBM5jpwNB+XcrQV7TtdtxcgAiEA2xtQz2HdMnUEuhYZNsMvyrRNmV4Z+4FhZOMlhPou/FI=",
+  "publishedAt": "2026-12-17T13:11:56Z",
+  "notes": ["fix(client): OkHttpClient shared nel companion (dimenticato nel commit di audit)", "audit: 24 correzioni da audit 3-ricognitori (crash saveConfig, race send/cambio chat, doppio endSession Link, threading handler, OkHttp condivisi, stop pre-run, refresh per-sid, scritture cache atomiche, chiavi LazyColumn Attività, IME padding lista, key/URL Link screen, rememberSaveable, zoom/tap viewer, regex hoisted, token media codificato, dark forzo superfici web, header drawer, indurimento release.yml/ci.yml)"]
 }
