@@ -110,6 +110,10 @@ private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rawFallba
     // la WebView resta a un'altezza di attesa (i blocchi compaiono durante lo
     // streaming e crescerebbero in modo instabile).
     var hPx by remember(rememberKey) { mutableIntStateOf(0) }
+    // La WebView vive quanto il blocco: senza destroy() restano native window e
+    // renderer GPU per ogni widget renderizzato nella sessione. Il bridge JS può
+    // arrivare in ritardo (post già in coda): la guardia lo blocca dopo il release.
+    val released = remember(rememberKey) { java.util.concurrent.atomic.AtomicBoolean(false) }
     val target = if (hPx > 0) hPx.coerceIn(MIN_H, MAX_H) else MIN_H
     AndroidView(
         modifier = Modifier
@@ -135,6 +139,7 @@ private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rawFallba
                 addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface
                     fun postMessage(p: String) {
+                        if (released.get()) return
                         if (p.startsWith("__h:")) {
                             val h = p.substring(4).toIntOrNull()
                             // Il callback JS arriva sulla UI thread della WebView:
@@ -152,6 +157,10 @@ private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rawFallba
                 wv.tag = pageHtml
                 wv.loadDataWithBaseURL(null, pageHtml, "text/html", "utf-8", null)
             }
+        },
+        onRelease = { wv ->
+            released.set(true)
+            runCatching { wv.destroy() }
         },
     )
 }

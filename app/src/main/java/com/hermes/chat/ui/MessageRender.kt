@@ -538,7 +538,7 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onS
  */
 @Composable
 private fun TableView(block: Blk.Table) {
-    val cols = block.header.size
+    val cols = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0)
     if (cols == 0) return
     fun cellText(cell: List<com.hermes.chat.Span>?): String = cell?.joinToString("") { it.text } ?: ""
     // Larghezze proporzionali al contenuto, con un tetto per colonna: meglio

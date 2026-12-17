@@ -172,9 +172,7 @@ fun ActivityScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         // run_id → sessione+timestamp: chiavi STABILI tra un refresh e
                         // l'altro (l'indice posizionale ricreava le righe a ogni poll).
                         "srv_" + r.run_id.ifBlank {
-                            r.session_id.ifBlank {
-                                if (r.created_at > 0.0) "c${r.created_at}" else "i$i"
-                            }
+                            "${r.session_id}@${r.created_at}"
                         }
                     },
                 ) { _, r ->

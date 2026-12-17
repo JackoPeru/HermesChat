@@ -161,4 +161,47 @@ class StreamReducerTest {
         assertEquals("done", msg.state)
         assertEquals("finito", msg.text)
     }
+
+    @Test
+    fun `delta on a completed message lands on the same row`() {
+        // Coda che arriva dopo assistant.completed (capita sul canale /chat/stream
+        // senza seq): il delta deve finire sulla riga già assestata. Cercare solo
+        // tra gli "streaming" creava un secondo item con lo stesso message_id =
+        // chiave duplicata nella LazyColumn = crash della schermata chat.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "ciao", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.completed", messageId = "m1", content = "ciao"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "!", messageId = "m1"))
+        val assistants = state.items.filter { it.role == "assistant" }
+        assertEquals(1, assistants.size)
+        assertEquals("ciao!", assistants.first().text)
+    }
+
+    @Test
+    fun `orphan delta after run completed does not open a shimmer row`() {
+        // Frame in ritardo oltre la fine della run: senza guardia nasce una riga
+        // in shimmer per sempre (running=false non chiuderà più nulla).
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "ciao", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "run.completed", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "coda", messageId = "m2"))
+        assertEquals(0, state.items.count { it.state == "streaming" })
+        assertEquals(1, state.items.count { it.role == "assistant" })
+    }
+
+    @Test
+    fun `reasoning with known id and no started frame still lands on the run`() {
+        // Replay del backlog: parte DOPO message.started. Il reasoning deve creare
+        // l'appoggio (id noto, run viva) invece di sparire.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.reasoning", delta = "penso", messageId = "m9"))
+        val a = state.items.first { it.role == "assistant" }
+        assertEquals("penso", a.reasoning)
+        assertEquals("m9", a.id)
+    }
 }

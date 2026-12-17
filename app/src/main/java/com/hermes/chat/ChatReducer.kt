@@ -37,6 +37,10 @@ data class UiMsg(
 data class ChatUiState(
     val items: List<UiMsg> = emptyList(),
     val running: Boolean = false,
+    // True DOPO il frame terminale del run (completed/failed). Serve a distinguare
+    // una coda orfana (delta dopo la fine: da ignorare) da un backlog tagliato a
+    // metà run (delta senza run.started: la run è viva, l'item va creato).
+    val runEnded: Boolean = false,
     val runId: String? = null,
     val error: String? = null,
     /** ms epoch dell'ultimo segnale utile (invio o evento SSE): alimenta lo status. */
@@ -278,7 +282,7 @@ object Reducer {
 
     private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
         "run.started" -> state.copy(
-            running = true, runId = ev.runId ?: state.runId, error = null,
+            running = true, runEnded = false, runId = ev.runId ?: state.runId, error = null,
             // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero.
             // Le deleghe si azzerano solo per un run DIVERSO da quello già seguito:
             // il replay attaccato riporta il run.started del run corrente e non deve
@@ -306,11 +310,19 @@ object Reducer {
         "assistant.delta" -> {
             val delta = ev.delta ?: return state
             val targetId = ev.messageId
-            val idx = state.items.indexOfLast {
-                it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
-            }
+            // Target PER ID prima che per stato: un delta su un messaggio già
+            // assestato (replay del backlog, coda dopo assistant.completed) deve
+            // finire su QUELLA riga. Cercare solo tra gli "streaming" creava un
+            // secondo item con lo stesso id = chiave duplicata = crash schermata.
+            // Con un id dichiarato l'unica riga ammissibile è QUELLA: un id nuovo
+     // while un'altra è ancora streaming (backlog tagliato tra due messaggi) means
+     // new message, not merge. Lo streaming "qualsiasi" è ammesso solo senza id
+     // (canale /chat/stream sintetico).
+            var idx = if (targetId != null) state.items.indexOfLast { it.role == "assistant" && it.id == targetId } else -1
+            if (idx < 0 && targetId == null) idx = state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
             val next = if (idx < 0) {
-                state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live-${state.items.size}", role = "assistant", text = delta, state = "streaming"))
+                if (state.runEnded) state // coda orfana DOPO il frame terminale: niente shimmer eterno
+                else state.copy(items = state.items + UiMsg(id = targetId ?: "assistant-live-${state.items.size}", role = "assistant", text = delta, state = "streaming"))
             } else {
                 val updated = state.items.toMutableList()
                 updated[idx] = updated[idx].let { it.copy(text = it.text + delta) }
@@ -328,10 +340,19 @@ object Reducer {
             val delta = ev.delta ?: return state
             if (delta.isEmpty()) return state
             val targetId = ev.messageId
-            val idx = state.items.indexOfLast {
-                it.role == "assistant" && it.state == "streaming" && (targetId == null || it.id == targetId)
+            // Stessa ricerca per id del delta: nel replay di una run avviata altrove
+            // il backlog parte DOPO message.started e senza id non si trova appoggio
+            // → il ragionamento dell'intero turno spariva.
+            var idx = if (targetId != null) state.items.indexOfLast { it.role == "assistant" && it.id == targetId } else -1
+            if (idx < 0 && targetId == null) idx = state.items.indexOfLast { it.role == "assistant" && it.state == "streaming" }
+            if (idx < 0) {
+                // Con id noto e run viva l'appoggio nasce qui (come per il corpo);
+                // reasoning senza id né appoggio resta scartato: non ha dove stare.
+                if (targetId == null || state.runEnded) return state
+                val updated = state.items.toMutableList()
+                updated.add(UiMsg(id = targetId, role = "assistant", text = "", reasoning = delta, state = "streaming"))
+                return state.copy(items = updated, reasoningSeen = true, phase = null)
             }
-            if (idx < 0) return state
             val updated = state.items.toMutableList()
             updated[idx] = updated[idx].let { it.copy(reasoning = it.reasoning + delta) }
             // Un delta di pensiero è un token reale: la fase prefill è superata e la
@@ -366,6 +387,7 @@ object Reducer {
             activeTool = ev.toolName ?: "tool", phase = null, reasoningSeen = false,
             items = state.items + UiMsg(
                 id = "tool-${state.items.size}", role = "tool",
+                state = "streaming",
                 text = ((ev.toolName ?: "tool") + (ev.preview?.let { " · ${it.take(120)}" } ?: "")).trim(),
                 // L'immagine che il tool ha sotto gli occhi (evento gateway "images"):
                 // riusa il canale attachments dei bubble, la card tool la disegna.
@@ -375,7 +397,10 @@ object Reducer {
 
         // Chiusura del tool: la fase "tool in esecuzione" finisce (prima l'evento era
         // ignorato: la status line sarebbe rimasta appesa al nome del tool).
-        "tool.completed" -> state.copy(activeTool = null)
+        "tool.completed" -> state.copy(
+            activeTool = null,
+            items = closeOpenToolRow(state.items, "done"),
+        )
 
         "tool.progress" -> {
             // Un ``reasoning.available`` di fine fase arriva come tool.progress "_thinking".
@@ -391,14 +416,18 @@ object Reducer {
                     updated[idx] = updated[idx].copy(reasoning = preview)
                     state.copy(items = updated)
                 }
-            } else state.copy(items = state.items.mapIndexed { i, m ->
-                if (i == state.items.lastIndex && m.role == "tool" && ev.preview != null) m.copy(text = m.text + " · " + ev.preview.take(120)) else m
-            })
+            } else {
+                val idx = state.items.indexOfLast { it.role == "tool" && it.state == "streaming" }
+                if (idx < 0 || ev.preview == null) state
+                else {
+                    val updated = state.items.toMutableList()
+                    updated[idx] = updated[idx].copy(text = updated[idx].text + " · " + ev.preview.take(120))
+                    state.copy(items = updated)
+                }
+            }
         }
 
-        "tool.failed" -> state.copy(activeTool = null, items = state.items.mapIndexed { i, m ->
-            if (i == state.items.lastIndex && m.role == "tool") m.copy(state = "failed") else m
-        })
+        "tool.failed" -> state.copy(activeTool = null, items = closeOpenToolRow(state.items, "failed"))
 
         // ------------------------------------------------------- subagent.* --
         // Ciclo di vita dei figli di delegate_task (gateway ≥ subagent-spawn-forward
@@ -474,7 +503,7 @@ object Reducer {
             // sono il task in background che l'utente vede anche sul desktop, e la
             // chat deve continuare a dire che riprenderà. Tutte concluse = si toglie
             // tutto (banner/chip), come fa il desktop quando la sezione sparisce.
-            state.copy(items = settled, running = false, phase = null, activeTool = null,
+            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null,
                 reasoningSeen = false, subagents = subagentsOrEmpty(state.subagents))
         }
 
@@ -484,7 +513,7 @@ object Reducer {
             val settled = state.items.map {
                 if (it.state == "streaming") it.copy(state = "failed") else it
             }
-            state.copy(items = settled, running = false, phase = null, activeTool = null, reasoningSeen = false,
+            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null, reasoningSeen = false,
                 subagents = subagentsOrEmpty(state.subagents),
                 error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }
@@ -497,7 +526,7 @@ object Reducer {
             items = state.items.map {
                 if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it
             },
-            running = false, phase = null, activeTool = null, reasoningSeen = false,
+            running = false, runEnded = true, phase = null, activeTool = null, reasoningSeen = false,
             subagents = subagentsOrEmpty(state.subagents),
         )
 
@@ -532,11 +561,26 @@ object Reducer {
         val rows = if (existing >= 0) {
             state.subagents.toMutableList().also { it[existing] = row }
         } else if (state.subagents.size >= 12) {
-            state.subagents
+            // A cap: si sostituisce una riga già conclusa, non si scarta il nuovo
+            // figlio. Scartarlo rendeva hasPendingSubagents falso anche con figli
+            // ancora running: banner spento e ripresa dell'agente mai attaccata.
+            val evict = state.subagents.indexOfLast { !isPendingSubagent(it) }
+            if (evict >= 0) state.subagents.toMutableList().also { it[evict] = row } else state.subagents
         } else {
             state.subagents + row
         }
         return state.copy(subagents = rows)
+    }
+
+    /** Chiude la riga tool ancora aperta (l'ultima con state=streaming), non
+     *  "l'ultimo item in assoluto": dopo tool.started il modello può riprendere a
+     *  emettere testo e l'evento di fine tool arriverebbe su una riga assistant. */
+    private fun closeOpenToolRow(items: List<UiMsg>, newState: String): List<UiMsg> {
+        val idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
+        if (idx < 0) return items
+        val updated = items.toMutableList()
+        updated[idx] = updated[idx].copy(state = newState)
+        return updated
     }
 
     /** "49s" / "3m22s" / "1h04m": l'etichetta di durata del pannello deleghe. */

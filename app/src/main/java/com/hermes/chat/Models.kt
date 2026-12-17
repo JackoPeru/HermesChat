@@ -355,7 +355,7 @@ fun parseSseData(raw: String): StreamEvent? {
         // message.started reale porta l'id NESTO in {"message":{"id":…}}; i delta
         // lo portano top-level. Senza il fallback il message.started è un no-op.
         messageId = str("message_id")
-            ?: (obj["message"] as? JsonObject)?.let { primText(it["id"]) },
+            ?: (obj["message"] as? JsonObject)?.let { primText(it["id"]) }?.takeIf { it.isNotBlank() },
         runId = str("run_id") ?: str("request_id")?.takeIf { it != "None" },
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),

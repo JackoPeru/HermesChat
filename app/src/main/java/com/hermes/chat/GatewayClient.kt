@@ -80,7 +80,9 @@ class GatewayClient(config: AppConfig) {
         val out = ArrayList<SessionRow>()
         val seen = HashSet<String>()
         var offset = 0
-        while (out.size < maxTotal) {
+        var pages = 0
+        while (out.size < maxTotal && pages < 10) {
+            pages++
             val page = runCatching {
                 val body = execute(authed(Request.Builder().url(url("api/sessions", mapOf(
                     "limit" to perPage.toString(), "offset" to offset.toString(),
@@ -92,6 +94,8 @@ class GatewayClient(config: AppConfig) {
             // si scartano qui. Il filtro è visibleInHistory() in Models.kt.
             // Dedup per id: una sessione creata/eliminata tra una pagina e l'altra
             // ricade in due finestre; senza filtro la LazyColumn vede chiavi duplicate.
+            val fresh = page.data.count { it.id.isNotBlank() && it.id !in seen }
+            if (fresh == 0 && out.isNotEmpty()) break // pagina sola di duplicati: la coda non porta più nulla
             out += page.data.filter { it.id.isNotBlank() && seen.add(it.id) && it.visibleInHistory() }
             // Offset avanzato sulle righe GREZZE: il filtro locale non sposta la
             // finestra del server (altrimenti si ripete la stessa pagina).

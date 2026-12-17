@@ -176,6 +176,7 @@ class LinkClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket !== ws) return // socket già sostituito: non toccare la sessione corrente
                 endSession(
                     if (closedLocally) HlkErrorCode.CANCELLED else HlkErrorCode.DEVICE_UNREACHABLE,
                     if (closedLocally) "chiusura locale" else "chiusura remota code=$code",
@@ -183,6 +184,7 @@ class LinkClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket !== ws) return // socket già sostituito
                 endSession(HlkErrorCode.DEVICE_UNREACHABLE, "trasporto caduto: ${t.message}")
             }
         })

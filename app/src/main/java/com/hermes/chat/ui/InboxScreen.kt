@@ -316,10 +316,13 @@ private fun relTime(epochSeconds: Double): String {
 
 /** ISO del gateway ("2026-12-09T04:00:00+01:00" e varianti) → "dd/MM HH:mm"; null se imprevedibile. */
 private fun fmtIso(s: String?): String? {
-    val t = s?.takeIf { it.isNotBlank() && it[10] == 'T' && it.length >= 16 } ?: return null
+    if (s.isNullOrBlank()) return null
     return try {
-        val d = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ROOT).parse(t.substring(0, 16))
-        if (d == null) null else SimpleDateFormat("dd/MM HH:mm", Locale.ROOT).format(d)
+        // OffsetDateTime, non il troncamento a "yyyy-MM-ddTHH:mm": il troncamento
+        // butta via l'offset e l'ora appare spostata di ore per i recap dei cron
+        // (timestamp generati con offset != locale).
+        val o = java.time.OffsetDateTime.parse(s)
+        java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ROOT).format(o)
     } catch (_: Exception) {
         null
     }

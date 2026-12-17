@@ -34,12 +34,18 @@ private fun splitTableRow(line: String): List<String> {
     val buf = StringBuilder()
     val out = mutableListOf<String>()
     var inCode = false
-    for (c in s) {
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
         when {
+            // \| è una pipe LITTORALE nelle tabelle markdown (la usano i modelli
+            // per i comandi shell): spezzarla qui spezza le colonne e perde testo.
+            c == '\\' && i + 1 < s.length && s[i + 1] == '|' -> { buf.append('|'); i += 2; continue }
             c == '`' -> { inCode = !inCode; buf.append(c) }
             c == '|' && !inCode -> { out.add(buf.toString()); buf.setLength(0) }
             else -> buf.append(c)
         }
+        i++
     }
     out.add(buf.toString())
     return out.map { it.trim() }
@@ -60,11 +66,70 @@ private fun tableSeparator(line: String): List<Align>? {
 
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
 private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
-private val LINK_RE = Regex("\\[([^\\]]+)]\\(([^)\\s]+)\\)")
+/**
+ * Link "[testo](url "titolo")" con parentesi bilanciate. Il vecchio regex si
+ * fermava alla prima ")" e spezzava gli URL tipo .../A_(discography) — che
+ * sono la forma normale di Wikipedia — e mangiava il titolo facoltativo che i
+ * modelli emettono spesso.
+ */
+private class LinkHit(val start: Int, val end: Int, val text: String, val url: String)
+
+private fun findLink(s: String): LinkHit? {
+    var lb = 0
+    while (true) {
+        lb = s.indexOf('[', lb)
+        if (lb < 0) return null
+        val rb = s.indexOf(']', lb + 1)
+        if (rb < 0) return null
+        if (rb + 1 < s.length && s[rb + 1] == '(') {
+            val sb = StringBuilder()
+            var i = rb + 2
+            var depth = 1
+            var inQ = false
+            var closed = false
+            while (i < s.length) {
+                val c = s[i]
+                when {
+                    c == '"' || c == '\'' -> { inQ = !inQ; sb.append(c) }
+                    inQ -> sb.append(c)
+                    c == '(' -> { depth++; sb.append(c) }
+                    c == ')' -> { depth--; if (depth == 0) { closed = true; break }; sb.append(c) }
+                    else -> sb.append(c)
+                }
+                i++
+            }
+            if (closed) {
+                // Il titolo facoltativo è il primo spazio fuori da parentesi/quotes.
+                var raw = sb.toString()
+                var d2 = 0
+                var q2 = false
+                var sp = -1
+                for (k in raw.indices) {
+                    val ch = raw[k]
+                    if (ch == '"' || ch == '\'') q2 = !q2
+                    else if (!q2) {
+                        when (ch) {
+                            '(' -> d2++
+                            ')' -> d2--
+                            else -> if (ch.isWhitespace() && d2 == 0) { sp = k }
+                        }
+                        if (sp >= 0) break
+                    }
+                }
+                if (sp >= 0) raw = raw.substring(0, sp)
+                return LinkHit(lb, i + 1, s.substring(lb + 1, rb), raw)
+            }
+        }
+        lb = rb + 1
+    }
+}
 // Hoisted: parseMarkdown rigira per intero a ogni token in streaming, le Regex
 // ricompilate per riga costavano ~una compilazione per riga per delta.
 private val HEADING_RE = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET_RE = Regex("^(\\s*)[-*]\\s+(.*)$")
+
+/** Apertura di un fence: indentura, numero di backtick, info string. */
+private val FENCE_RE = Regex("^(\\s*)(`{3,})(.*)$")
 private val TSEP_CELL_RE = Regex("^:?-+:?$")
 // Solo questi scheme finiscono in un LinkAnnotation cliccabile (UriHandler Android
 // apre intent con essi); tutto il resto resta testo letterale.
@@ -73,6 +138,8 @@ private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")
 fun parseMarkdown(src: String): List<Blk> {
     val blocks = mutableListOf<Blk>()
     var inCode = false
+    var codeIndent = 0
+    var codeTicks = 3
     var codeLang: String? = null
     val codeBuf = StringBuilder()
     val para = StringBuilder()
@@ -99,16 +166,27 @@ fun parseMarkdown(src: String): List<Blk> {
         val raw = lines[li]
         li++
         val line = raw.trimEnd()
-        if (line.startsWith("```")) {
-            if (inCode) {
+        // Il fence si chiude solo con lo stesso numero di backtick (o più) e con
+        // indentura non maggiore: un blocco ````markdown che mostra un ```kotlin
+        // non si chiude più a metà, e i rientri dentro un fence annidato non
+        // perdono più i pezzi.
+        val fence = FENCE_RE.matchEntire(line)
+        if (fence != null) {
+            val indent = fence.groupValues[1].length
+            val ticks = fence.groupValues[2].length
+            if (inCode && ticks >= codeTicks && indent <= codeIndent) {
                 flushCode(true)
                 inCode = false
-            } else {
+                continue
+            }
+            if (!inCode) {
                 flushPara()
                 inCode = true
-                codeLang = line.removePrefix("```").trim().takeIf { it.isNotEmpty() }
+                codeIndent = indent
+                codeTicks = ticks
+                codeLang = fence.groupValues[3].trim().takeIf { it.isNotEmpty() }
+                continue
             }
-            continue
         }
         if (inCode) {
             codeBuf.append(raw).append('\n')
@@ -183,12 +261,12 @@ fun parseInline(src: String): List<Span> {
     var rest = src
     while (rest.isNotEmpty()) {
         // link per primi: `codice` dentro un link non viene processata (limite accettato)
-        val link = LINK_RE.find(rest)
+        val link = findLink(rest)
         val codeIdx = rest.indexOf('`')
         val boldIdx = rest.indexOf("**")
         val italicIdx = rest.indexOf('*')
 
-        val next = listOf(link?.range?.first, codeIdx.takeIf { it >= 0 }, boldIdx.takeIf { it >= 0 }, italicIdx.takeIf { it >= 0 })
+        val next = listOf(link?.start, codeIdx.takeIf { it >= 0 }, boldIdx.takeIf { it >= 0 }, italicIdx.takeIf { it >= 0 })
             .filterNotNull().minOrNull()
         if (next == null) {
             spans.add(Span(rest))
@@ -199,17 +277,16 @@ fun parseInline(src: String): List<Span> {
             rest = rest.substring(next)
         }
         when {
-            link != null && link.range.first == next -> {
-                val url = link.groupValues[2]
-                val scheme = url.substringBefore("://", url.substringBefore(':')).lowercase()
+            link != null && link.start == next -> {
+                val scheme = link.url.substringBefore("://", link.url.substringBefore(':')).lowercase()
                 if (scheme in SAFE_LINK_SCHEMES) {
-                    spans.add(Span(link.groupValues[1], setOf(SpanStyle.LINK), url))
+                    spans.add(Span(link.text, setOf(SpanStyle.LINK), link.url))
                 } else {
                     // Scheme non allowato (javascript:, data:): niente UriHandler, testo plain.
-                    spans.add(Span(link.value))
+                    spans.add(Span(rest.substring(0, link.end - next)))
                 }
                 // il match è relativo alla stringa PRE trim del prefisso: conversione offset
-                rest = rest.substring(link.range.last - next + 1)
+                rest = rest.substring(link.end - next)
             }
             rest.startsWith("`") -> {
                 val end = rest.indexOf('`', 1)

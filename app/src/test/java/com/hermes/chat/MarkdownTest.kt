@@ -107,4 +107,35 @@ class MarkdownTest {
         assertEquals("ui", ui.lang)
         assertTrue("fence non chiuso in streaming", !ui.closed)
     }
+
+    @Test
+    fun `four backtick fence keeps the nested three backtick block inside`() {
+        // I modelli mostrano markdown dentro markdown: con la chiusura a 3 il
+        // blocco si chiudeva a metà e perdeva i pezzi rientrati.
+        val blocks = parseMarkdown("````markdown\n```kotlin\nfun x() = 1\n```\n````")
+        val code = blocks.filterIsInstance<Blk.CodeBlock>()
+        assertEquals(1, code.size)
+        assertEquals("markdown", code.first().lang)
+        assertEquals(true, code.first().closed)
+        assertTrue(code.first().body.contains("```kotlin"))
+        assertTrue(code.first().body.contains("fun x() = 1"))
+    }
+
+    @Test
+    fun `link with balanced parens and a title keeps the whole url`() {
+        // .../A_(b) è la forma normale degli URL Wikipedia: il vecchio regex si
+        // fermava alla prima parentesi e il link puntava a metà.
+        val spans = parseInline("[Obama](https://it.wikipedia.org/wiki/A_(b) \"titolo\") fine")
+        val link = spans.first { it.styles.contains(SpanStyle.LINK) }
+        assertEquals("Obama", link.text)
+        assertEquals("https://it.wikipedia.org/wiki/A_(b)", link.link)
+    }
+
+    @Test
+    fun `escaped pipe stays inside the table cell`() {
+        val blocks = parseMarkdown("| cmd | out |\n|---|---|\n| a \\| b | ok |")
+        val table = blocks.filterIsInstance<Blk.Table>().first()
+        assertEquals(2, table.header.size)
+        assertEquals(2, table.rows.first().size)
+    }
 }

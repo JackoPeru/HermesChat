@@ -756,12 +756,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     // Delta tastiera per gli elementi ancora sotto la tastiera (lista, menu "/")
     // e il FAB: la finestra edge-to-edge non si ridimensiona, e la navbar è già
     // scontata dal padding systemBars — si paga la differenza, una volta sola.
-    val imeExtra = (
-        androidx.compose.foundation.layout.WindowInsets.ime
-            .getBottom(androidx.compose.ui.platform.LocalDensity.current) -
-            androidx.compose.foundation.layout.WindowInsets.systemBars
-                .getBottom(androidx.compose.ui.platform.LocalDensity.current)
-        ).coerceAtLeast(0).dp
+    val imeExtra = androidx.compose.foundation.layout.WindowInsets.ime
+        .getBottom(androidx.compose.ui.platform.LocalDensity.current).dp
     val glass = rememberLayerBackdrop()
 
     // "Modifica" da un messaggio e dettatura: arrivano al composer qui.
@@ -1454,10 +1450,40 @@ private suspend fun compressImageToDataUrl(ctx: Context, uri: Uri): String? =
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                 ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, opts) }
             } ?: return@runCatching null
+            // EXIF: la fotocamera tiene dritta la foto con un tag, non ruotando i
+            // pixel; senza qui, il gateway e ogni altro client la vedono storta.
+            val upright = applyExifOrientation(ctx, uri, bmp)
             val out = java.io.ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            upright.compress(Bitmap.CompressFormat.JPEG, 82, out)
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         }.getOrNull()
+    }
+
+private fun applyExifOrientation(ctx: Context, uri: Uri, bmp: android.graphics.Bitmap): android.graphics.Bitmap {
+        val orient = runCatching {
+            ctx.contentResolver.openInputStream(uri).use {
+                android.media.ExifInterface(it!!).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL,
+                )
+            }
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        if (orient == android.media.ExifInterface.ORIENTATION_NORMAL ||
+            orient == android.media.ExifInterface.ORIENTATION_UNDEFINED) return bmp
+        val m = android.graphics.Matrix()
+        when (orient) {
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.preScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.preScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.preScale(-1f, 1f); m.postRotate(270f) }
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.preScale(-1f, 1f); m.postRotate(90f) }
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            else -> return bmp
+        }
+        val rotated = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        if (rotated !== bmp) bmp.recycle()
+        return rotated
     }
 
 /** Chip del toggle "Ricerca profonda": spenta è un contorno, accesa si riempie. */

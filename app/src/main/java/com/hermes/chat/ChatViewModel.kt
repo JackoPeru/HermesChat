@@ -141,7 +141,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // run.started non ancora arrivato: stesso fallback dello stop in chat,
             // altrimenti da Attività il tap è un no-op silenzioso.
             run.source?.cancel()
-            settleRun(run, null)
+            settleRun(run, null, userStopped = true)
+            requestRemoteStop(sid)
             return
         }
         val c = client() ?: return
@@ -392,13 +393,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(60_000)
             }
         }
-        // Thread Assistente aperto: i messaggi bot-initiated (recap dei cron nella
-        // chat continua) arrivano SENZA un turno dell'utente, quindi la chat aperta
-        // si riallinea con un poll leggero di /messages ogni 3 s. syncOpenSession
-        // ha già tutte le guardie richieste: gira solo in foreground, mai con una
-        // run attiva (mai azzerare/degradare stato per lo stesso runId), e riscrive
-        // la lista solo se il set è cambiato riportando le decorazioni con
-        // Reducer.mergeDecorations — mai un reseed cieco.
+        // Niente poll di riallineamento qui: il poll da 3 s sulla chat aperta
+        // vive nella composizione (LaunchedEffect sulla sessione in ChatUi), unico
+        // posto che sa quando una chat è davvero visibile. syncOpenSession tiene
+        // tutte le guardie: solo foreground, mai con run attiva, mai reseed cieco.
         // Badge non-letti della voce Assistente: quando la chat NON è aperta (e l'app
         // è in foreground) una GET /messages?limit=30 leggera conta le righe sopra il
         // watermark persistito. Finestra di 30: il badge non può salire oltre, e il
@@ -452,7 +450,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (projects != null) {
             val valid = projects.filter { it.id.isNotBlank() }
             setProjects(valid)
-            migrateLegacyProjects(valid.isEmpty())
+            migrateLegacyProjects()
         }
         return engine != null && bots != null && projects != null
     }
@@ -496,7 +494,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * run, riconcilia la storia e notifica. Se la run è stata SOSTITUITA (nuovo
      * invio sulla stessa sessione) la callback è obsoleta e va ignorata.
      */
-    private fun settleRun(run: LiveRun, err: Throwable?) {
+    private fun settleRun(run: LiveRun, err: Throwable?, userStopped: Boolean = false) {
         val current = live[run.sid]
         if (current != null && current !== run) return
         // Già assestata (es. stop locale followed by onClosed): una seconda passata
@@ -541,6 +539,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             refreshSessions()
         }
         val notify = hermesApp.settings.value.notifyDone && err == null && settled.error == null &&
+            !userStopped &&
             // Notifica "completata" solo se il run è davvero andato a buon fine
             // (con errore o run.failed è fuorviante: c'è già il banner) e solo se
             // l'utente NON sta guardando quella chat: app in background oppure
@@ -568,9 +567,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * foreground va spento — altrimenti la notifica "Hermes sta rispondendo" resta
      * ongoing per sempre (watchdog, setBot, deleteSession, onCleared).
      */
+    /**
+     * Ferma il run ANCHE sul gateway quando l'id non è mai arrivato in locale
+     * (run.started in volo): senza POST /stop il run continua a bruciare token,
+     * riappare nel feed Attività al poll successivo e openSession lo ri-attacca.
+     */
+    private fun requestRemoteStop(sid: String) {
+        val c = client() ?: return
+        val known = live[sid]?.chat?.runId
+        viewModelScope.launch {
+            val rid = known
+                ?: runCatching { withContext(Dispatchers.IO) { c.sessionDetail(sid) } }.getOrNull()?.active_run?.run_id
+            if (!rid.isNullOrBlank()) runCatching { withContext(Dispatchers.IO) { c.stopRun(rid) } }
+        }
+    }
+
     private fun closeRun(run: LiveRun) {
         if (live[run.sid] === run) live.remove(run.sid)
         publishActivity()
+        // Un refresh già programmato a +400 ms non deve riscrivere la cache di una
+        // sessione che sta per essere eliminata (deleteSession/closeRun la puliscono).
+        refreshJobs.remove(run.sid)?.cancel()
         run.watchdog?.cancel()
         run.collector?.cancel()
         run.source?.cancel()
@@ -666,6 +683,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * scritti da un altro device. Riscrive solo se il set è davvero cambiato, e
      * riporta le decorazioni (fonti, contatori, follow-up) sugli item nuovi.
      */
+    private val lastSyncSig = HashMap<String, String>()
+
     fun syncOpenSession() {
         val id = _ui.value.sessionId ?: return
         val st = _ui.value
@@ -678,6 +697,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val rows = withContext(Dispatchers.IO) {
                     runCatching { c.listMessages(id) }.getOrNull()
                 } ?: return@launch
+                // Con il poll da 3 s si salva solo se il set è cambiato: senza,
+                // la chat ferma rilegge e scrive l'intero file di cache ogni 3 s
+                // (500 righe, data URL degli allegati comprese).
+                val sig = rows.size.toString() + ":" + (rows.lastOrNull()?.id ?: 0L)
+                if (lastSyncSig[id] == sig) return@launch
+                lastSyncSig[id] = sig
                 withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
                 val fresh = Reducer.historyItems(rows)
                 _ui.update { cur ->
@@ -1109,6 +1134,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val c = client() ?: return
         // Se la sessione aveva una run live, il suo stream va chiuso: la sessione
         // non esiste più e la UI non la riaprirà mai più.
+        // "continue_on_disconnect" è sempre true: senza stop esplicito il run
+        // continua sul server sopra una sessione che non esiste più, e resta
+        // visibile nel feed Attività come run "orfana".
+        requestRemoteStop(id)
         live[id]?.let { closeRun(it) }
         if (_ui.value.sessionId == id) newChat()
         _sessions.update { rows -> rows.filterNot { it.id == id } }
@@ -1150,11 +1179,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun exportText(id: String): String? {
         val c = client() ?: return null
         return runCatching {
-            c.listMessages(id).filter { it.role == "user" || it.role == "assistant" }
+            val rows = c.listMessages(id)
+            val body = rows.filter { it.role == "user" || it.role == "assistant" }
                 .joinToString("\n\n") { m ->
                     val who = if (m.role == "user") "TU" else "HERMES"
                     "$who:\n${textOf(m.content)}"
                 }
+            // listMessages legge UNA finestra (500): un transcript più lungo è
+            // parziale. L'utente lo scopre condividendo un export muto: meglio dirlo.
+            val note = if (rows.size >= 500)
+                "\n\n⚠ Transcript parziale: il gateway espone solo gli ultimi 500 messaggi."
+            else ""
+            body + note
         }.getOrNull()
     }
 
@@ -1230,7 +1266,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     .onSuccess { rows ->
                         val valid = rows.filter { it.id.isNotBlank() }
                         setProjects(valid)
-                        migrateLegacyProjects(valid.isEmpty())
+                        migrateLegacyProjects()
                     }
             } finally {
                 projectsLoading = false
@@ -1244,8 +1280,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * riagganciate. Solo se il gateway non ha ancora progetti, per non creare
      * doppioni con quelli già presenti sul server.
      */
-    private suspend fun migrateLegacyProjects(gatewayEmpty: Boolean) {
-        if (!gatewayEmpty) return
+    private suspend fun migrateLegacyProjects() {
         val store = hermesApp.configStore
         if (store.projectsMigrationDone()) return
         val (legacy, legacyMap) = withContext(Dispatchers.IO) { store.loadLegacyProjects() }
@@ -1257,7 +1292,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val created = ArrayList<ProjectDto>()
         var failed = 0
         for (lp in legacy) {
-            if (_projects.value.any { it.title.equals(lp.name, ignoreCase = true) }) continue
+            // Dedup per titolo (server + già creati in questo giro): è la guardia
+            // che rende ritentabile una migrazione interrotta senza doppioni.
+            if (_projects.value.any { it.title.equals(lp.name, ignoreCase = true) } ||
+                created.any { it.title.equals(lp.name, ignoreCase = true) }) continue
             val p = runCatching { withContext(Dispatchers.IO) { c.createProject(lp.name, "", null) } }.getOrNull()
             if (p == null) { failed++; continue }
             created += p
@@ -1739,7 +1777,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val sid = _ui.value.sessionId ?: return
             // closeRun da sola non basta: senza cancel() l'SSE resta aperto e il
             // server continua a emettere frame su una run che per l'utente è ferma.
-            live[sid]?.let { it.source?.cancel(); settleRun(it, null) }
+            live[sid]?.let { it.source?.cancel(); settleRun(it, null, userStopped = true) }
+            requestRemoteStop(sid)
             return
         }
         val c = client() ?: return
