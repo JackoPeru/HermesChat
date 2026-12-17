@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
+import com.hermes.chat.animatedImageToDataUrl
 import com.hermes.chat.AssistantUnread
 import com.hermes.chat.DEFAULT_BASE_URL
 import com.hermes.chat.HermesChatApp
@@ -817,10 +818,34 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
             // e un'immagine illeggibile non resta muta.
             if (attachments.size >= 4) {
                 android.widget.Toast.makeText(ctx, "Massimo 4 allegati per messaggio.", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            // Le immagini ANIMATE (GIF/WebP animato/APNG) passano byte-per-byte:
+            // ritagliarle in JPEG le uccide (primo frame) e l'unico modo di
+            // "vederle muovere" diventerebbe il player video. Cap 12 MB dichiarato.
+            val anim = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (total <= 12L * 1024 * 1024) {
+                            val n = ins.read(chunk)
+                            if (n < 0) break
+                            buf.write(chunk, 0, n)
+                            total += n
+                        }
+                        if (total > 12L * 1024 * 1024) null
+                        else animatedImageToDataUrl(buf.toByteArray())
+                    }
+                }.getOrNull()
+            }
+            if (anim != null) {
+                attachments.add(anim)
             } else {
                 val img = compressImageToDataUrl(ctx, uri)
                 if (img != null) attachments.add(img)
-                else android.widget.Toast.makeText(ctx, "Non riesco a leggere quell'immagine.", android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(ctx, "Non riesco a leggere quell'immagine (o supera i 12 MB).", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

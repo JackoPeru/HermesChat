@@ -110,6 +110,13 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
                             }
                             .build()
                     }
+                    .components {
+                        // Decodificatore animato nativo (ImageDecoder): GIF, WebP
+                        // animati e APNG si muovono nel MediaCard e nel viewer a
+                        // tutto schermo. Era il buco per cui un GIF era il primo
+                        // frame fermo e l'unica via "animata" era il player video.
+                        add(coil.decode.ImageDecoderDecoder.Factory())
+                    }
                     .build()
         })
     }

@@ -225,6 +225,39 @@ private fun primText(el: JsonElement?): String? = (el as? JsonPrimitive)?.let {
 }
 
 /**
+ * Data URL per SOLE immagini animate (GIF, WebP animato, APNG): pass-through
+ * byte-per-byte della codifica originale, con mime dedotto dalla FIRMA dei byte
+ * (il picker può mentire sul tipo). Non-animazione -> null: il chiamante usa la
+ * pipeline foto (EXIF + ricompressione JPEG), che distrugge l'animazione.
+ */
+fun animatedImageToDataUrl(bytes: ByteArray): String? {
+    if (bytes.size < 16) return null
+    val head = String(bytes.copyOfRange(0, 16), Charsets.ISO_8859_1)
+    val gif = head.startsWith("GIF87a") || head.startsWith("GIF89a")
+    val webpAnim = head.regionMatches(0, "RIFF", 0, 4) &&
+        String(bytes.copyOfRange(8, 12), Charsets.ISO_8859_1) == "WEBP" &&
+        indexOfAscii(bytes, "ANMF") >= 0
+    val apng = String(bytes.copyOfRange(1, 4), Charsets.ISO_8859_1) == "PNG" &&
+        indexOfAscii(bytes, "acTL") >= 0
+    val mime = when {
+        gif -> "image/gif"
+        webpAnim -> "image/webp"
+        apng -> "image/png"
+        else -> return null
+    }
+    return "data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+}
+
+private fun indexOfAscii(bytes: ByteArray, needle: String): Int {
+    val n = needle.toByteArray(Charsets.ISO_8859_1)
+    outer@ for (i in 0..bytes.size - n.size) {
+        for (j in n.indices) if (bytes[i + j] != n[j]) continue@outer
+        return i
+    }
+    return -1
+}
+
+/**
  * Estrae immagini dalle parti multimodali {type:"image_url",image_url:{url}}
  * (la forma che il gateway persiste per gli invii da HermesChat).
  */

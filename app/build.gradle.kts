@@ -123,6 +123,8 @@ dependencies {
     // rifiuta (ActivityResult richiede >=1.3): alzarlo qui sblocca il merge.
     implementation(libs.androidx.fragment)
     implementation(libs.coil.compose)
+    // Decodificatore animato (GIF/WebP animati via ImageDecoder, API 28+ = minSdk).
+    implementation(libs.coil.gif)
     implementation(libs.backdrop)
     testImplementation(libs.junit)
     // Test-only (non finisce nell'APK): runner per il singolo instrumented test
