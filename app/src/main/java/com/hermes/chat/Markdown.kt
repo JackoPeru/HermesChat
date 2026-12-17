@@ -87,15 +87,19 @@ private fun findLink(s: String): LinkHit? {
             var depth = 1
             var inQ = false
             var closed = false
+            var prevIsSpace = false
             while (i < s.length) {
                 val c = s[i]
+                // Una quota apre il titolo SOLO dopo uno spazio: l'apostrofo nel
+                // mezzo di una parola (L'Aquila, dell'oggetto) è testo letterale.
                 when {
-                    c == '"' || c == '\'' -> { inQ = !inQ; sb.append(c) }
+                    (c == '"' || c == '\'') && (inQ || prevIsSpace) -> { inQ = !inQ; sb.append(c) }
                     inQ -> sb.append(c)
                     c == '(' -> { depth++; sb.append(c) }
                     c == ')' -> { depth--; if (depth == 0) { closed = true; break }; sb.append(c) }
                     else -> sb.append(c)
                 }
+                prevIsSpace = c == ' '
                 i++
             }
             if (closed) {

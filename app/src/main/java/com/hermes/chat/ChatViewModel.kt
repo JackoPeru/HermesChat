@@ -1,6 +1,7 @@
 package com.hermes.chat
 
 import android.app.Application
+import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
@@ -12,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -161,6 +163,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val refreshJobs = HashMap<String, Job>()
     private var player: MediaPlayer? = null
     private var ttsFile: File? = null
+    // Invio fallito PRIMA della partenza della run: il composer è già stato
+    // svuotato dall'UI; il testo torna qui (l'UI lo rimette dentro se è ancora vuoto).
+    private val _restoreDraft = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, List<String>>>(extraBufferCapacity = 4)
+    val restoreDraft: kotlinx.coroutines.flow.SharedFlow<Pair<String, List<String>>> = _restoreDraft.asSharedFlow()
+    // Doppio tap su chat vuota: createSession non si chiama due volte.
+    private var creatingSession = false
+    private var ttsFocusReq: android.media.AudioFocusRequest? = null
     // Epoch della lista sessioni: un fetch partito con un bot/config vecchio non deve
     // sovrascrivere la lista del bot corrente (race observable → drawer che cambia da solo).
     private var sessionsEpoch = 0
@@ -584,6 +593,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closeRun(run: LiveRun) {
         if (live[run.sid] === run) live.remove(run.sid)
+        lastSyncSig.remove(run.sid)
         publishActivity()
         // Un refresh già programmato a +400 ms non deve riscrivere la cache di una
         // sessione che sta per essere eliminata (deleteSession/closeRun la puliscono).
@@ -700,7 +710,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // Con il poll da 3 s si salva solo se il set è cambiato: senza,
                 // la chat ferma rilegge e scrive l'intero file di cache ogni 3 s
                 // (500 righe, data URL degli allegati comprese).
-                val sig = rows.size.toString() + ":" + (rows.lastOrNull()?.id ?: 0L)
+                // Badge/watermark: SEMPRE, non solo quando il set cambia — è
+                // questo percorso che azzera i "non letti" quando l'utente torna
+                // in fondo senza messaggi nuovi.
+                noteAssistantRows(id, rows)
+                val last = rows.lastOrNull()
+                val sig = rows.size.toString() + ":" + (last?.id ?: 0L) + ":" + (last?.content?.toString()?.hashCode() ?: 0)
                 if (lastSyncSig[id] == sig) return@launch
                 lastSyncSig[id] = sig
                 withContext(Dispatchers.IO) { hermesApp.cacheStore.saveMessages(id, rows) }
@@ -1029,6 +1044,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _projectFilter.value = null
         // Il client corrente cambia: gli stream dei run vecchi non hanno più un client
         // valido a cui appartenere, si chiudono tutti (nuovo bot = nuovo contesto).
+        // Con un id noto si ferma anche il run sul gateway (stessa lezione del
+        // deleteSession: continue_on_disconnect lascia la run viva).
+        live.values.forEach { r -> if (!r.chat.runId.isNullOrBlank()) requestRemoteStop(r.sid) }
         closeAllRuns()
         newChat()
         viewModelScope.launch {
@@ -1175,6 +1193,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Banner per errori generati fuori dalle coroutine di run (export, ecc.). */
+    fun banner(text: String) { _ui.update { it.copy(banner = text) } }
+
     /** Testo esportabile/condivisibile di una sessione. */
     suspend fun exportText(id: String): String? {
         val c = client() ?: return null
@@ -1210,6 +1231,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         if (_ui.value.sessionId != null) newChat()
         _sessions.value = emptyList()
+        // continue_on_disconnect è sempre true: senza stop resterebbero N run
+        // orfani sul gateway su sessioni che stanno per essere cancellate.
+        live.values.forEach { r -> if (!r.chat.runId.isNullOrBlank()) requestRemoteStop(r.sid) }
         closeAllRuns()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { hermesApp.cacheStore.clearSessions() }
@@ -1289,15 +1313,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // migrazione per sempre (i progetti locali sparivano e basta). I retry non
         // duplicano: la creazione viene saltata se il titolo esiste già sul gateway.
         val c = client() ?: return
+        // I nomi già presentati al gateway (migrati O rifiutati) non si ritentano:
+        // senza questa memoria un rifiuto fisso riaccendeva il banner a ogni
+        // refresh, e un progetto migrato poi cancellato/rinominato dall'utente
+        // risorgeva identico al giro successivo.
+        val marks = withContext(Dispatchers.IO) { store.migratedMarks() }
         val created = ArrayList<ProjectDto>()
         var failed = 0
         for (lp in legacy) {
             // Dedup per titolo (server + già creati in questo giro): è la guardia
             // che rende ritentabile una migrazione interrotta senza doppioni.
-            if (_projects.value.any { it.title.equals(lp.name, ignoreCase = true) } ||
+            if (lp.name in marks ||
+                _projects.value.any { it.title.equals(lp.name, ignoreCase = true) } ||
                 created.any { it.title.equals(lp.name, ignoreCase = true) }) continue
-            val p = runCatching { withContext(Dispatchers.IO) { c.createProject(lp.name, "", null) } }.getOrNull()
-            if (p == null) { failed++; continue }
+            val attempt = runCatching { withContext(Dispatchers.IO) { c.createProject(lp.name, "", null) } }
+            val p = attempt.getOrNull()
+            if (p == null) {
+                failed++
+                // Solo il guasto di rete è ritentabile: una risposta del gateway
+                // (4xx/5xx) è una decisione, segnarla evita il loop del banner.
+                if (attempt.exceptionOrNull() !is java.io.IOException) {
+                    runCatching { store.markMigrated(lp.name) }
+                }
+                continue
+            }
+            runCatching { store.markMigrated(lp.name) }
             created += p
             for (sid in legacyMap.entries.filter { it.value == lp.id }.map { it.key }) {
                 runCatching { withContext(Dispatchers.IO) { c.linkProjectSession(p.id, sid) } }
@@ -1420,8 +1460,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String, attachments: List<String> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
+        // La risposta precedente non deve essere letta sopra la run appena partita.
+        stopTts()
         viewModelScope.launch {
-            val c = client() ?: run { _ui.update { it.copy(banner = "Gateway non configurato.") }; return@launch }
+            val c = client() ?: run {
+                _ui.update { it.copy(banner = "Gateway non configurato.") }
+                _restoreDraft.tryEmit(text to attachments)
+                return@launch
+            }
             // sid letto DENTRO il coroutine: se l'utente ha cambiato sessione mentre
             // lo start era in coda, si scrive in quella giusta.
             var sid = _ui.value.sessionId
@@ -1431,6 +1477,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // non va toccata (la run prosegue con il suo seed, in background).
             val baseChat = _ui.value.chat
             if (sid == null) {
+                if (creatingSession) {
+                    _ui.update { it.copy(banner = "La nuova chat si sta già avviando: attendi.") }
+                    _restoreDraft.tryEmit(text to attachments)
+                    return@launch
+                }
+                creatingSession = true
                 runCatching { c.createSession(trimmed.ifEmpty { "Chat da HermesChat" }.take(48)).also { row ->
                     _sessions.update { listOf(row) + it.filterNot { s -> s.id == row.id } }
                     // La selezione fatta sul picker nella chat nuova (chiave
@@ -1441,9 +1493,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 } }.onFailure { e ->
+                    creatingSession = false
                     _ui.update { it.copy(banner = "Creazione sessione fallita: ${errorText(e)}") }
+                    _restoreDraft.tryEmit(text to attachments)
                     return@launch
                 }.onSuccess { sid = it.id }
+                creatingSession = false
                 if (_ui.value.sessionId == null) {
                     // Solo se siamo ancora sulla chat vuota da cui è partito l'invio:
                     // se nel frattempo si è aperta un'altra sessione, _ui è sua e
@@ -1554,7 +1609,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun attachActiveRun(c: GatewayClient, sid: String, runId: String) {
         if (live[sid] != null) return // run già seguito da quest'app (locale o attaccato)
         val seed = _ui.value.chat.copy(
-            running = true, runId = runId,
+            running = true, runEnded = false, runId = runId,
             lastActivityTs = System.currentTimeMillis(),
             firstToken = false, runEventSeen = false,
         )
@@ -1710,7 +1765,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // File unico per riproduzione: niente race sul file fisso tra stop e nuova play.
                 f = File(ctx.cacheDir, "tts-${System.nanoTime()}.wav").also { it.writeBytes(wav) }
                 ttsFile = f
+                // Focus + attributi: senza, la lettura parla sopra la musica di
+                // un'altra app e non si ferma per una chiamata in arrivo.
+                runCatching {
+                    val am = getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
+                    val attrs = android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                    val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        .setAudioAttributes(attrs).build()
+                    if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) ttsFocusReq = req
+                }
                 mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
                     setDataSource(f!!.absolutePath)
                     // Il callback rilascia il PROPRIO MediaPlayer: releaseTts sul campo globale
                     // avrebbe rilasciato il player di una riproduzione successiva.
@@ -1732,6 +1805,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun releaseTts(mp: MediaPlayer, f: File) {
+        abandonTtsFocus()
         runCatching { mp.release() }
         if (player === mp) player = null
         if (ttsFile === f) {
@@ -1742,6 +1816,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopTts() {
+        abandonTtsFocus()
         ttsJob?.cancel()
         ttsJob = null
         runCatching { player?.takeIf { it.isPlaying }?.stop() }
@@ -1750,6 +1825,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         ttsFile?.delete()
         ttsFile = null
         _ttsPlaying.value = null
+    }
+
+    private fun abandonTtsFocus() {
+        val req = ttsFocusReq ?: return
+        ttsFocusReq = null
+        runCatching {
+            getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
+                .abandonAudioFocusRequest(req)
+        }
     }
 
     /** Trascrizione audio dettato (STT on-gateway) → flusso dictation per il composer. */

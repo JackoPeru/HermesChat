@@ -35,6 +35,7 @@ class GatewayClient(config: AppConfig) {
     // lasciavano connessioni idle e thread pool vivi per tutta la vita del processo.
     private val api: OkHttpClient = sharedApi
     private val stream: OkHttpClient = sharedStream
+    private val speech: OkHttpClient = sharedSpeech
 
     private fun url(path: String, query: Map<String, String> = emptyMap()) =
         root.toHttpUrl().newBuilder().apply {
@@ -525,7 +526,7 @@ class GatewayClient(config: AppConfig) {
     suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(urlRoot("v1/audio/speech"))
             .post("""{"input":${jsonString(text)},"lang":"it"}""".toRequestBody(JSON))).build()
-        api.newCall(req).execute().use { resp ->
+        speech.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw GatewayException(resp.code, errorText(resp))
             resp.body?.bytes() ?: ByteArray(0)
         }
@@ -596,6 +597,17 @@ class GatewayClient(config: AppConfig) {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
+                // Upload reali (trascrizioni WAV, base64 di progetto): senza writeTimeout
+                // il default OkHttp (10 s) li ammazza su rete mobile.
+                .writeTimeout(120, TimeUnit.SECONDS)
+                .build()
+        }
+        private val sharedSpeech: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                // TTS locale: la sintesi di una risposta lunga può superare i 45 s
+                // dell'api client; qui l'attesa è legittima, non un bug.
+                .readTimeout(180, TimeUnit.SECONDS)
                 .build()
         }
         private val sharedStream: OkHttpClient by lazy {

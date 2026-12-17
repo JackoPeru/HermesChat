@@ -249,7 +249,11 @@ fun MainScaffold(app: HermesChatApp) {
                     onPin = { id -> sessions.firstOrNull { it.id == id }?.let { vm.updateSession(it.id, pinned = !it.pinned) } },
                     onExport = { id ->
                         val r = sessions.firstOrNull { it.id == id } ?: return@DrawerContent
-                        scope.launch { vm.exportText(id)?.let { shareText(ctx, r.title ?: id, it) } }
+                        scope.launch {
+                            val t = vm.exportText(id)
+                            if (t == null) vm.banner("Esportazione fallita: sessione non raggiungibile.")
+                            else shareText(ctx, r.title ?: id, t)
+                        }
                     },
                 )
             },
@@ -741,9 +745,27 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     var modelSheet by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
+    var lastBannerText by remember { mutableStateOf<String?>(null) }
+    // La X nasconde IL banner mostrato, non tutti i successivi: senza reset,
+    // un errore chiudeva la striscia per tutta la sessione (molti errori live
+    // sono solo il banner, non passano dal pannello).
+    LaunchedEffect(ui.banner) {
+        val b = ui.banner
+        if (b != null && b != lastBannerText) { bannerVisible = true; lastBannerText = b }
+    }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
     var viewerImage by remember { mutableStateOf<String?>(null) }
     val attachments = remember { mutableStateListOf<String>() }
+    // Invio fallito prima della partenza: il VM rimanda indietro la bozza.
+    // Solo se il composer è ancora vuoto: non calpestiamo testo appena scritto.
+    LaunchedEffect(Unit) {
+        vm.restoreDraft.collect { (t, a) ->
+            if (input.isEmpty() && attachments.isEmpty() && (t.isNotEmpty() || a.isNotEmpty())) {
+                input = t
+                attachments.addAll(a)
+            }
+        }
+    }
     var recording by remember { mutableStateOf(false) }
     val recorder = remember { WavRecorder() }
     // Microfono avviato e composer distrutto (navigazione/rotazione): non lasciare
@@ -756,8 +778,12 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     // Delta tastiera per gli elementi ancora sotto la tastiera (lista, menu "/")
     // e il FAB: la finestra edge-to-edge non si ridimensiona, e la navbar è già
     // scontata dal padding systemBars — si paga la differenza, una volta sola.
-    val imeExtra = androidx.compose.foundation.layout.WindowInsets.ime
-        .getBottom(androidx.compose.ui.platform.LocalDensity.current).dp
+    val imeExtra = (
+        androidx.compose.foundation.layout.WindowInsets.ime
+            .getBottom(androidx.compose.ui.platform.LocalDensity.current) -
+            androidx.compose.foundation.layout.WindowInsets.systemBars
+                .getBottom(androidx.compose.ui.platform.LocalDensity.current)
+        ).coerceAtLeast(0).dp
     val glass = rememberLayerBackdrop()
 
     // "Modifica" da un messaggio e dettatura: arrivano al composer qui.
@@ -780,6 +806,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         micPermission.value = ok
         if (ok && !recording) {
+            vm.stopTts() // Hermes non deve trascrivere da solo la propria lettura
             if (runCatching { recorder.start() }.getOrDefault(false)) recording = true
             else android.widget.Toast.makeText(ctx, "Microfono non disponibile.", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -890,7 +917,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     // inventata: esiste solo con i frame subagent.* / la tabella del run.
                     item(key = "subagents") { SubagentPanel(ui.chat.subagents) }
                     items(ui.chat.items.asReversed(), key = { it.id }) { msg ->
-                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it }, onFollowup = { vm.send(it) }, onSend = { vm.send(it) })
+                        MessageView(msg, ttsActive = ttsActive, onSpeak = { vm.speak(it.id, it.text) }, onMenu = { msgMenu = msg }, onImage = { viewerImage = it }, onFollowup = { if (!ui.chat.running) vm.send(it) }, onSend = { if (!ui.chat.running) vm.send(it) })
                     }
                 }
             }
@@ -1098,6 +1125,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     if (!micPermission.value) {
                         askMic.launch(android.Manifest.permission.RECORD_AUDIO)
                     } else if (!recording) {
+                        vm.stopTts() // Hermes non deve trascrivere da solo la propria lettura
                         if (runCatching { recorder.start() }.getOrDefault(false)) recording = true
                         else android.widget.Toast.makeText(ctx, "Microfono non disponibile.", android.widget.Toast.LENGTH_SHORT).show()
                     } else {
@@ -1426,12 +1454,21 @@ private fun RenameDialog(target: SessionRow?, onDismiss: () -> Unit, onConfirm: 
 
 /** Condivisione/testo (chat intera o singolo messaggio) via intent nativo. */
 private fun shareText(ctx: Context, title: String, text: String) {
+    // EXTRA_TEXT viaggia nel Binder (transazione ~512 KB): un transcript lungo
+    // fa TransactionTooLargeException. Si taglia a ~100k caratteri dichiarandolo.
+    val capped = if (text.length > 100_000)
+        text.take(100_000) + "\n\n\u26a0 Testo interrotto a 100.000 caratteri (limite di Android per la condivisione)."
+    else text
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, title)
-        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_TEXT, capped)
     }
-    ctx.startActivity(Intent.createChooser(intent, "Condividi"))
+    runCatching { ctx.startActivity(Intent.createChooser(intent, "Condividi")) }
+        .onFailure {
+            android.widget.Toast.makeText(ctx, "Nessuna app in grado di condividere il testo.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
 }
 
 /**

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -108,6 +109,21 @@ class ConfigStore(private val ctx: Context) {
         if (current.configured) return false
         save(base?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL, token.orEmpty())
         return true
+    }
+
+    // Nomi dei progetti locali già presentati al gateway (migrati o rifiutati):
+    // la migrazione è idempotente e non ri-riscrive banner ogni refresh.
+    // (KEY_MIGRATED è un'altra cosa: il flag one-shot booleano, non toccarlo.)
+    private val KEY_MIGRATED_NAMES = stringSetPreferencesKey("migrated_names_v1")
+
+    suspend fun migratedMarks(): Set<String> = runCatching {
+        ctx.chatStore.data.first()[KEY_MIGRATED_NAMES] ?: emptySet<String>()
+    }.getOrDefault(emptySet<String>())
+
+    suspend fun markMigrated(name: String) {
+        ctx.chatStore.edit {
+            it[KEY_MIGRATED_NAMES] = (it[KEY_MIGRATED_NAMES] ?: emptySet<String>()) + name
+        }
     }
 
     suspend fun save(rawBase: String, rawToken: String) {

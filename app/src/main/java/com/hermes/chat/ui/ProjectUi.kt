@@ -334,7 +334,21 @@ private fun mimeFor(name: String): String = when (name.substringAfterLast('.', "
 
 private suspend fun readAllBytes(ctx: android.content.Context, uri: Uri): ByteArray? =
     try {
-        ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        // LETTURA LIMITATA: readBytes() su un file da 200 MB porta il processo
+        // fuori heap prima ancora del controllo dimensione (che è solo base64).
+        // Ci fermiamo poco sopra il limite del gateway; il check a monte segnala.
+        ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            val out = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            var total = 0L
+            while (total <= MAX_FILE_BYTES) {
+                val n = ins.read(chunk)
+                if (n < 0) break
+                out.write(chunk, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
     } catch (_: Exception) {
         null
     }

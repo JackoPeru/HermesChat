@@ -93,15 +93,21 @@ object HubNotifier {
                 runCatching { client.markHubNoticeRead(n.id) }
                 continue
             }
-            post(context, n)
-            posted++
-            // Marcare subito = nessun doppione tra loop in-app e worker.
-            runCatching { client.markHubNoticeRead(n.id) }
+            // Solo ciò che è stato davvero postato diventa "letto": con le
+            // notifiche disattivate la notice verrebbe consumata invisibilmente
+            // per sempre. Se l'utente riattiva, le non-lette riappaiono (MAX_AGE_S).
+            if (post(context, n)) {
+                posted++
+                // Marcare subito = nessun doppione tra loop in-app e worker.
+                runCatching { client.markHubNoticeRead(n.id) }
+            }
         }
         return posted
     }
 
-    private fun post(context: Context, n: HubNotice) {
+    private fun post(context: Context, n: HubNotice): Boolean {
+        if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled())
+            return false
         ensureChannels(context)
         val pm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Tap: la rotazione è la regola pura noticeDeepLinkUri (Models.kt): le
@@ -130,7 +136,7 @@ object HubNotifier {
             .setAutoCancel(true)
             .setContentIntent(pending)
         if (n.severity.lowercase() in CRITICAL_SEVERITIES) nB.setPriority(NotificationCompat.PRIORITY_HIGH)
-        pm.notify(n.id.hashCode(), nB.build())
+        return runCatching { pm.notify(n.id.hashCode(), nB.build()) }.isSuccess
     }
 }
 

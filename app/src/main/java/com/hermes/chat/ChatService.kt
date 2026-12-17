@@ -95,14 +95,18 @@ class ChatService : Service() {
          * diretta la chat completata (deep link hermeschat://session/<id>), non la home.
          */
         fun postDone(ctx: Context, title: String?, sessionId: String?) {
+            // Con le notifiche disattivate notify() è un buco silenzioso.
+            if (!androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
+            val tag = sessionId ?: "done"
             val n = NotificationCompat.Builder(ctx, CHANNEL_DONE)
                 .setSmallIcon(R.drawable.ic_mark)
                 .setContentTitle("Risposta completata")
                 .setContentText(title ?: "Apri HermesChat per leggerla")
                 .setAutoCancel(true)
-                .setContentIntent(openAppIntent(ctx, DONE_NOTIF_ID, sessionId))
+                // id per sessione: un "finito" di un'altra run non ne schiaccia uno vivo.
+                .setContentIntent(openAppIntent(ctx, tag.hashCode(), sessionId))
                 .build()
-            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(DONE_NOTIF_ID, n) }
+            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(tag.hashCode(), n) }
         }
 
         private fun openAppIntent(ctx: Context, requestCode: Int, sessionId: String?): PendingIntent {

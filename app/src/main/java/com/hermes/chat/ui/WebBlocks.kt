@@ -113,7 +113,9 @@ private fun SandboxWebView(pageHtml: String, onSend: (String) -> Unit, rawFallba
     // La WebView vive quanto il blocco: senza destroy() restano native window e
     // renderer GPU per ogni widget renderizzato nella sessione. Il bridge JS può
     // arrivare in ritardo (post già in coda): la guardia lo blocca dopo il release.
-    val released = remember(rememberKey) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // NON chiave rememberKey: la factory gira una volta per istanza WebView e il
+    // contenuto può cambiarle sopra in-place; la flag deve vivere con la vista.
+    val released = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val target = if (hPx > 0) hPx.coerceIn(MIN_H, MAX_H) else MIN_H
     AndroidView(
         modifier = Modifier

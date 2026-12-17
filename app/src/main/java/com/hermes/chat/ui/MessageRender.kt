@@ -334,7 +334,9 @@ private fun SourcesBlock(sources: List<SourceRef>) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.clickable { uriHandler.openUri(s.url) },
+                    modifier = Modifier.clickable {
+                        runCatching { uriHandler.openUri(s.url) }
+                    },
                 ) {
                     Row(
                         Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

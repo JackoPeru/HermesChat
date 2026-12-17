@@ -194,6 +194,55 @@ class StreamReducerTest {
     }
 
     @Test
+    fun `new user message after run completed reopens the door for its reply`() {
+        // appendUser deve azzerare runEnded: la reply del nuovo turno non è una
+        // coda orfana. Con lo sporco lasciato da run.completed, un replay del
+        // backlog senza run.started perdeva la risposta del tutto.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "ciao", messageId = "m1"))
+        state = Reducer.apply(state, StreamEvent(type = "run.completed", runId = "r1"))
+        state = Reducer.appendUser(state, "e adesso?")
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "risposta", messageId = "m2"))
+        val a = state.items.first { it.role == "assistant" && it.id == "m2" }
+        assertEquals("risposta", a.text)
+    }
+
+    @Test
+    fun `tool completed closes the row of the SAME tool, not the last open one`() {
+        // delegate_task/call multipli: due tool in parallelo. Chiudere "l'ultima
+        // streaming" assestava B mentre A era ancora in esecuzione.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.started", toolName = "web_search", preview = "q"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.started", toolName = "terminal", preview = "ls"))
+        state = Reducer.apply(state, StreamEvent(type = "tool.completed", toolName = "web_search"))
+        val tools = state.items.filter { it.role == "tool" }
+        assertEquals(2, tools.size)
+        assertEquals("done", tools.first { it.text.startsWith("web_search") }.state)
+        assertEquals("streaming", tools.first { it.text.startsWith("terminal") }.state)
+    }
+
+    @Test
+    fun `re-applied subagent events do not swap rows every pass`() {
+        // Il poll di continuazione ri-applica gli eventi ogni 4 s: una riga
+        // estromessa dal cap non deve rientrare scambiandone un'altra ogni giro.
+        fun ev(i: Int) = requireNotNull(parseSseData(
+            """{"event":"subagent.spawn_requested","run_id":"r1","goal":"g$i",""" +
+            """"subagent_id":"s$i","task_index":${i - 1},"task_count":13}""",
+        ))
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        for (i in 1..13) state = Reducer.apply(state, ev(i))
+        assertEquals(12, state.subagents.size)
+        val snapshot = state.subagents.map { it.key }
+        // secondo passaggio identico (stessi 13 frame): la selezione NON cambia.
+        for (i in 1..13) state = Reducer.apply(state, ev(i))
+        assertEquals(snapshot, state.subagents.map { it.key })
+    }
+
+    @Test
     fun `reasoning with known id and no started frame still lands on the run`() {
         // Replay del backlog: parte DOPO message.started. Il reasoning deve creare
         // l'appoggio (id noto, run viva) invece di sparire.

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -115,15 +116,20 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
 
     suspend fun saveConfig(base: String, token: String) {
         val oldBase = configStore.load().baseUrl
-        // La cache messaggi appartiene al gateway vecchio: cambiato host, è spazzatura.
-        if (oldBase.trimEnd('/') != base.trim().trimEnd('/')) cacheStore.clearAll()
         try {
             configStore.save(base, token)
         } catch (e: IllegalArgumentException) {
+            // URL malformato: la cache del gateway attuale NON si tocca.
             throw e
         } catch (e: Exception) {
             // DataStore può lanciare IOException: per la UI è un errore di salvataggio, non un crash.
             throw IllegalArgumentException("Salvataggio configurazione fallito: ${e.message}")
+        }
+        // La cache messaggi appartiene al gateway vecchio: cambiato host, è spazzatura.
+        // Dopo il save riuscito (un URL con typo non deve distruggere la cache buona)
+        // e su IO: clearAll fa deleteRecursively su centinaia di file, sulla Main era jank.
+        if (oldBase.trimEnd('/') != base.trim().trimEnd('/')) {
+            withContext(kotlinx.coroutines.Dispatchers.IO) { cacheStore.clearAll() }
         }
         refreshRuntime()
     }

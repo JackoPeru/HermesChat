@@ -138,6 +138,9 @@ fun ModelPickerSheet(
                 }
                 if (ms.isEmpty()) emptyList() else listOf(FlatRow(p, null)) + ms.map { FlatRow(p, it) }
             }
+            // Stessa stringa modello sotto due provider (o duplicata): la chiave
+            // della lista è provider/model, i duplici fanno crashare la riga.
+            .distinctBy { it.provider.slug + "/" + (it.model ?: "#h") }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

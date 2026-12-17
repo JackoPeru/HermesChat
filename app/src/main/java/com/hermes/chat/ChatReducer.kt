@@ -70,6 +70,10 @@ data class ChatUiState(
     /** Figli di delegate_task del run corrente (eventi subagent.*): il pannello
      * "Subagent / Coda" identico al desktop. Si azzera a fine turno. */
     val subagents: List<SubagentRow> = emptyList(),
+    // Chiavi figlie estromesse dal cap: un replay (il poll di continuazione
+    // ri-applica gli eventi ogni 4 s) non deve reinserirle scambiando un'altra
+    // riga ogni giro.
+    val subagentEvicted: Set<String> = emptySet(),
 )
 
 /**
@@ -257,7 +261,7 @@ object Reducer {
             items = state.items + UiMsg(
                 id = "local-user-${state.items.size}", role = "user", text = text, attachments = attachments,
             ),
-            error = null, running = true,
+            error = null, running = true, runEnded = false,
             lastActivityTs = System.currentTimeMillis(), firstToken = false,
         )
 
@@ -290,6 +294,7 @@ object Reducer {
             // riapplica ciò che è ancora nel backlog, con le guardie di stato).
             phase = null, phaseTs = 0L, promptTokensApprox = null, activeTool = null, reasoningSeen = false,
             subagents = if (ev.runId != null && ev.runId == state.runId) state.subagents else emptyList(),
+            subagentEvicted = if (ev.runId != null && ev.runId == state.runId) state.subagentEvicted else emptySet(),
         )
 
         // La fase vera sul filo: durante il prefill l'SSE è muto per progetto, il client
@@ -399,7 +404,7 @@ object Reducer {
         // ignorato: la status line sarebbe rimasta appesa al nome del tool).
         "tool.completed" -> state.copy(
             activeTool = null,
-            items = closeOpenToolRow(state.items, "done"),
+            items = closeOpenToolRow(state.items, "done", ev.toolName),
         )
 
         "tool.progress" -> {
@@ -427,7 +432,7 @@ object Reducer {
             }
         }
 
-        "tool.failed" -> state.copy(activeTool = null, items = closeOpenToolRow(state.items, "failed"))
+        "tool.failed" -> state.copy(activeTool = null, items = closeOpenToolRow(state.items, "failed", ev.toolName))
 
         // ------------------------------------------------------- subagent.* --
         // Ciclo di vita dei figli di delegate_task (gateway ≥ subagent-spawn-forward
@@ -564,8 +569,16 @@ object Reducer {
             // A cap: si sostituisce una riga già conclusa, non si scarta il nuovo
             // figlio. Scartarlo rendeva hasPendingSubagents falso anche con figli
             // ancora running: banner spento e ripresa dell'agente mai attaccata.
+            if (key in state.subagentEvicted) return state // replay: già valutata ed estromessa
             val evict = state.subagents.indexOfLast { !isPendingSubagent(it) }
-            if (evict >= 0) state.subagents.toMutableList().also { it[evict] = row } else state.subagents
+            if (evict >= 0) {
+                val dropped = state.subagents[evict].key
+                return state.copy(
+                    subagents = state.subagents.toMutableList().also { it[evict] = row },
+                    subagentEvicted = state.subagentEvicted + dropped,
+                )
+            }
+            return state
         } else {
             state.subagents + row
         }
@@ -575,8 +588,14 @@ object Reducer {
     /** Chiude la riga tool ancora aperta (l'ultima con state=streaming), non
      *  "l'ultimo item in assoluto": dopo tool.started il modello può riprendere a
      *  emettere testo e l'evento di fine tool arriverebbe su una riga assistant. */
-    private fun closeOpenToolRow(items: List<UiMsg>, newState: String): List<UiMsg> {
-        val idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
+    private fun closeOpenToolRow(items: List<UiMsg>, newState: String, toolName: String? = null): List<UiMsg> {
+        // Con tool paralleli (call multiple, delegate) "l'ultima streaming" può
+        // essere di UN ALTRO tool: prima match per nome (la riga è creata con
+        // "nome · preview"), poi fallback all'ultima aperta.
+        var idx = if (!toolName.isNullOrBlank())
+            items.indexOfLast { it.role == "tool" && it.state == "streaming" && it.text.startsWith(toolName) }
+        else -1
+        if (idx < 0) idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
         if (idx < 0) return items
         val updated = items.toMutableList()
         updated[idx] = updated[idx].copy(state = newState)

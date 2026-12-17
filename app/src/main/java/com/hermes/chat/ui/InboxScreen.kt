@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,7 +78,14 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
 
     val refresh = {
         scope.launch {
-            val c = client ?: return@launch
+            val c = client ?: run {
+                // Se non c'è client (token/vuoto) lo spinner non deve girare in eterno.
+                if (jobs.isEmpty() && notices.isEmpty()) {
+                    loading = false
+                    error = "Nessun gateway configurato per questo bot."
+                }
+                return@launch
+            }
             loading = true
             val jobsR = runCatching { c.listJobs() }
             val noticesR = runCatching { c.hubNoticeHistory() }
@@ -142,10 +150,13 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
             item {
                 SectionHeader("Risultati", "avvisi e report dei cron — il tap apre la sessione")
             }
-            if (notices.isEmpty()) {
+            if (notices.isEmpty() && loading) {
+                item { HintRow("Caricamento…") }
+            }
+            if (notices.isEmpty() && !loading) {
                 item { HintRow("Nessun risultato. I job con recap hub pubblicano qui i loro avvisi.") }
             }
-            items(notices, key = { "not_" + it.id }) { n ->
+            itemsIndexed(notices, key = { i, n -> "not_" + n.id.ifBlank { "k$i" } }) { _, n ->
                 val sid = n.payload?.session_id
                 NoticeCard(
                     notice = n,
@@ -324,6 +335,12 @@ private fun fmtIso(s: String?): String? {
         val o = java.time.OffsetDateTime.parse(s)
         java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ROOT).format(o)
     } catch (_: Exception) {
-        null
+        try {
+            // Formatto naive (senza offset): il locale lo tratta come ora locale.
+            val t = java.time.LocalDateTime.parse(s)
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ROOT).format(t)
+        } catch (_: Exception) {
+            null
+        }
     }
 }

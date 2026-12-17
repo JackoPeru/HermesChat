@@ -132,6 +132,16 @@ class MarkdownTest {
     }
 
     @Test
+    fun `apostrophe inside a url does not swallow the link`() {
+        // Regressione del parser parentesi-bilanciate: l'apostrofo nel mezzo di
+        // una parola (L'Aquila, dell'oggetto) NON apre una quota.
+        val spans = parseInline("[L](https://it.wikipedia.org/wiki/L'Aquila) fine")
+        val link = spans.firstOrNull { it.styles.contains(SpanStyle.LINK) }
+        check(link != null) { "link perso: $spans" }
+        assertEquals("https://it.wikipedia.org/wiki/L'Aquila", link.link)
+    }
+
+    @Test
     fun `escaped pipe stays inside the table cell`() {
         val blocks = parseMarkdown("| cmd | out |\n|---|---|\n| a \\| b | ok |")
         val table = blocks.filterIsInstance<Blk.Table>().first()

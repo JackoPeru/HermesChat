@@ -183,7 +183,26 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                                 context, android.Manifest.permission.POST_NOTIFICATIONS,
                             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
                         ) {
-                            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            // Da API 34, dopo due rifiuti il sistema riapre il dialog in
+                            // silenzio: dopo, l'unico posto utile sono le impostazioni app.
+                            val act = context as? android.app.Activity
+                            val askAgain = android.os.Build.VERSION.SDK_INT < 34 ||
+                                (act != null && androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                                    act, android.Manifest.permission.POST_NOTIFICATIONS))
+                            if (askAgain) {
+                                notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                                        ).putExtra(
+                                            android.provider.Settings.EXTRA_APP_PACKAGE,
+                                            context.packageName,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                     SwitchRow(

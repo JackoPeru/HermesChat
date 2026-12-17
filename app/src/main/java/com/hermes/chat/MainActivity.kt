@@ -157,7 +157,14 @@ private fun Root(app: HermesChatApp) {
 
 @Composable
 fun SetupScreen(app: HermesChatApp) {
+    // "Disconnetti" non deve far perdere l'host configurato: il campo si apre
+    // con l'URL già salvato, non con il default.
     var base by remember { mutableStateOf(DEFAULT_BASE_URL) }
+    LaunchedEffect(Unit) {
+        runCatching { app.configStore.load() }.getOrNull()?.let { cfg ->
+            if (cfg.baseUrl.isNotBlank()) base = cfg.baseUrl
+        }
+    }
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
