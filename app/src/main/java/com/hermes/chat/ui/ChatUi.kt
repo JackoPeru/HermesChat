@@ -362,16 +362,14 @@ private fun DrawerContent(
                 )
                 Spacer(Modifier.height(10.dp))
             }
-            // Navigazione in ALTO del drawer (come l'app ChatGPT): 2x2 compatta,
-            // una riga di icona+label, senza sottotitoli. Le chat restano libere.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NavTile(Modifier.weight(1f), Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
-                NavTile(Modifier.weight(1f), Icons.Default.History, "Attività", 0, onActivity)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NavTile(Modifier.weight(1f), Icons.Default.Usb, "Link", 0, onLink)
-            }
+            // Navigazione in ALTO del drawer: lista verticale stile sidebar ChatGPT.
+            // Righe piene su fondo trasparente: nessuna tile riempita, nessuna
+            // cornice. L'aria la dà la riga (44dp), non un contenitore.
+            NavRow(Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
+            Spacer(Modifier.height(2.dp))
+            NavRow(Icons.Default.History, "Attività", 0, onActivity)
+            Spacer(Modifier.height(2.dp))
+            NavRow(Icons.Default.Usb, "Link", 0, onLink)
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
@@ -1447,37 +1445,40 @@ private fun ResearchChip(on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Tile di navigazione del drawer (in alto, stile ChatGPT): icona + label + badge. */
+/**
+ * Riga di navigazione del drawer, stile sidebar ChatGPT: riga piena su fondo
+ * trasparente (nessun "canvas" disegnato), icona 20dp ben leggibile, label come
+ * "Nuova chat". Il feedback è solo il ripple alla pressione. Il badge è la pillola
+ * errore già usata da "Assistente", non un secondo contenitore.
+ */
 @Composable
-private fun NavTile(
-    modifier: Modifier,
+private fun NavRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     badge: Int,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(15.dp))
-            Spacer(Modifier.width(7.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (badge > 0) {
-                Spacer(Modifier.width(5.dp))
-                Box(
-                    Modifier.clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text("$badge", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onError)
-                }
+        Icon(icon, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (badge > 0) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text("$badge", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onError)
             }
         }
     }
