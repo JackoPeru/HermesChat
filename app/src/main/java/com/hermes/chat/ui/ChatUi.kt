@@ -748,9 +748,20 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val recorder = remember { WavRecorder() }
     // Microfono avviato e composer distrutto (navigazione/rotazione): non lasciare
     // l'AudioRecord attivo.
-    DisposableEffect(Unit) { onDispose { if (recording) runCatching { recorder.stop() }; recording = false } }
+    // cancel(): stop+release senza costruire il WAV (che verrebbe scartato) e
+    // senza join(500) sulla Main durante lo smontaggio della composizione.
+    DisposableEffect(Unit) { onDispose { if (recording) runCatching { recorder.cancel() }; recording = false } }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    // Delta tastiera per gli elementi ancora sotto la tastiera (lista, menu "/")
+    // e il FAB: la finestra edge-to-edge non si ridimensiona, e la navbar è già
+    // scontata dal padding systemBars — si paga la differenza, una volta sola.
+    val imeExtra = (
+        androidx.compose.foundation.layout.WindowInsets.ime
+            .getBottom(androidx.compose.ui.platform.LocalDensity.current) -
+            androidx.compose.foundation.layout.WindowInsets.systemBars
+                .getBottom(androidx.compose.ui.platform.LocalDensity.current)
+        ).coerceAtLeast(0).dp
     val glass = rememberLayerBackdrop()
 
     // "Modifica" da un messaggio e dettatura: arrivano al composer qui.
@@ -772,11 +783,22 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         micPermission.value = ok
-        if (ok && !recording) runCatching { recorder.start(); recording = true }
+        if (ok && !recording) {
+            if (runCatching { recorder.start() }.getOrDefault(false)) recording = true
+            else android.widget.Toast.makeText(ctx, "Microfono non disponibile.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            compressImageToDataUrl(ctx, uri)?.let { if (attachments.size < 4) attachments.add(it) }
+            // Tetto PRIMA di decodificare: il 5° allegato non paga lavoro buttato,
+            // e un'immagine illeggibile non resta muta.
+            if (attachments.size >= 4) {
+                android.widget.Toast.makeText(ctx, "Massimo 4 allegati per messaggio.", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val img = compressImageToDataUrl(ctx, uri)
+                if (img != null) attachments.add(img)
+                else android.widget.Toast.makeText(ctx, "Non riesco a leggere quell'immagine.", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -850,10 +872,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     // NON si ridimensiona (targetSdk 36); il composer si alza da solo
                     // con imePadding, la lista senza questo delta nasconde l'ultimo
                     // messaggio sotto tastiera+composer.
-                    contentPadding = PaddingValues(
-                        top = 62.dp,
-                        bottom = 98.dp + WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current).dp,
-                    ),
+                    contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp + imeExtra),
                 ) {
                     // Il canvas media vive anche DOPO la fine del turno: il job gira sul
                     // GPU manager e il file arriva in chat da solo (nessun LLM da
@@ -1009,7 +1028,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 96.dp)
+                        .padding(start = 14.dp, end = 14.dp, bottom = 96.dp + imeExtra)
                         .heightIn(max = 280.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xF2101014),
@@ -1055,7 +1074,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     color = Color(0xF2101014),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 100.dp)
+                        .padding(end = 16.dp, bottom = 100.dp + imeExtra)
                         .size(38.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1083,7 +1102,8 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     if (!micPermission.value) {
                         askMic.launch(android.Manifest.permission.RECORD_AUDIO)
                     } else if (!recording) {
-                        runCatching { recorder.start(); recording = true }
+                        if (runCatching { recorder.start() }.getOrDefault(false)) recording = true
+                        else android.widget.Toast.makeText(ctx, "Microfono non disponibile.", android.widget.Toast.LENGTH_SHORT).show()
                     } else {
                         recording = false
                         val wav = runCatching { recorder.stop() }.getOrNull()

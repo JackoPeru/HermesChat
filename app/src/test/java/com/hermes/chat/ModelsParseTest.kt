@@ -137,7 +137,6 @@ class ModelsParseTest {
         assertEquals("$2.00", d.providers[1].pricing["anthropic/claude-sonnet-5.5"]!!.input)
         // Campi nuovi/ignoti (plan_usage, limits) e capability senza "fast": defaults.
         assertEquals(false, d.providers[1].capabilities["anthropic/claude-sonnet-5.5"]!!.fast)
-        assertEquals(emptyList<String>(), d.providers[2].models.filter { false })
         assertEquals(listOf("a/b"), d.providers[2].models)
     }
 

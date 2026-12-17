@@ -166,7 +166,18 @@ fun ActivityScreen(vm: ChatViewModel, onBack: () -> Unit) {
         ) {
             if (runs.isNotEmpty() || extras.isNotEmpty()) {
                 item { SectionTitle("Run in corso", "apri una riga per agganciarti al suo flusso") }
-                itemsIndexed(runs, key = { i, r -> "srv_" + r.run_id.ifBlank { "sid-${r.session_id}-$i" } }) { _, r ->
+                itemsIndexed(
+                    runs,
+                    key = { i, r ->
+                        // run_id → sessione+timestamp: chiavi STABILI tra un refresh e
+                        // l'altro (l'indice posizionale ricreava le righe a ogni poll).
+                        "srv_" + r.run_id.ifBlank {
+                            r.session_id.ifBlank {
+                                if (r.created_at > 0.0) "c${r.created_at}" else "i$i"
+                            }
+                        }
+                    },
+                ) { _, r ->
                     RunRow(
                         row = r,
                         now = now,

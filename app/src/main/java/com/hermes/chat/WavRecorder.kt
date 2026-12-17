@@ -14,6 +14,8 @@ class WavRecorder(private val sampleRate: Int = 16_000) {
     private val buffer = ByteArrayOutputStream()
 
     fun start(): Boolean = runCatching {
+        // Nessuna registrazione precedente deve restare appesa (native + thread).
+        cancel()
         val min = android.media.AudioRecord.getMinBufferSize(
             sampleRate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
         )
@@ -22,9 +24,17 @@ class WavRecorder(private val sampleRate: Int = 16_000) {
             sampleRate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
             maxOf(min, 3200),
         )
-        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) return false
+        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+            runCatching { rec.release() } // microfono occupato: la istanza va comunque liberata
+            return false
+        }
         buffer.reset()
-        rec.startRecording()
+        try {
+            rec.startRecording()
+        } catch (e: Exception) {
+            runCatching { rec.release() }
+            throw e
+        }
         record = rec
         thread = Thread {
             val chunk = ShortArray(512)

@@ -58,8 +58,12 @@ class MainActivity : ComponentActivity() {
         }
         handleDeepLink(app, intent)
         // Inbox hub (cron/bot → notifica): il worker copre l'app chiusa; il loop
-        // in-app del ViewModel copre l'app aperta. Idempotente (unique KEEP).
-        HubNotifier.schedule(this)
+        // in-app del ViewModel copre l'app aperta. Rispetta il toggle: una schedule
+        // incondizionata riaccende (KEEP) un poll che l'utente aveva spento.
+        lifecycleScope.launch {
+            if (app.configStore.loadSettings().hubNotices) HubNotifier.schedule(this@MainActivity)
+            else HubNotifier.cancel(this@MainActivity)
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -209,9 +213,10 @@ fun SetupScreen(app: HermesChatApp) {
                             } else {
                                 // Una riga basta a validare il token: maxTotal=1 non
                                 // segue i cursori (listSessions paginerebbe fino a 500).
+                                // fold, non onFailure+getOrNull: il messaggio costruito
+                                // nella onFailure veniva SCARTATO e l'utente non vedeva nulla.
                                 runCatching { client.listSessions(limit = 1, maxTotal = 1) }
-                                    .onFailure { e -> "Connessione OK ma token rifiutato: ${errorText(e)}" }
-                                    .getOrNull()?.let { "OK" }
+                                    .fold(onSuccess = { "OK" }, onFailure = { e -> "Connessione OK ma token rifiutato: ${errorText(e)}" })
                             }
                         } catch (e: IllegalArgumentException) {
                             e.message ?: "URL non valido"
@@ -219,7 +224,13 @@ fun SetupScreen(app: HermesChatApp) {
                             errorText(e)
                         }
                         if (status == "OK") {
-                            app.saveConfig(base, token) // salva e passa alla chat
+                            // saveConfig rilancia IllegalArgumentException su URL malformato:
+                            // anche qui, fuori dal try sopra,would far morire il processo.
+                            try {
+                                app.saveConfig(base, token) // salva e passa alla chat
+                            } catch (e: IllegalArgumentException) {
+                                status = e.message ?: "Salvataggio configurazione fallito."
+                            }
                         }
                         busy = false
                     }

@@ -60,9 +60,9 @@ class LinkClient(
     @Volatile private var ws: WebSocket? = null
     @Volatile private var handler: Handler? = null
     // La chiusura può arrivare da più vie (closeCleanly/revoke + onClosed di
-    // OkHttp): la sessione deve essere dichiarata terminata UNA sola volta, o
-    // l'handler vede un secondo onSessionEnded con reason fuorviante.
-    @Volatile private var ended = false
+    // OkHttp, heartbeat su Main): check-then-set su un @Volatile non basta, due
+    // thread possono vederlo false insieme. CAS = una sola transizione vera.
+    private val ended = java.util.concurrent.atomic.AtomicBoolean(false)
     private var hbJob: Job? = null
     private val seq = AtomicLong(-1)
     private val lastInboundMs = AtomicLong(0)
@@ -80,7 +80,10 @@ class LinkClient(
      * ChatViewModel).
      */
     private fun dispatchUi(block: (Handler) -> Unit) {
-        scope.launch(Dispatchers.Main.immediate) { handler?.let(block) }
+        // Main SENZA .immediate: da un thread OkHttp finisce in coda comunque, ma
+        // se il chiamante è già sulla Main (es. heartbeat → endSession) l'immediate
+        // eseguirebbe inline, anticipando i frame già in coda. La coda è l'ordine.
+        scope.launch(Dispatchers.Main) { handler?.let(block) }
     }
 
     fun isConnected(): Boolean = ws != null
@@ -96,7 +99,7 @@ class LinkClient(
         this.handler = handler
         this.boundDid = did
         closedLocally = false
-        ended = false
+        ended.set(false)
         val httpUrl = gatewayBaseUrl.trim().ensureTrailingSlash()
             .toHttpUrl() // fail-fast su URL malformato: IllegalArgumentException del wrapper OkHttp
             .newBuilder()
@@ -276,8 +279,7 @@ class LinkClient(
     }
 
     private fun endSession(code: HlkErrorCode, reason: String?) {
-        if (ended) return
-        ended = true
+        if (!ended.compareAndSet(false, true)) return
         hbJob?.cancel()
         hbJob = null
         ws = null

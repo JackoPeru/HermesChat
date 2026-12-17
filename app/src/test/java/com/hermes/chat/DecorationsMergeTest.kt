@@ -22,6 +22,22 @@ class DecorationsMergeTest {
     private fun seeded(vararg pairs: Pair<Long, Pair<String, String>>) = Reducer.seeded(rows(*pairs))
 
     @Test
+    fun `same text twice, a decoration appears on exactly one row`() {
+        // "Una decorazione esiste una sola volta" (ChatReducer.kt:201). Due righe
+        // con lo STESSO testo (retry, PONG, recap ripetuti) senza il set `used`
+        // prenderebbero la card del report due volte.
+        val streamed = ChatUiState(items = listOf(
+            UiMsg(id = "local-a", role = "assistant", text = "PONG"),
+            UiMsg(id = "local-b", role = "assistant", text = "PONG", docs = listOf(doc("local-b"))),
+        ))
+        val merged = Reducer.mergeDecorations(
+            seeded(1L to ("assistant" to "PONG"), 2L to ("assistant" to "PONG")),
+            streamed,
+        )
+        assertEquals(1, merged.items.sumOf { it.docs.size })
+    }
+
+    @Test
     fun `sse doc survives the server resync`() {
         val streamed = ChatUiState(items = listOf(
             UiMsg(id = "local-user-0", role = "user", text = "fammi una ricerca"),

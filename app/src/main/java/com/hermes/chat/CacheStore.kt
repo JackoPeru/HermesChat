@@ -60,6 +60,11 @@ class CacheStore(private val root: File) {
         val dir = cacheDir()
         var removed = 0
         val files = dir.listFiles()?.filter { it.isFile } ?: return@runCatching 0
+        // Residui di scritture interrotte (processo ucciso tra write e move): un
+        // .part più vecchio di qualche minuto non sarà mai pubblicato.
+        for (orphan in files) {
+            if (".part-" in orphan.name && nowMs - orphan.lastModified() > 10 * 60_000L) orphan.delete()
+        }
         for (f in files) {
             // Età: le cache che possono essere riscritte da zero (la lista, i messaggi,
             // le selezioni modello). assistant_reads.json è FUORI: è un file minuscolo
@@ -85,11 +90,14 @@ class CacheStore(private val root: File) {
      *  e perdere selezioni modello e watermark "non letti" sarebbe muta). */
     private fun writeAtomic(f: java.io.File, text: String) {
         f.parentFile?.mkdirs()
-        val tmp = java.io.File(f.parentFile, f.name + ".part")
+        // Nome tmp UNICO: due save in concorrenza sulla stessa chiave non scrivono
+        // sullo stesso file temporaneo (i chiamanti sono su Dispatchers.IO, più thread).
+        val tmp = java.io.File(f.parentFile, f.name + ".part-" + System.nanoTime())
         tmp.writeText(text)
         java.nio.file.Files.move(
             tmp.toPath(), f.toPath(),
             java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
         )
     }
 
@@ -159,8 +167,7 @@ class CacheStore(private val root: File) {
     fun saveReadMark(sessionId: String, mark: ReadMark) = runCatching {
         val rows = loadReadMarks().toMutableMap()
         rows[sessionId] = mark
-        readMarksFile().parentFile?.mkdirs()
-        readMarksFile().writeText(
+        writeAtomic(readMarksFile(),
             ApiJson.json.encodeToString(
                 CachedReadMarks.serializer(),
                 CachedReadMarks(System.currentTimeMillis(), rows),

@@ -43,8 +43,11 @@ object HubNotifier {
     private const val WORK_NAME = "hub-inbox-poll"
     private val CRITICAL_SEVERITIES = setOf("error", "critical", "warning")
 
-    /** Retrodata: più vecchio di così è rumore di fondo, si marca letto in silenzio. */
-    private const val MAX_AGE_MS = 48L * 3600_000L
+    /** Retrodata: più vecchio di così è rumore di fondo, si marca letto in silenzio.
+     *  createdAt è epoch SECONDS (le notice del hub arrivano così, vedi InboxScreen):
+     *  confrontare con ora-in-millis rendeva il test sempre vero = nessun avviso
+     *     sarebbe mai arrivato. */
+    private const val MAX_AGE_S = 48 * 3600.0
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -82,10 +85,10 @@ object HubNotifier {
      */
     suspend fun pollAndNotify(context: Context, client: GatewayClient): Int {
         val items = runCatching { client.hubNotices() }.getOrNull() ?: return 0
-        val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis() / 1000.0
         var posted = 0
         for (n in items) {
-            if (now - n.createdAt > MAX_AGE_MS) {
+            if (now - n.createdAt > MAX_AGE_S) {
                 // Vecchio: si marca letto senza svegliare l'utente.
                 runCatching { client.markHubNoticeRead(n.id) }
                 continue

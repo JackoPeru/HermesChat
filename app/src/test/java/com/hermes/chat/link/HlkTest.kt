@@ -39,7 +39,6 @@ class HlkTest {
         )
         val decoded = Hlk.decode(Hlk.encode(env))
         assertEquals(env, decoded)
-        assertEquals(Hlk.VERSION, Hlk.VERSION) // sanity
     }
 
     @Test

@@ -36,7 +36,30 @@ class StreamReducerTest {
         val assistant = state.items.last { it.role == "assistant" }
         assertEquals("PONG", assistant.text)
         assertEquals("done", assistant.state)
+        assertEquals("id reale da message.started annidato", "msg_1332fbfd8d354e67b060de997ed7ea76", assistant.id)
         assertEquals("run_id catturato", "run_82eee5a8d154449e9e95031024919195", state.runId)
+    }
+
+    @Test
+    fun `duplicate message start without seq yields exactly one assistant row`() {
+        // Il canale /chat/stream non ha seq: l'unica difesa contro un replay è la
+        // guardia di dedup su message_id nel reducer. Senza, la LazyColumn vede
+        // due item con la stessa chiave e crasha.
+        var state = ChatUiState()
+        state = Reducer.apply(state, StreamEvent(type = "run.started", runId = "r1"))
+        repeat(2) { state = Reducer.apply(state, StreamEvent(type = "message.started", messageId = "m1")) }
+        state = Reducer.apply(state, StreamEvent(type = "assistant.delta", delta = "ciao", messageId = "m1"))
+        val assistants = state.items.filter { it.role == "assistant" }
+        assertEquals(1, assistants.size)
+        assertEquals("ciao", assistants.first().text)
+    }
+
+    @Test
+    fun `real message start with nested message id parses the id`() {
+        // Il gateway (catturato in stream_ping.sse) mette l'id in message.id, non
+        // in message_id: senza il fallback l'evento è un no-op sul traffico reale.
+        val ev = parseSseData("{\"type\":\"message.started\",\"message\":{\"id\":\"msg_nested_1\",\"role\":\"assistant\"},\"run_id\":\"r1\"}")
+        assertEquals("msg_nested_1", ev?.messageId)
     }
 
     @Test

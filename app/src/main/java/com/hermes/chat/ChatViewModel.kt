@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +135,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Stop di una run da la vista Attività (non per forza la chat aperta). */
     fun stopActivity(sid: String) {
-        val runId = live[sid]?.chat?.runId ?: return
+        val run = live[sid] ?: return
+        val runId = run.chat.runId
+        if (runId == null) {
+            // run.started non ancora arrivato: stesso fallback dello stop in chat,
+            // altrimenti da Attività il tap è un no-op silenzioso.
+            run.source?.cancel()
+            settleRun(run, null)
+            return
+        }
         val c = client() ?: return
         viewModelScope.launch {
             runCatching { c.stopRun(runId) }
@@ -390,15 +399,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // run attiva (mai azzerare/degradare stato per lo stesso runId), e riscrive
         // la lista solo se il set è cambiato riportando le decorazioni con
         // Reducer.mergeDecorations — mai un reseed cieco.
-        viewModelScope.launch {
-            while (true) {
-                delay(3_000)
-                val id = _botChatId.value ?: continue
-                if (_ui.value.sessionId != id) continue
-                if (_ui.value.chat.running || live.containsKey(id)) continue
-                syncOpenSession()
-            }
-        }
         // Badge non-letti della voce Assistente: quando la chat NON è aperta (e l'app
         // è in foreground) una GET /messages?limit=30 leggera conta le righe sopra il
         // watermark persistito. Finestra di 30: il badge non può salire oltre, e il
@@ -499,6 +499,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun settleRun(run: LiveRun, err: Throwable?) {
         val current = live[run.sid]
         if (current != null && current !== run) return
+        // Già assestata (es. stop locale followed by onClosed): una seconda passata
+        // sarebbe un doppio refresh + la notifica "completata" di una run fermata.
+        if (current == null && !run.chat.running) return
         run.watchdog?.cancel()
         run.watchdog = null
         run.source = null
@@ -1247,13 +1250,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (store.projectsMigrationDone()) return
         val (legacy, legacyMap) = withContext(Dispatchers.IO) { store.loadLegacyProjects() }
         if (legacy.isEmpty()) return
-        // Il flag si mette PRIMA di scrivere: una creazione a metà non deve poter
-        // duplicare i progetti al giro successivo.
-        store.markProjectsMigrationDone()
+        // Il flag si mette DOPO: scritto prima, un tentativo a rete giù bruciava la
+        // migrazione per sempre (i progetti locali sparivano e basta). I retry non
+        // duplicano: la creazione viene saltata se il titolo esiste già sul gateway.
         val c = client() ?: return
         val created = ArrayList<ProjectDto>()
         var failed = 0
         for (lp in legacy) {
+            if (_projects.value.any { it.title.equals(lp.name, ignoreCase = true) }) continue
             val p = runCatching { withContext(Dispatchers.IO) { c.createProject(lp.name, "", null) } }.getOrNull()
             if (p == null) { failed++; continue }
             created += p
@@ -1263,7 +1267,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (created.isNotEmpty()) setProjects(_projects.value + created)
-        if (failed > 0) _ui.update { it.copy(banner = "$failed progetti locali non migrati sul gateway.") }
+        if (failed > 0) {
+            _ui.update { it.copy(banner = "$failed progetti locali non migrati sul gateway.") }
+        } else {
+            store.markProjectsMigrationDone()
+        }
     }
 
     /** Crea un progetto sul gateway (titolo + istruzioni, colore opzionale). */
@@ -1645,17 +1653,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Lettura ad alta voce via /v1/audio/speech del gateway (Kokoro, it). */
+    private var ttsJob: kotlinx.coroutines.Job? = null
+
     fun speak(msgId: String, text: String) {
         if (_ttsPlaying.value == msgId) { stopTts(); return }
         stopTts()
         val c = client() ?: return
         val ctx = getApplication<Application>()
         _ttsPlaying.value = msgId
-        viewModelScope.launch {
+        ttsJob = viewModelScope.launch {
             var f: File? = null
             var mp: MediaPlayer? = null
             runCatching {
                 val wav = c.speechBytes(text)
+                // Se l'utente ha premuto stop durante il download, si muore qui:
+                // senza questa guardia parte audio con la UI che dice "fermo".
+                ensureActive()
                 // File unico per riproduzione: niente race sul file fisso tra stop e nuova play.
                 f = File(ctx.cacheDir, "tts-${System.nanoTime()}.wav").also { it.writeBytes(wav) }
                 ttsFile = f
@@ -1673,6 +1686,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // prepare()/start() può fallire dopo la creazione: player e file non vanno persi.
                 runCatching { mp?.release() }
                 f?.delete()
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 if (_ttsPlaying.value == msgId) _ttsPlaying.value = null
                 _ui.update { it.copy(banner = "Lettura non disponibile: ${errorText(e)}") }
             }
@@ -1690,6 +1704,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopTts() {
+        ttsJob?.cancel()
+        ttsJob = null
         runCatching { player?.takeIf { it.isPlaying }?.stop() }
         runCatching { player?.release() }
         player = null
@@ -1721,7 +1737,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // fallback lo Stop è un no-op silenzioso mentre la UI dice "in esecuzione".
             // Non c'è un id da POSTare: assestiamo localmente la nostra run viva.
             val sid = _ui.value.sessionId ?: return
-            live[sid]?.let { settleRun(it, null) }
+            // closeRun da sola non basta: senza cancel() l'SSE resta aperto e il
+            // server continua a emettere frame su una run che per l'utente è ferma.
+            live[sid]?.let { it.source?.cancel(); settleRun(it, null) }
             return
         }
         val c = client() ?: return

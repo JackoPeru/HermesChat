@@ -78,6 +78,7 @@ class GatewayClient(config: AppConfig) {
     suspend fun listSessions(limit: Int = 100, maxTotal: Int = 500): List<SessionRow> = withContext(Dispatchers.IO) {
         val perPage = limit.coerceIn(1, 200)
         val out = ArrayList<SessionRow>()
+        val seen = HashSet<String>()
         var offset = 0
         while (out.size < maxTotal) {
             val page = runCatching {
@@ -89,7 +90,9 @@ class GatewayClient(config: AppConfig) {
             }.getOrElse { if (out.isEmpty()) throw it else return@withContext out }
             // Il hub non ha un exclude_sources: le sessioni di servizio (cron, vuote)
             // si scartano qui. Il filtro è visibleInHistory() in Models.kt.
-            out += page.data.filter { it.visibleInHistory() }
+            // Dedup per id: una sessione creata/eliminata tra una pagina e l'altra
+            // ricade in due finestre; senza filtro la LazyColumn vede chiavi duplicate.
+            out += page.data.filter { it.id.isNotBlank() && seen.add(it.id) && it.visibleInHistory() }
             // Offset avanzato sulle righe GREZZE: il filtro locale non sposta la
             // finestra del server (altrimenti si ripete la stessa pagina).
             if (!page.has_more || page.data.isEmpty()) break
@@ -421,7 +424,7 @@ class GatewayClient(config: AppConfig) {
                     id = it.id,
                     title = it.title ?: "Avviso",
                     message = it.body ?: it.message ?: "",
-                    createdAt = it.created_at ?: System.currentTimeMillis().toDouble(),
+                    createdAt = it.created_at ?: (System.currentTimeMillis() / 1000.0), // epoch SECONDS, come il hub
                     // Payload flat del watcher cron: session_id + profile del run.
                     sessionId = it.payload?.session_id ?: "",
                     // Il profilo alimenta il deep link che seleziona il bot giusto
