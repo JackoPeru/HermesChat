@@ -1,11 +1,11 @@
 {
-  "versionCode": 168,
-  "versionName": "0.1.0-gh168",
-  "tagName": "hermeschat-168",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-168/HermesChat-168.apk",
+  "versionCode": 169,
+  "versionName": "0.1.0-gh169",
+  "tagName": "hermeschat-169",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-169/HermesChat-169.apk",
   "assetSize": 5295302,
-  "sha256": "3dd8b9b68e9692926241b096c0a5f40c9de3b70b9135b997940a1f5f88bb7b73",
-  "signature": "MEYCIQC6vDSZZc5kkDsBAx53BlRaLitnQFAzB2yGlVjEcF0togIhANSu1VbU1TJPOXxBxc4yyi86cHSOWQchFHC+4RtU1mcO",
-  "publishedAt": "2026-12-17T11:41:41Z",
-  "notes": ["merge: feature/drawer-nav-list (nav drawer a lista flat)", "feat(drawer): navigazione alta come lista flat stile sidebar ChatGPT — via la griglia 2x2 di tile riempite (NavTile), righe piene su fondo trasparente (NavRow): icone 20dp ben leggibili, label come Nuova chat, badge Inbox invariato"]
+  "sha256": "117acc54945b85f64a37937e6f60fe42f571f93e30407c1f14765a95809b3a8a",
+  "signature": "MEYCIQD+1qTACnqkAIhGdU68mCdTL/xiXXgAlFC1qqUM5Kz6AgIhAOubWos2yOxWitf/mdQEbiaqHS91mxNg/4Log4SjHXPf",
+  "publishedAt": "2026-12-17T11:54:49Z",
+  "notes": ["merge: feature/drawer-newchat-fab (Fab Nuova in fondo al drawer)", "feat(drawer): pill \"Nuova\" fluttuante in basso a destra sopra la lista chat — compatta (wrap-content, penna+testo), azione identica alla riga Nuova chat; contentPadding sotto la lista perché l'ultima riga non resti mai coperta"]
 }
