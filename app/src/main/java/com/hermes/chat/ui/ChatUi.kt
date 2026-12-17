@@ -105,6 +105,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -400,142 +401,152 @@ private fun DrawerContent(
             }
             Spacer(Modifier.height(12.dp))
         }
-        LazyColumn(Modifier.fillMaxSize().weight(1f)) {
-            if (projectFilter != null) {
-                // Vista progetto: testata per tornare alla lista.
-                item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSetProjectFilter(null) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(projects.firstOrNull { it.id == projectFilter }?.title ?: "Progetto",
-                            style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            } else {
-                // Progetti sopra le chat (come ChatGPT / Hermes desktop).
-                if (projects.isNotEmpty()) {
+        // La lista condivide lo spazio residuo con la pill "Nuova" fluttuante: il Box
+        // ancora la pill in basso a destra SOPRA la lista (e quindi sopra la riga
+        // Impostazioni, che sta sotto). contentPadding fa scrollare l'ultima riga fuori
+        // da sotto la pill, così non resta mai coperta a fine lista.
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomEnd) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 56.dp),
+            ) {
+                if (projectFilter != null) {
+                    // Vista progetto: testata per tornare alla lista.
                     item {
-                        Text("Progetti", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSetProjectFilter(null) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(projects.firstOrNull { it.id == projectFilter }?.title ?: "Progetto",
+                                style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    items(projects, key = { "proj_" + it.id }) { pr ->
-                        val count = projMap.values.count { it == pr.id }
+                } else {
+                    // Progetti sopra le chat (come ChatGPT / Hermes desktop).
+                    if (projects.isNotEmpty()) {
+                        item {
+                            Text("Progetti", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        }
+                        items(projects, key = { "proj_" + it.id }) { pr ->
+                            val count = projMap.values.count { it == pr.id }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .combinedClickable(
+                                        onClick = { onSetProjectFilter(pr.id) },
+                                        onLongClick = { projectMenu = pr },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Il colore è una scelta dell'utente sul gateway: se c'è,
+                                // è l'etichetta visiva del progetto; altrimenti tono neutro.
+                                Icon(Icons.Default.Folder, null, Modifier.size(16.dp),
+                                    tint = pr.color?.takeIf { it.isNotBlank() }
+                                        ?.let { parseHex(it) }
+                                        ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(10.dp))
+                                Text(pr.title, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false))
+                                if (count > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("$count", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    item {
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    onClick = { onSetProjectFilter(pr.id) },
-                                    onLongClick = { projectMenu = pr },
-                                )
+                                .clickable { newProjectDlg = true }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Il colore è una scelta dell'utente sul gateway: se c'è,
-                            // è l'etichetta visiva del progetto; altrimenti tono neutro.
-                            Icon(Icons.Default.Folder, null, Modifier.size(16.dp),
-                                tint = pr.color?.takeIf { it.isNotBlank() }
-                                    ?.let { parseHex(it) }
-                                    ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Default.Add, null, Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
-                            Text(pr.title, style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false))
-                            if (count > 0) {
-                                Spacer(Modifier.width(8.dp))
-                                Text("$count", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text("Nuovo progetto", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (scoped.isNotEmpty()) {
+                        item {
+                            Text("Chat", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
                 }
-                item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { newProjectDlg = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.Add, null, Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Nuovo progetto", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                if (scoped.isNotEmpty()) {
+                if (filtered.isEmpty() && query.isNotBlank()) {
                     item {
-                        Text("Chat", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
-                }
-            }
-            if (filtered.isEmpty() && query.isNotBlank()) {
-                item {
-                    Text(
-                        "Nessun risultato per \"$query\"",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                    )
-                }
-            }
-            groups.forEach { (label, rows) ->
-                item(key = "hdr-${rows.first().id}") {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                items(rows, key = { it.id }) { row ->
-                    val active = row.id == currentId
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) pal.drawerHover else Color.Transparent)
-                            .combinedClickable(onClick = { onSelect(row.id) }, onLongClick = { menuRow = row })
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (row.pinned) {
-                                Icon(Icons.Default.PushPin, null, Modifier.size(11.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(5.dp))
-                            }
-                            Text(
-                                row.title ?: row.id,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
                         Text(
-                            relativeTime(maxOf(row.last_active ?: row.started_at, row.started_at)),
-                            style = MaterialTheme.typography.labelSmall,
+                            "Nessun risultato per \"$query\"",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
                         )
                     }
                 }
+                groups.forEach { (label, rows) ->
+                    item(key = "hdr-${rows.first().id}") {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    items(rows, key = { it.id }) { row ->
+                        val active = row.id == currentId
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) pal.drawerHover else Color.Transparent)
+                                .combinedClickable(onClick = { onSelect(row.id) }, onLongClick = { menuRow = row })
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (row.pinned) {
+                                    Icon(Icons.Default.PushPin, null, Modifier.size(11.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(
+                                    row.title ?: row.id,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            Text(
+                                relativeTime(maxOf(row.last_active ?: row.started_at, row.started_at)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
+            NewChatFab(onNewChat)
         }
         // Impostazioni in fondo al drawer (come ChatGPT): la riga profilo apre le impostazioni.
         Row(
@@ -1530,6 +1541,35 @@ private fun AssistantDrawerEntry(unread: Int, active: Boolean, onClick: () -> Un
                 Text(badge, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onError)
             }
+        }
+    }
+}
+
+/**
+ * Pill "Nuova" fluttuante in fondo al drawer (Matteo, 2026-12-17): sempre visibile
+ * in basso a destra, sopra la lista e sopra la riga Impostazioni. Compatta per
+ * richiesta esplicita: wrap-content ben sotto metà larghezza del drawer, solo penna
+ * + "Nuova". Colore primario del tema con testo chiaro: è l'unica superficie piena
+ * del drawer, e resta tale — non è una card, non ha bordi. Azione identica alla
+ * riga "Nuova chat" in testa (che quindi resta: lui ha chiesto un ALTRO bottone).
+ */
+@Composable
+private fun NewChatFab(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(end = 14.dp, bottom = 14.dp)
+            .shadow(8.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Edit, null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(7.dp))
+            Text("Nuova", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
