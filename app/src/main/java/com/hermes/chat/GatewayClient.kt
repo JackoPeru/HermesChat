@@ -585,6 +585,19 @@ class GatewayClient(config: AppConfig) {
     companion object {
         private val JSON = "application/json".toMediaType()
 
+        private val sharedApi: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(45, TimeUnit.SECONDS)
+                .build()
+        }
+        private val sharedStream: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.SECONDS)
+                .build()
+        }
+
         /**
          * Parse di GET /v1/hub/bot_chat → {"session_id": "..."} (contratto discovery).
          * Forma vuota, id vuoto o corpo non-JSON (pagina di errore): null — mai un
