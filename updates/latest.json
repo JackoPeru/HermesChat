@@ -1,11 +1,11 @@
 {
-  "versionCode": 175,
-  "versionName": "0.1.0-gh175",
-  "tagName": "hermeschat-175",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-175/HermesChat-175.apk",
+  "versionCode": 176,
+  "versionName": "0.1.0-gh176",
+  "tagName": "hermeschat-176",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-176/HermesChat-176.apk",
   "assetSize": 5328070,
-  "sha256": "c0ab893d4580efb17f7a27d9288caa0b609326c828839b07dd6ccea30eb87db0",
-  "signature": "MEQCIHOlz3Eia6chy89RGkTR7CWzasyiGO1wlw3lelmOYlqlAiANLiEVzghQFkH/n64WimItFYnE/85PUIhxMfBMi3h50w==",
-  "publishedAt": "2026-12-19T10:59:02Z",
-  "notes": ["feat(drawer): lista chat unificata di tutti i bot — registro hub/bots + lettura parallela /p/<profile>/api/sessions, tag botProfile per riga con chip del bot, chiavi listKey anti-colissione, aperture/azioni (elimina/rinomina/fissa/esporta) sul profilo della riga; profilo irraggiungibile non rompe la lista (righe dell'ultimo giro riuscito restanti); setBot non svuota più la lista; deleteAllSessions solo del bot corrente"]
+  "sha256": "c0045bba01cf4ffa602323033a2ab4ddc2bc6d27dac76fadee0acef85c586a88",
+  "signature": "MEYCIQC0Y3wJp9dWZI32+kGV4nEJWiArUuOcdrYFWnlIZXHV5wIhAKGhI26oY+gg4sDt/WaeOZ0sCqB5gG7rHSiAOZ1ttR0i",
+  "publishedAt": "2026-12-19T17:24:04Z",
+  "notes": ["feat(link): automatic device enrollment from hub session", "feat(link): one-tap connection screen"]
 }
