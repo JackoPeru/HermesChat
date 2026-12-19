@@ -1,11 +1,11 @@
 {
-  "versionCode": 174,
-  "versionName": "0.1.0-gh174",
-  "tagName": "hermeschat-174",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-174/HermesChat-174.apk",
+  "versionCode": 175,
+  "versionName": "0.1.0-gh175",
+  "tagName": "hermeschat-175",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-175/HermesChat-175.apk",
   "assetSize": 5328070,
-  "sha256": "b6f8621809d1203ed22698207395e74e63415af35195a3d9b9d6c5757586b3b2",
-  "signature": "MEQCIGxdvRr2IetRUEIZwkX1p/kjQfUurcz8dOJsABaqMnRuAiB/xbeoh3389yXk3dJoZfLcc3DjWE5sheANHWL+MED7TA==",
-  "publishedAt": "2026-12-17T18:31:45Z",
-  "notes": ["gif: immagini animate come immagini, non come video"]
+  "sha256": "c0ab893d4580efb17f7a27d9288caa0b609326c828839b07dd6ccea30eb87db0",
+  "signature": "MEQCIHOlz3Eia6chy89RGkTR7CWzasyiGO1wlw3lelmOYlqlAiANLiEVzghQFkH/n64WimItFYnE/85PUIhxMfBMi3h50w==",
+  "publishedAt": "2026-12-19T10:59:02Z",
+  "notes": ["feat(drawer): lista chat unificata di tutti i bot — registro hub/bots + lettura parallela /p/<profile>/api/sessions, tag botProfile per riga con chip del bot, chiavi listKey anti-colissione, aperture/azioni (elimina/rinomina/fissa/esporta) sul profilo della riga; profilo irraggiungibile non rompe la lista (righe dell'ultimo giro riuscito restanti); setBot non svuota più la lista; deleteAllSessions solo del bot corrente"]
 }
