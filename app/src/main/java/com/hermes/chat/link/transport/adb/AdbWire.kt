@@ -3,16 +3,13 @@ package com.hermes.chat.link.transport.adb
 import java.nio.charset.StandardCharsets
 
 /**
- * Framing del protocollo ADB lato host (lato telefono), puro JVM: nessuna
- * dipendenza Android così incapsula il BulkTransfer di AdbHostManager ed è
- * testabile senza hardware. Header = 6 parole u32 little-endian (24 byte):
- * command, arg0, arg1, payload_len, checksum, magic.
+ * Framing ADB lato host (telefono -> target USB).
  *
- * Contratto (verificato nel test round-trip): magic = 0x01000001 costante di
- * framing; checksum = somma (mod 2^32) delle 4 parole che la precedono;
- * CNXN arg0 = versione ADB (42 nel test, vedi test JVM).
+ * Header = 6 parole u32 little-endian (24 byte): command, arg0, arg1,
+ * payload_len, payload_checksum, magic. Il magic NON è una costante: è
+ * command XOR 0xffffffff. Il checksum è la somma non firmata dei byte del
+ * payload; con A_VERSION_SKIP_CHECKSUM può essere zero.
  */
-
 class AdbProtocolException(message: String) : Exception(message)
 
 data class AdbMessage(
@@ -35,14 +32,19 @@ data class AdbMessage(
 }
 
 object AdbWire {
-    /** Magic costante dell'header di framing (dal protocollo verificato nel task). */
-    const val MAGIC: Int = 0x01000001
     const val HEADER_BYTES = 24
-    /** Tetto hard: su USB bulk un pacchetto vale 512B; 256KiB è il massimo utile. */
+    /** Tetto usato dal client per i frame; CNXN/AUTH iniziali restano sotto 4 KiB. */
     const val MAX_PAYLOAD_BYTES = 256 * 1024
 
-    // Versione ADB dichiarata nella CNXN del test round-trip.
-    const val ADB_VERSION_42 = 42
+    // Valori AOSP: 0x01000000 richiede il checksum, 0x01000001 lo salta.
+    const val ADB_VERSION_MIN: Int = 0x01000000
+    const val ADB_VERSION_SKIP_CHECKSUM: Int = 0x01000001
+    // La versione minima massimizza la compatibilità con i target Android più vecchi.
+    const val ADB_VERSION: Int = ADB_VERSION_MIN
+
+    const val AUTH_TOKEN = 1
+    const val AUTH_SIGNATURE = 2
+    const val AUTH_RSAPUBLICKEY = 3
 
     // Comandi 4-char codificati little-endian (primo carattere = byte basso).
     fun command(name: String): Int {
@@ -58,19 +60,38 @@ object AdbWire {
     val CNXN = command("CNXN")
     val AUTH = command("AUTH")
     val OPEN = command("OPEN")
-    /** OKAY è il frame "ready" (pronto-a-scrivere/letto): READY == OKAY. */
     val OKAY = command("OKAY")
+    /** READY è lo stesso comando OKAY sul wire ADB. */
     val READY = OKAY
     val WRTE = command("WRTE")
     val CLSE = command("CLSE")
 
-    /** checksum = somma mod 2^32 delle 4 parole precedenti l'header. */
-    fun checksum(command: Int, arg0: Int, arg1: Int, payloadLen: Int): Int =
-        ((command.toLong() and 0xFFFFFFFFL) + (arg0.toLong() and 0xFFFFFFFFL) +
-            (arg1.toLong() and 0xFFFFFFFFL) + (payloadLen.toLong() and 0xFFFFFFFFL))
-            .toInt()
+    /** Magic AOSP: command XOR 0xffffffff, diverso per ogni comando. */
+    fun magic(command: Int): Int = command xor -1
 
-    fun encode(msg: AdbMessage): ByteArray {
+    /** Somma dei byte non firmati, con overflow a 32 bit come in AOSP. */
+    fun payloadChecksum(payload: ByteArray): Int {
+        var sum = 0L
+        for (b in payload) sum += b.toInt() and 0xFF
+        return sum.toInt()
+    }
+
+    /** CNXN con banner NUL-terminated e maxdata realistico. */
+    fun connectMessage(
+        identity: String = "host::features=shell_v2,stat_v2",
+        version: Int = ADB_VERSION,
+        maxData: Int = MAX_PAYLOAD_BYTES,
+    ): AdbMessage {
+        require(version == ADB_VERSION_MIN || version == ADB_VERSION_SKIP_CHECKSUM) {
+            "versione ADB non supportata: ${version.toString(16)}"
+        }
+        require(maxData in 4096..MAX_PAYLOAD_BYTES) { "maxdata fuori intervallo: $maxData" }
+        require(!identity.contains('\u0000')) { "il banner non può contenere NUL" }
+        val banner = identity.toByteArray(StandardCharsets.UTF_8) + byteArrayOf(0)
+        return AdbMessage(CNXN, version, maxData, banner)
+    }
+
+    fun encode(msg: AdbMessage, skipChecksum: Boolean = false): ByteArray {
         if (msg.payload.size > MAX_PAYLOAD_BYTES) {
             throw AdbProtocolException("payload ${msg.payload.size} oltre il tetto $MAX_PAYLOAD_BYTES")
         }
@@ -79,16 +100,18 @@ object AdbWire {
         putWord(out, 4, msg.arg0)
         putWord(out, 8, msg.arg1)
         putWord(out, 12, msg.payload.size)
-        putWord(out, 16, checksum(msg.command, msg.arg0, msg.arg1, msg.payload.size))
-        putWord(out, 20, MAGIC)
+        putWord(out, 16, if (skipChecksum) 0 else payloadChecksum(msg.payload))
+        putWord(out, 20, magic(msg.command))
         msg.payload.copyInto(out, HEADER_BYTES)
         return out
     }
 
     /**
-     * Decode da un buffer che contiene esattamente un messaggio. Richiama i tipi
-     * chiusi del framing: magic errato, checksum errato, lunghezza incoerente o
-     * payload oltre tetto -> [AdbProtocolException] (mai repair silenzioso).
+     * Decode da un buffer che contiene esattamente un messaggio.
+     *
+     * Un checksum nonzero deve combaciare con il payload. Zero è accettato
+     * perché ADB 0x01000001 lo usa per disattivare il checksum; il magic e la
+     * lunghezza restano sempre verificati.
      */
     fun decode(bytes: ByteArray): AdbMessage {
         if (bytes.size < HEADER_BYTES) {
@@ -100,9 +123,10 @@ object AdbWire {
         val len = readWord(bytes, 12)
         val sum = readWord(bytes, 16)
         val magic = readWord(bytes, 20)
-        if (magic != MAGIC) {
+        val expectedMagic = magic(command)
+        if (magic != expectedMagic) {
             throw AdbProtocolException(
-                "magic ${magic.hexWord()} atteso ${MAGIC.hexWord()}"
+                "magic ${magic.hexWord()} atteso ${expectedMagic.hexWord()} per ${commandName(command)}"
             )
         }
         if (len < 0 || len > MAX_PAYLOAD_BYTES) {
@@ -111,14 +135,17 @@ object AdbWire {
         if (bytes.size != HEADER_BYTES + len) {
             throw AdbProtocolException("frame di ${bytes.size} byte, header dichiara $len di payload")
         }
-        val expected = checksum(command, arg0, arg1, len)
-        if (sum != expected) {
-            throw AdbProtocolException("checksum ${sum.hexWord()} atteso ${expected.hexWord()}")
+        val payload = bytes.copyOfRange(HEADER_BYTES, bytes.size)
+        val expected = payloadChecksum(payload)
+        if (sum != 0 && sum != expected) {
+            throw AdbProtocolException(
+                "checksum ${sum.hexWord()} atteso ${expected.hexWord()} o 0 (checksum saltato)"
+            )
         }
-        return AdbMessage(command, arg0, arg1, bytes.copyOfRange(HEADER_BYTES, bytes.size))
+        return AdbMessage(command, arg0, arg1, payload)
     }
 
-    /** payload come testo UTF-8 (banner CNXN, token AUTH, stringhe OPEN). */
+    /** payload come testo UTF-8 (banner CNXN, stringhe OPEN). */
     fun payloadText(msg: AdbMessage): String = String(msg.payload, StandardCharsets.UTF_8)
 
     private fun putWord(buf: ByteArray, off: Int, v: Int) {

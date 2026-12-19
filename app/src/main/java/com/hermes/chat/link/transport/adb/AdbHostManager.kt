@@ -33,17 +33,18 @@ class AdbHostManager(private val context: Context) {
     fun isHostCapable(): Boolean =
         context.packageManager.hasSystemFeature("android.hardware.usb.host")
 
+    private fun UsbInterface.isAdbInterface(): Boolean =
+        interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC &&
+            interfaceSubclass == ADB_SUBCLASS && interfaceProtocol == ADB_PROTOCOL
+
     /**
-     * Device con un'interfaccia vendor-specific (0xFF): è la forma con cui ADB si
-     * presenta su USB (subclass 0x42, protocol 0x01). Filtro intenzionalmente
-     * largo: la selezione della interfaccia giusta avviene in open().
+     * Device con l'interfaccia ADB canonica (classe vendor, subclass 0x42,
+     * protocol 0x01). Nessun fallback su altri dispositivi vendor.
      */
     fun findAdbCandidates(): List<UsbDevice> {
         val mgr = usbManager ?: return emptyList()
         return mgr.deviceList.values.filter { device ->
-            (0 until device.interfaceCount).any { i ->
-                device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
-            }
+            (0 until device.interfaceCount).any { i -> device.getInterface(i).isAdbInterface() }
         }
     }
 
@@ -123,7 +124,7 @@ class AdbHostManager(private val context: Context) {
         val connection = mgr.openDevice(device) ?: return null
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
-            if (iface.interfaceClass != UsbConstants.USB_CLASS_VENDOR_SPEC) continue
+            if (!iface.isAdbInterface()) continue
             if (!connection.claimInterface(iface, true)) continue
             var epIn: UsbEndpoint? = null
             var epOut: UsbEndpoint? = null
@@ -145,5 +146,7 @@ class AdbHostManager(private val context: Context) {
     companion object {
         /** Broadcast di esito permesso (stessa action usata dall'API UsbManager). */
         const val ACTION_USB_PERMISSION = "com.hermes.chat.link.USB_PERMISSION"
+        const val ADB_SUBCLASS = 0x42
+        const val ADB_PROTOCOL = 0x01
     }
 }

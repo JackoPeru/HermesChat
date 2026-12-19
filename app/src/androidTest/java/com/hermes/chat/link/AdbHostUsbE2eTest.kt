@@ -3,6 +3,7 @@ package com.hermes.chat.link
 import android.hardware.usb.UsbDevice
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hermes.chat.link.transport.adb.AdbAuth
 import com.hermes.chat.link.transport.adb.AdbHostManager
 import com.hermes.chat.link.transport.adb.AdbMessage
 import com.hermes.chat.link.transport.adb.AdbWire
@@ -26,6 +27,8 @@ import java.util.concurrent.TimeUnit
  * NON simulato: senza device il test fallisce con errore esplicito.
  */
 class AdbHostUsbE2eTest {
+
+    private val auth by lazy { AdbAuth() }
 
     @Test
     fun handshakeOverPhysicalCable() {
@@ -118,14 +121,13 @@ class AdbHostUsbE2eTest {
     }
 
     private fun handshakeAndShell(h: AdbHostManager.UsbHandle, log: String): Boolean {
-        val cnxnOk = h.bulkWrite(
-            // arg0 = 0x0000A000: versione protocollo ADB corrente (l'adbd reale
-            // ignora versioni non realistiche come il 42 del test JVM di framing).
-            AdbWire.encode(AdbMessage(AdbWire.CNXN, 0x0000A000, 0, "host::features=shell_v2".toByteArray())),
-        )
-        Log.i(log, "CNXN sent=$cnxnOk")
+        val connect = AdbWire.connectMessage()
+        val cnxnOk = h.bulkWrite(AdbWire.encode(connect))
+        Log.i(log, "CNXN sent=$cnxnOk version=${connect.arg0.toString(16)} maxdata=${connect.arg1}")
         var gotCnxn = false
         var sawAuth = false
+        var signatureSent = false
+        var publicKeySent = false
         var tries = 0
         val deadline = System.currentTimeMillis() + 45_000
         while (System.currentTimeMillis() < deadline && !gotCnxn) {
@@ -138,8 +140,33 @@ class AdbHostUsbE2eTest {
             when (msg.command) {
                 AdbWire.AUTH -> {
                     sawAuth = true
-                    h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.AUTH, AUTH_ANY, 0)))
-                    Log.i(log, "AUTH ANY: se compare 'Consenti debug USB' sul TARGET, premere Consenti")
+                    if (msg.arg0 != AdbWire.AUTH_TOKEN) {
+                        Log.w(log, "AUTH tipo ${msg.arg0} non gestito")
+                        return false
+                    }
+                    when {
+                        !signatureSent -> {
+                            val signature = auth.signToken(msg.payload)
+                            val sent = h.bulkWrite(AdbWire.encode(AdbMessage(
+                                AdbWire.AUTH, AdbWire.AUTH_SIGNATURE, 0, signature,
+                            )))
+                            if (!sent) return false
+                            signatureSent = true
+                            Log.i(log, "AUTH SIGNATURE inviata (${signature.size} byte)")
+                        }
+                        !publicKeySent -> {
+                            val sent = h.bulkWrite(AdbWire.encode(AdbMessage(
+                                AdbWire.AUTH, AdbWire.AUTH_RSAPUBLICKEY, 0, auth.publicKeyMessage(),
+                            )))
+                            if (!sent) return false
+                            publicKeySent = true
+                            Log.i(log, "AUTH RSAPUBLICKEY inviata: approva il debug USB sul TARGET")
+                        }
+                        else -> {
+                            Log.w(log, "target ha richiesto un altro token dopo la chiave pubblica")
+                            return false
+                        }
+                    }
                 }
                 AdbWire.CNXN -> {
                     Log.i(log, "CNXN dal target: ${AdbWire.payloadText(msg).take(120)}")
@@ -153,17 +180,20 @@ class AdbHostUsbE2eTest {
 
         // Canale shell reale: OPEN -> OKAY/READY -> WRTE echo -> output -> CLSE
         val localId = 1
-        h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.OPEN, localId, 0, "shell:echo HLK-PING\n".toByteArray())))
+        h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.OPEN, localId, 0, "shell:echo HLK-PING\n\u0000".toByteArray())))
         var closed = false
         val out = StringBuilder()
         val d2 = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < d2 && !closed) {
             val m = readFrame(h) ?: continue
             when (m.command) {
-                AdbWire.OKAY -> if (m.arg0 == localId) h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.READY, localId, 0)))
+                AdbWire.OKAY -> if (m.arg1 == localId) {
+                    // OKAY(response): local-id = il nostro id, remote-id = quello del target.
+                    h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.OKAY, localId, m.arg0)))
+                }
                 AdbWire.WRTE -> if (m.arg1 == localId) {
                     out.append(AdbWire.payloadText(m))
-                    h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.OKAY, 0, localId)))
+                    h.bulkWrite(AdbWire.encode(AdbMessage(AdbWire.OKAY, localId, m.arg0)))
                 }
                 AdbWire.CLSE -> closed = true
                 else -> Unit
@@ -195,9 +225,5 @@ class AdbHostUsbE2eTest {
             buf.write(chunk)
         }
         return AdbWire.decode(buf.toByteArray().copyOfRange(0, AdbWire.HEADER_BYTES + len))
-    }
-
-    companion object {
-        private const val AUTH_ANY = 2
     }
 }
