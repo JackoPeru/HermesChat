@@ -24,15 +24,13 @@ import java.util.concurrent.TimeUnit
  * chiamate HTTP verso il gateway Link (route v1/link/…, Authorization: Bearer).
  *
  * Scelte oneste e dichiarate:
- *  - storage "KeyStore-free": per ora SharedPreferences per l'URL gateway e per
- *    l'id conversazione; la CHIAVE non è copiata qui (viene letta di volta in
- *    volta dalla config dell'app) e non finisce MAI nei log o negli errori;
+ *  - storage in SharedPreferences ("hermes_link_prefs") per URL, modalità di
+ *    provisioning e CHIAVE Link; la chiave è una credenziale device-scoped
+ *    emessa dal gateway (hash lato server), mai il token hub né la chiave admin;
  *  - gli errori HTTP diventano [LinkApiException] con codice e messaggio del
- *    gateway, mai stringhe costruite a caso;
- *  - l'id conversazione HLK non è ancora emesso dal gateway in forma verificata:
- *    fino a lì generiamo un id locale conforme al pattern [A-Za-z0-9._:-] e lo
- *    stabiliamo nel primo status; è marked NOT VERIFIED nel contratto, non
- *    simulato.
+ *    gateway, mai stringhe costruite a caso né credenziali nei messaggi;
+ *  - l'id conversazione HLK viene generato localmente conforme al pattern e
+ *    stabilito al primo enrollment/session.
  */
 class LinkRepository(
     context: Context,
@@ -71,8 +69,24 @@ class LinkRepository(
     /** Chiave SPECIFICA del Link Gateway: mai il token hub (API_SERVER_KEY). */
     fun linkKey(): String = prefs.getString(KEY_LINKKEY, "") ?: ""
 
+    /** “manual” (inserita da UI) o “auto” (enrollment dal gateway). */
+    private fun provisionMode(): String = prefs.getString(KEY_PROVISION_MODE, "") ?: ""
+
+    /**
+     * Serve un nuovo enrollment automatico? Config manuale = no; auto già
+     * completa = no; configurazioni legacy o assenti = sì (migrazione una volta).
+     */
+    fun provisioningNeeded(): Boolean {
+        if (provisionMode() == MODE_MANUAL) return false
+        if (provisionMode() == MODE_AUTO && linkUrl().isNotBlank() && linkKey().isNotBlank()) return false
+        return true
+    }
+
     fun saveLinkKey(key: String) {
-        prefs.edit().putString(KEY_LINKKEY, key.trim()).apply()
+        prefs.edit()
+            .putString(KEY_LINKKEY, key.trim())
+            .putString(KEY_PROVISION_MODE, MODE_MANUAL)
+            .apply()
     }
 
     fun saveLinkUrl(url: String) {
@@ -81,7 +95,10 @@ class LinkRepository(
             "L'URL Link deve iniziare con http:// o https://"
         }
         if (trimmed.isNotEmpty()) trimmed.toHttpUrl() // fail-fast su URL malformato
-        prefs.edit().putString(KEY_URL, trimmed).apply()
+        prefs.edit()
+            .putString(KEY_URL, trimmed)
+            .putString(KEY_PROVISION_MODE, MODE_MANUAL)
+            .apply()
     }
 
     /** Id conversazione stabile per questo impianto (pattern id HLK). */
@@ -90,6 +107,48 @@ class LinkRepository(
         val fresh = "conv-" + UUID.randomUUID().toString().replace("-", "").take(16)
         prefs.edit().putString(KEY_CONVERSATION, fresh).apply()
         return fresh
+    }
+
+    /**
+     * Provisioning automatico: usa il token hub già configurato nell'app per
+     * ottenere dal Link Gateway una credenziale device-scoped. Il token hub
+     * non viene salvato nelle preferenze Link né restituito dalla funzione.
+     * Ritorna true se ha scritto una nuova configurazione.
+     */
+    suspend fun ensureProvisioned(hubBaseUrl: String, hubToken: String, deviceId: String): Boolean {
+        if (!provisioningNeeded()) return false
+        require(hubBaseUrl.isNotBlank() && hubToken.isNotBlank()) {
+            "token/URL del hub non disponibili per il provisioning Link"
+        }
+        val base = deriveLinkBaseUrl(hubBaseUrl)
+        val conv = conversationId()
+        val resp = enroll(base, hubToken, deviceId, conv)
+        val key = (resp["key"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            ?: throw LinkApiException(0, "enrollment senza chiave dal gateway Link")
+        prefs.edit()
+            .putString(KEY_URL, base)
+            .putString(KEY_LINKKEY, key)
+            .putString(KEY_PROVISION_MODE, MODE_AUTO)
+            .apply()
+        return true
+    }
+
+    private suspend fun enroll(
+        base: String,
+        hubToken: String,
+        deviceId: String,
+        conversationId: String,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val body = JsonObject(linkedMapOf(
+            "device_id" to JsonPrimitive(deviceId),
+            "conversation_id" to JsonPrimitive(conversationId),
+        ))
+        val request = Request.Builder()
+            .url(base.trimEnd('/') + "/v1/link/enroll")
+            .header("Authorization", "Bearer $hubToken")
+            .post(body.toString().toRequestBody(JSON_MT))
+            .build()
+        execute(http, request)
     }
 
     // ------------------------------------------------------------- HTTP API --
@@ -314,7 +373,10 @@ class LinkRepository(
     companion object {
         private const val KEY_URL = "link_base_url"
         private const val KEY_LINKKEY = "link_gateway_key"
+        private const val KEY_PROVISION_MODE = "link_provision_mode"
         private const val KEY_CONVERSATION = "link_conversation_id"
+        private const val MODE_AUTO = "auto"
+        private const val MODE_MANUAL = "manual"
         private val JSON_MT = "application/json; charset=utf-8".toMediaType()
         const val CONNECT_TIMEOUT_S = 10L
         const val READ_TIMEOUT_S = 10L
@@ -322,6 +384,27 @@ class LinkRepository(
          *  e lo scan di una rete intera non si uccide a 10 s. */
         const val ATTACK_CALL_TIMEOUT_S = 70L
     }
+}
+
+/**
+ * Deriva l'URL del Link Gateway dal base URL del hub Hermes già configurato.
+ * Nel setup personale il hub è su :8642 e il relay Link su :8648; se l'URL è
+ * già un endpoint Link (:8648) o un reverse proxy senza porta, resta l'origine.
+ * Funzione pura: testabile senza Android.
+ */
+internal fun deriveLinkBaseUrl(hubBaseUrl: String): String {
+    val hub = hubBaseUrl.trim().toHttpUrl()
+    val relayPort = when (hub.port) {
+        8642, 8647 -> 8648
+        else -> hub.port
+    }
+    return hub.newBuilder()
+        .port(relayPort)
+        .encodedPath("/")
+        .query(null)
+        .fragment(null)
+        .build()
+        .toString()
 }
 
 /**

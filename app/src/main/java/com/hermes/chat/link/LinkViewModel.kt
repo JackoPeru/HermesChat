@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hermes.chat.HermesChatApp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +82,8 @@ data class LinkUiState(
     val gatewayUrl: String = "",
     /** True solo se URL e chiave Link sono entrambi salvati; mai esporre la chiave. */
     val linkConfigured: Boolean = false,
+    /** Enrollment automatico in corso: il pulsante principale resta disabilitato. */
+    val provisioning: Boolean = false,
     val sessionId: String = "",
     val conversationId: String = "",
     val deviceId: String = "",
@@ -136,6 +139,12 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
     private var client: LinkClient? = null
 
+    /** Id stabile del device Link: usato per sessioni e enrollment automatico. */
+    val deviceId: String = "android-" + (
+        Settings.Secure.getString(getApplication<Application>().contentResolver, Settings.Secure.ANDROID_ID)
+            ?: "unknown"
+        )
+
     private val _ui = MutableStateFlow(
         LinkUiState(
             gatewayUrl = repo.linkUrl(),
@@ -159,6 +168,58 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(AUTO_GRANT_TICK_MS)
                 autoGrantTick()
+            }
+        }
+        provisionIfNeeded()
+    }
+
+    /**
+     * Alla prima apertura (o dopo upgrade da configurazione legacy) chiede al
+     * gateway la credenziale device-scoped usando il token hub già nell'app.
+     * Nessun token hub viene mostrato o salvato nelle preferenze Link.
+     */
+    private fun provisionIfNeeded() {
+        if (!repo.provisioningNeeded()) {
+            _ui.update { s ->
+                s.copy(
+                    provisioning = false,
+                    gatewayUrl = repo.linkUrl(),
+                    linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
+                )
+            }
+            return
+        }
+        _ui.update { s -> s.copy(provisioning = true, lastError = null) }
+        viewModelScope.launch {
+            val app = getApplication<HermesChatApp>()
+            try {
+                val cfg = app.configStore.load()
+                if (cfg.baseUrl.isBlank() || cfg.token.isBlank()) {
+                    _ui.update { s ->
+                        s.copy(provisioning = false, lastError = "configurazione hub assente")
+                    }
+                    return@launch
+                }
+                val changed = repo.ensureProvisioned(cfg.baseUrl, cfg.token, deviceId)
+                _ui.update { s ->
+                    s.copy(
+                        provisioning = false,
+                        gatewayUrl = repo.linkUrl(),
+                        linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
+                    )
+                }
+                if (changed) timeline(LinkTimelineKind.SESSION, "configurazione Link automatica pronta")
+            } catch (e: Exception) {
+                _ui.update { s ->
+                    val ready = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank()
+                    s.copy(
+                        provisioning = false,
+                        gatewayUrl = repo.linkUrl(),
+                        linkConfigured = ready,
+                        lastError = if (ready) s.lastError
+                        else "configurazione automatica Link: ${e.message ?: "non riuscita"}",
+                    )
+                }
             }
         }
     }
@@ -272,11 +333,6 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** True tra una closeCleanly avviata e il suo onSessionEnded: distinguere
      *  la disconnessione utente da una caduta del transport. */
     @Volatile private var localCloseInFlight = false
-
-    val deviceId: String = "android-" + (
-        Settings.Secure.getString(getApplication<Application>().contentResolver, Settings.Secure.ANDROID_ID)
-            ?: "unknown"
-        )
 
     private suspend fun linkKey(): String = repo.linkKey()
 

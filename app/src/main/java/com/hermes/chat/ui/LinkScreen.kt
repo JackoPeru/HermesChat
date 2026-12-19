@@ -156,14 +156,18 @@ fun LinkScreen(onBack: () -> Unit) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Button(
                             onClick = {
-                                if (state.linkConfigured) vm.connect()
-                                else showConnectionSettings = true
+                                when {
+                                    state.provisioning -> Unit
+                                    state.linkConfigured -> vm.connect()
+                                    else -> showConnectionSettings = true
+                                }
                             },
-                            enabled = state.canConnect || !state.linkConfigured,
+                            enabled = !state.provisioning && (state.canConnect || !state.linkConfigured),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                         ) {
                             Text(
                                 when {
+                                    state.provisioning -> "Configurazione automatica…"
                                     !state.linkConfigured -> "Configura Hermes Link"
                                     state.session == LinkSessionState.ACTIVE -> "Connesso — comando da chat"
                                     state.session == LinkSessionState.PAIRING -> "Connessione in corso…"
@@ -174,10 +178,10 @@ fun LinkScreen(onBack: () -> Unit) {
                             )
                         }
                         Text(
-                            if (state.linkConfigured) {
-                                "Configurazione salvata: un tap e poi comandami in chat."
-                            } else {
-                                "URL o chiave mancanti: aprili una volta dalle Impostazioni."
+                            when {
+                                state.provisioning -> "Recupero in automatico la configurazione dal hub…"
+                                state.linkConfigured -> "Configurazione pronta: un tap e poi comandami in chat."
+                                else -> "URL o chiave mancanti: aprili una volta dalle Impostazioni."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
