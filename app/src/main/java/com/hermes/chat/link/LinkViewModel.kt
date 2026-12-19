@@ -79,6 +79,8 @@ data class LinkTimelineEvent(val tsMs: Long, val kind: LinkTimelineKind, val tex
 data class LinkUiState(
     val session: LinkSessionState = LinkSessionState.IDLE,
     val gatewayUrl: String = "",
+    /** True solo se URL e chiave Link sono entrambi salvati; mai esporre la chiave. */
+    val linkConfigured: Boolean = false,
     val sessionId: String = "",
     val conversationId: String = "",
     val deviceId: String = "",
@@ -137,6 +139,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(
         LinkUiState(
             gatewayUrl = repo.linkUrl(),
+            linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
             pinStored = LinkPinStore.hasPin(getApplication()),
             unlockAllowed = LinkPinStore.isUnlockAllowed(getApplication()),
         ),
@@ -281,14 +284,27 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveUrl(url: String): Boolean {
         return runCatching { repo.saveLinkUrl(url) }
-            .onSuccess { _ui.update { s -> s.copy(gatewayUrl = repo.linkUrl(), lastError = null) } }
+            .onSuccess {
+                _ui.update { s ->
+                    s.copy(
+                        gatewayUrl = repo.linkUrl(),
+                        linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
+                        lastError = null,
+                    )
+                }
+            }
             .onFailure { e -> banner(e.message ?: "URL non valido") }
             .isSuccess
     }
 
     fun saveKey(key: String) {
         repo.saveLinkKey(key)
-        _ui.update { s -> s.copy(lastError = null) }
+        _ui.update { s ->
+            s.copy(
+                linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
+                lastError = null,
+            )
+        }
     }
 
     /** Unica via di riattivazione dopo un errore: richiesta utente esplicita.
@@ -853,6 +869,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 sessionId = client?.sessionId ?: "",
                 conversationId = repo.conversationId(),
                 deviceId = deviceId,
+                linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
             )
         }
     }

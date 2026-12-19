@@ -104,6 +104,7 @@ fun LinkScreen(onBack: () -> Unit) {
     // La chiave salvata non viene mai rimessa nel campo: si inserisce solo.
     var keyDraft by remember { mutableStateOf("") }
     var urlSaved by remember { mutableStateOf<String?>(null) }
+    var showConnectionSettings by remember { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -151,52 +152,89 @@ fun LinkScreen(onBack: () -> Unit) {
                 }
 
                 // ------------------------------------------ connessione --
-                LinkSection("Gateway Link") {
+                LinkSection("Connessione") {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Button(
+                            onClick = {
+                                if (state.linkConfigured) vm.connect()
+                                else showConnectionSettings = true
+                            },
+                            enabled = state.canConnect || !state.linkConfigured,
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                        ) {
+                            Text(
+                                when {
+                                    !state.linkConfigured -> "Configura Hermes Link"
+                                    state.session == LinkSessionState.ACTIVE -> "Connesso — comando da chat"
+                                    state.session == LinkSessionState.PAIRING -> "Connessione in corso…"
+                                    state.session == LinkSessionState.REVOKED -> "Sessione revocata"
+                                    state.session == LinkSessionState.ERROR -> "Riprova connessione"
+                                    else -> "Connetti Hermes Link"
+                                },
+                            )
+                        }
                         Text(
-                            "L'endpoint WS (/v1/link/ws) e le route HTTP (/v1/link/*) sono sullo " +
-                                "stesso gateway Link: qui vanno URL base e la CHIAVE dedicata del " +
-                                "gateway Link (non il token dell'app: credenziali diverse, scope diverso).",
+                            if (state.linkConfigured) {
+                                "Configurazione salvata: un tap e poi comandami in chat."
+                            } else {
+                                "URL o chiave mancanti: aprili una volta dalle Impostazioni."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
                         )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = urlDraft, onValueChange = { urlDraft = it },
-                            label = { Text("URL gateway Link") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = keyDraft, onValueChange = { keyDraft = it },
-                            label = { Text("Chiave gateway Link") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                            ),
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        urlSaved?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text(it, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(
+                            onClick = { showConnectionSettings = !showConnectionSettings },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        ) {
+                            Text(if (showConnectionSettings) "Nascondi impostazioni" else "Impostazioni connessione")
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                // keyDraft vuoto è intenzionale (la chiave salvata non
-                                // torna mai nel campo): non deve cancellare la chiave
-                                // del Link già configurata.
-                                if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
-                                urlSaved = if (vm.saveUrl(urlDraft)) "Salvato." else null
-                            }) { Text("Salva") }
-                            Button(onClick = { vm.connect() }, enabled = state.canConnect) {
-                                Text("Connetti")
+                        if (showConnectionSettings) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "L'endpoint WS (/v1/link/ws) e le route HTTP (/v1/link/*) sono sullo " +
+                                    "stesso gateway Link. La chiave qui è dedicata al Link, non il token dell'app.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = urlDraft, onValueChange = { urlDraft = it },
+                                label = { Text("URL gateway Link") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = keyDraft, onValueChange = { keyDraft = it },
+                                label = { Text("Chiave gateway Link") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                ),
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            urlSaved?.let {
+                                Spacer(Modifier.height(6.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            OutlinedButton(onClick = { vm.disconnect() }, enabled = state.canDisconnect) {
-                                Text("Disconnetti")
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    // keyDraft vuoto non cancella la chiave già salvata.
+                                    if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
+                                    urlSaved = if (vm.saveUrl(urlDraft)) "Salvato." else null
+                                }) { Text("Salva") }
+                                if (state.canDisconnect) {
+                                    OutlinedButton(onClick = { vm.disconnect() }) { Text("Disconnetti") }
+                                }
                             }
+                        } else if (state.canDisconnect) {
+                            OutlinedButton(
+                                onClick = { vm.disconnect() },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) { Text("Disconnetti") }
                         }
                     }
                 }
