@@ -124,6 +124,7 @@ import com.hermes.chat.ChatViewModel
 import com.hermes.chat.animatedImageToDataUrl
 import com.hermes.chat.AssistantUnread
 import com.hermes.chat.DEFAULT_BASE_URL
+import com.hermes.chat.listKey
 import com.hermes.chat.HermesChatApp
 import com.hermes.chat.ModelSel
 import com.hermes.chat.ProjectDto
@@ -178,6 +179,12 @@ fun MainScaffold(app: HermesChatApp) {
     // del bot ha risposto (null → nessuna riga, nessun errore) + i suoi non-letti.
     val assistantId by vm.botChatId.collectAsState()
     val assistantUnread by vm.assistantUnread.collectAsState()
+    val bots by vm.bots.collectAsState()
+    // Nome presentabile del bot per il chip nelle chat degli specialisti
+    // (lista unificata: ogni riga mostra DOVE vive, non solo cosa dice).
+    val botNames = remember(bots) {
+        bots.filter { it.profile.isNotBlank() && !it.hidden }.associate { it.profile to it.displayName }
+    }
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
@@ -218,6 +225,7 @@ fun MainScaffold(app: HermesChatApp) {
             drawerContent = {
                 DrawerContent(
                     sessions = sessions,
+                    botNames = botNames,
                     projects = projects,
                     projMap = projMap,
                     projectFilter = projectFilter,
@@ -236,7 +244,7 @@ fun MainScaffold(app: HermesChatApp) {
                     onAssign = { id, pid -> vm.assignProject(id, pid) },
                     currentId = ui.sessionId,
                     onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
-                    onSelect = { id -> vm.openSession(id); scope.launch { drawerState.close() } },
+                    onSelect = { id, profile -> vm.openSession(id, profile.ifBlank { null }); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
                     onLink = { showLink = true; scope.launch { drawerState.close() } },
                     onInbox = { showInbox = true; scope.launch { drawerState.close() } },
@@ -286,19 +294,20 @@ fun MainScaffold(app: HermesChatApp) {
 @Composable
 private fun DrawerContent(
     sessions: List<SessionRow>,
+    botNames: Map<String, String>,
     projects: List<ProjectDto>,
     projMap: Map<String, String>,
     projectFilter: String?,
     onNewProject: (title: String, instructions: String, color: String?) -> Unit,
     onUpdateProject: (id: String, title: String, instructions: String, color: String?) -> Unit,
     onUploadProjectFile: (id: String, filename: String, mime: String, bytes: ByteArray) -> Unit,
-    onProjectDeleteFile: (id: String, fileId: String) -> Unit,
+    onProjectDeleteFile: (String, String) -> Unit,
     onSetProjectFilter: (String?) -> Unit,
     onDeleteProject: (String) -> Unit,
     onAssign: (String, String?) -> Unit,
     currentId: String?,
     onNewChat: () -> Unit,
-    onSelect: (String) -> Unit,
+    onSelect: (id: String, botProfile: String) -> Unit,
     onSettings: () -> Unit,
     onLink: () -> Unit,
     onInbox: () -> Unit,
@@ -510,7 +519,7 @@ private fun DrawerContent(
                     }
                 }
                 groups.forEach { (label, rows) ->
-                    item(key = "hdr-${rows.first().id}") {
+                    item(key = "hdr-${rows.first().listKey()}") {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium,
@@ -518,7 +527,7 @@ private fun DrawerContent(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
-                    items(rows, key = { it.id }) { row ->
+                    items(rows, key = { it.listKey() }) { row ->
                         val active = row.id == currentId
                         Column(
                             Modifier
@@ -526,7 +535,7 @@ private fun DrawerContent(
                                 .padding(horizontal = 8.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (active) pal.drawerHover else Color.Transparent)
-                                .combinedClickable(onClick = { onSelect(row.id) }, onLongClick = { menuRow = row })
+                                .combinedClickable(onClick = { onSelect(row.id, row.botProfile) }, onLongClick = { menuRow = row })
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -543,12 +552,35 @@ private fun DrawerContent(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
-                            Text(
-                                relativeTime(maxOf(row.last_active ?: row.started_at, row.started_at)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(top = 2.dp),
-                            )
+                            ) {
+                                Text(
+                                    relativeTime(maxOf(row.last_active ?: row.started_at, row.started_at)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                // Lista unificata: la riga dice anche DI QUALE bot è.
+                                // Il chip c'è solo per gli specialisti (il standard tace).
+                                if (row.botProfile.isNotBlank()) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "·",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        botNames[row.botProfile] ?: row.botProfile.replace('-', ' '),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

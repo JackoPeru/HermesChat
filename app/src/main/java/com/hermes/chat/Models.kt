@@ -37,7 +37,28 @@ data class SessionRow(
     // Presente SOLO nel dettaglio sessione (GET /api/sessions/{id}) quando un run è
     // vivo su quella sessione: è la porta per l'attach multi-device.
     val active_run: ActiveRunInfo? = null,
+    // Tag CLIENT-side, mai nel payload del gateway: profilo da cui la riga è stata
+    // letta ("" = bot standard). La lista del drawer è unificata su tutti i bot,
+    // quindi ogni riga deve sapere dove aprire/agire (route /p/<profile>).
+    val botProfile: String = "",
 )
+
+/** Chiave unica nella lista unificata: lo stesso id può esistere su due profili. */
+fun SessionRow.listKey(): String = if (botProfile.isBlank()) id else "$botProfile/$id"
+
+/**
+ * Fusione delle liste di più bot in un'unica lista: ogni riga viene taggata col
+ * profilo da cui è arrivata, dedup per (profilo,id), ordinamento per attività
+ * (last_active, come il server). Pura e testata: i profili in errore li decide
+ * il chiamante (può riusare le righe già mostrate).
+ */
+fun mergeSessionLists(byProfile: Map<String, List<SessionRow>>): List<SessionRow> {
+    val seen = HashSet<String>()
+    return byProfile.flatMap { (profile, rows) ->
+        rows.map { if (it.botProfile == profile) it else it.copy(botProfile = profile) }
+    }.filter { it.id.isNotBlank() && seen.add(it.listKey()) }
+        .sortedByDescending { maxOf(it.last_active ?: it.started_at, it.started_at) }
+}
 
 /**
  * Sessioni visibili nella cronologia. I run dei job di fondo (source="cron":

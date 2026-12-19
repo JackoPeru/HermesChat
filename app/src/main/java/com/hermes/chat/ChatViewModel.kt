@@ -8,6 +8,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -847,6 +849,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun client(): GatewayClient? = hermesApp.runtime.value?.client
 
+    /**
+     * Client per un profilo specifico: lo stesso del bot attivo se coincide,
+     * altrimenti un GatewayClient identico ma scoped su /p/<profile>. Le connessioni
+     * HTTP stanno nel pool condiviso del transport: un client per profilo non costa
+     * thread né socket extra.
+     */
+    private fun clientFor(profile: String): GatewayClient? =
+        hermesApp.runtime.value?.let { rt ->
+            if (profile == rt.config.botProfile) rt.client
+            else GatewayClient(rt.config.copy(botProfile = profile))
+        }
+
+    /** Profilo a cui appartiene una riga mostrata nella lista unificata. */
+    private fun rowProfile(id: String): String =
+        _sessions.value.firstOrNull { it.id == id }?.botProfile ?: hermesApp.runtime.value?.config?.botProfile ?: ""
+
     fun restoreCacheThenSync() {
         // SharedPreferences + JSON sulla Main: con liste grandi è jank/ANR a freddo.
         viewModelScope.launch {
@@ -863,23 +881,51 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Lista UNIFICATA di tutti i bot dell'hub: registro via GET /v1/hub/bots e
+     * lettura parallela di /p/<profile>/api/sessions per ogni specialista (la
+     * standard sta senza prefisso). I bot nascosti (non-Hermes) non si leggono;
+     * un profilo che risponde errore (es. chiave diversa → 401) non rompe la
+     * lista: le sue righe restano quelle dell'ultimo giro riuscito, se c'erano.
+     */
     fun refreshSessions() {
-        val c = client() ?: return
+        val rt = hermesApp.runtime.value ?: return
         val ep = sessionsEpoch
         viewModelScope.launch {
-            runCatching { c.listSessions() }
-                .onSuccess { rows ->
-                    // Risposta obsoleta (bot cambiato nel frattempo): scarta.
-                    if (ep != sessionsEpoch) return@onSuccess
-                    val valid = hideBotChatSession(rows.filter { it.id.isNotBlank() }, _botChatId.value)
-                    _sessions.value = valid
-                    withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(valid) }
-                    // Discovery bot_chat: la lista è il momento giusto (una GET in
-                    // più, best-effort). Se la rotta non c'è la voce Assistente
-                    // semplicemente non appare; si ritenta a ogni refresh.
-                    if (_botChatId.value == null) refreshAssistantDiscovery()
+            val c = rt.client
+            // Registro bot: serve una volta sola per sapere quali profili leggere.
+            val bots = _bots.value.ifEmpty {
+                runCatching { c.hubBots() }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) _bots.value = it }
+            }
+            val profiles = buildList {
+                add("") // il bot standard non ha prefisso
+                for (b in bots) {
+                    if (b.hidden || b.isDefault || b.profile.isBlank()) continue
+                    if (b.profile != rt.config.botProfile) add(b.profile)
                 }
-                .onFailure { e -> if (ep == sessionsEpoch) _ui.update { it.copy(banner = errorText(e)) } }
+                if (rt.config.botProfile.isNotBlank() && rt.config.botProfile !in this) add(rt.config.botProfile)
+            }
+            val results = profiles.map { p ->
+                async(Dispatchers.IO) {
+                    val cl = if (p == rt.config.botProfile) c else GatewayClient(rt.config.copy(botProfile = p))
+                    p to runCatching { cl.listSessions() }.getOrNull()
+                }
+            }.awaitAll()
+            // Risposta obsoleta (bot cambiato nel frattempo): scarta.
+            if (ep != sessionsEpoch) return@launch
+            val ok = results.filter { it.second != null }.associate { it.first to it.second!! }
+            // Profilo temporaneamente irraggiungibile: le sue righe non spariscono.
+            val kept = results.filter { it.second == null }.associate { (p, _) ->
+                p to _sessions.value.filter { it.botProfile == p }
+            }
+            val merged = mergeSessionLists(ok + kept)
+            val valid = hideBotChatSession(merged.filter { it.id.isNotBlank() }, _botChatId.value)
+            _sessions.value = valid
+            withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(valid) }
+            // Discovery bot_chat: la lista è il momento giusto (una GET in
+            // più, best-effort). Se la rotta non c'è la voce Assistente
+            // semplicemente non appare; si ritenta a ogni refresh.
+            if (_botChatId.value == null) refreshAssistantDiscovery()
         }
     }
 
@@ -1032,7 +1078,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (profile == _bot.value) return
         _bot.value = profile
         sessionsEpoch++
-        _sessions.value = emptyList()
+        // La lista chat è unificata su tutti i bot: il cambio bot NON la svuota
+        // più; al massimo cambiano le righe del profilo al prossimo refresh.
         // La chat continua è per-bot: l'id del bot vecchio non vale col nuovo client
         // (verrà ririsolto dal refreshSessions qui sotto). Idem il badge: zero fino a
         // quando la discovery del nuovo bot non ha risposto (voce nascosta).
@@ -1050,9 +1097,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         closeAllRuns()
         newChat()
         viewModelScope.launch {
-            // La cache sessioni è della lista corrente: con un altro bot non vale più.
-            // (Spostata qui: si cancella su IO, non sulla Main.)
-            withContext(Dispatchers.IO) { hermesApp.cacheStore.clearSessions() }
             hermesApp.saveBot(profile)
             loadBots()
             refreshSessions()
@@ -1149,7 +1193,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteSession(id: String) {
-        val c = client() ?: return
+        // Lista unificata: la riga può appartenere a un altro bot → client scoped.
+        val prof = rowProfile(id)
+        val c = clientFor(prof) ?: return
         // Se la sessione aveva una run live, il suo stream va chiuso: la sessione
         // non esiste più e la UI non la riaprirà mai più.
         // "continue_on_disconnect" è sempre true: senza stop esplicito il run
@@ -1158,7 +1204,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         requestRemoteStop(id)
         live[id]?.let { closeRun(it) }
         if (_ui.value.sessionId == id) newChat()
-        _sessions.update { rows -> rows.filterNot { it.id == id } }
+        _sessions.update { rows -> rows.filterNot { it.id == id && it.botProfile == prof } }
         if (_projMap.value.containsKey(id)) assignProject(id, null)
         viewModelScope.launch {
             runCatching { c.deleteSession(id) }
@@ -1177,12 +1223,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Rinomina e/o fissa una sessione (PATCH sul gateway: vale anche da desktop). */
     fun updateSession(id: String, title: String? = null, pinned: Boolean? = null) {
-        val c = client() ?: return
+        // Lista unificata: agisci sul profilo della riga, non su quello attivo.
+        val prof = rowProfile(id)
+        val c = clientFor(prof) ?: return
         viewModelScope.launch {
             runCatching { c.updateSession(id, title, pinned) }
                 .onSuccess {
                     _sessions.update { rows ->
-                        rows.map { if (it.id == id) it.copy(title = title ?: it.title, pinned = pinned ?: it.pinned) else it }
+                        rows.map { if (it.id == id && it.botProfile == prof) it.copy(title = title ?: it.title, pinned = pinned ?: it.pinned) else it }
                     }
                     // SharedPreferences + JSON sulla Main: con la lista lunga è jank
                     // (stessa correzione già applicata in refreshSessions).
@@ -1198,7 +1246,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Testo esportabile/condivisibile di una sessione. */
     suspend fun exportText(id: String): String? {
-        val c = client() ?: return null
+        val c = clientFor(rowProfile(id)) ?: return null
         return runCatching {
             val rows = c.listMessages(id)
             val body = rows.filter { it.role == "user" || it.role == "assistant" }
@@ -1224,19 +1272,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Elimina TUTTE le chat del bot corrente (il gateway non ha una route bulk). */
     fun deleteAllSessions() {
+        val cur = hermesApp.runtime.value?.config?.botProfile ?: return
         val c = client() ?: return
         // La riga "Assistente" è la chat continua del bot: "elimina tutte le chat"
         // non deve cancellare la sessione di servizio del server.
-        val ids = _sessions.value.filterNot { it.id == _botChatId.value }.map { it.id }
+        // La lista è unificata: si cancellano solo le righe del bot corrente.
+        val ids = _sessions.value.filter { it.botProfile == cur && it.id != _botChatId.value }.map { it.id }
         if (ids.isEmpty()) return
         if (_ui.value.sessionId != null) newChat()
-        _sessions.value = emptyList()
+        _sessions.update { rows -> rows.filterNot { it.botProfile == cur } }
         // continue_on_disconnect è sempre true: senza stop resterebbero N run
         // orfani sul gateway su sessioni che stanno per essere cancellate.
         live.values.forEach { r -> if (!r.chat.runId.isNullOrBlank()) requestRemoteStop(r.sid) }
         closeAllRuns()
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { hermesApp.cacheStore.clearSessions() }
+            withContext(Dispatchers.IO) { hermesApp.cacheStore.saveSessions(_sessions.value) }
             val failed = ids.count { id -> runCatching { c.deleteSession(id) }.isFailure }
             if (failed > 0) {
                 _ui.update { it.copy(banner = "$failed di ${ids.size} chat non eliminate (il resto sì): lista ricaricata dal server.") }
