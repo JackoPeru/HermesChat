@@ -4,7 +4,10 @@ import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.mtp.MtpConstants
 import android.mtp.MtpDevice
+import android.mtp.MtpObjectInfo
+import android.os.ParcelFileDescriptor
 import com.hermes.chat.link.transport.adb.AdbHostManager
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.io.File
 
 /** Classi USB che rappresentano MTP/PTP; ADB canonical resta escluso. */
 internal fun isMtpInterface(interfaceClass: Int, interfaceSubclass: Int, interfaceProtocol: Int): Boolean =
@@ -77,6 +81,7 @@ class MtpHostManager(private val context: Context) {
                     entry["storage_error_$storageId"] = JsonPrimitive(e.message ?: e.javaClass.simpleName)
                 }
             }
+            entry["write_probe"] = writeProbe(mtp, storageCandidates)
         } catch (e: Exception) {
             entry["error"] = JsonPrimitive(e.message ?: e.javaClass.simpleName)
         } finally {
@@ -84,6 +89,56 @@ class MtpHostManager(private val context: Context) {
             if (mtp == null) runCatching { connection.close() }
         }
         return JsonObject(entry)
+    }
+
+    private fun writeProbe(mtp: MtpDevice, candidates: IntArray): JsonObject {
+        val errors = mutableListOf<String>()
+        for (storageId in candidates) {
+            var temp: File? = null
+            try {
+                val payload = "HLK-MTP-OK".toByteArray()
+                val name = "hermes_link_probe_${System.currentTimeMillis()}.txt"
+                temp = File(context.cacheDir, name).apply { writeBytes(payload) }
+                val info = MtpObjectInfo.Builder()
+                    .setName(name)
+                    .setFormat(MtpConstants.FORMAT_TEXT)
+                    .setProtectionStatus(MtpConstants.PROTECTION_STATUS_NONE)
+                    .setCompressedSize(payload.size.toLong())
+                    .setStorageId(storageId)
+                    .setParent(0)
+                    .build()
+                val sent = mtp.sendObjectInfo(info)
+                    ?: run {
+                        errors += "sendObjectInfo failed for storage $storageId"
+                        continue
+                    }
+                val handle = sent.objectHandle
+                val pfd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    if (!mtp.sendObject(handle, payload.size.toLong(), pfd)) {
+                        errors += "sendObject failed for storage $storageId"
+                        continue
+                    }
+                } finally {
+                    pfd.close()
+                }
+                val read = mtp.getObject(handle, payload.size)
+                val content = read?.let { String(it, Charsets.UTF_8) }.orEmpty()
+                runCatching { mtp.deleteObject(handle) }
+                return JsonObject(
+                    mapOf(
+                        "storage" to JsonPrimitive(storageId),
+                        "handle" to JsonPrimitive(handle),
+                        "content" to JsonPrimitive(content),
+                    ),
+                )
+            } catch (e: Exception) {
+                errors += "storage $storageId: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                temp?.delete()
+            }
+        }
+        return JsonObject(mapOf("error" to JsonPrimitive(errors.joinToString("; "))))
     }
 
     private fun permission(device: UsbDevice): Boolean {
