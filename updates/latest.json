@@ -1,11 +1,11 @@
 {
-  "versionCode": 176,
-  "versionName": "0.1.0-gh176",
-  "tagName": "hermeschat-176",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-176/HermesChat-176.apk",
+  "versionCode": 177,
+  "versionName": "0.1.0-gh177",
+  "tagName": "hermeschat-177",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-177/HermesChat-177.apk",
   "assetSize": 5328070,
-  "sha256": "c0045bba01cf4ffa602323033a2ab4ddc2bc6d27dac76fadee0acef85c586a88",
-  "signature": "MEYCIQC0Y3wJp9dWZI32+kGV4nEJWiArUuOcdrYFWnlIZXHV5wIhAKGhI26oY+gg4sDt/WaeOZ0sCqB5gG7rHSiAOZ1ttR0i",
-  "publishedAt": "2026-12-19T17:24:04Z",
-  "notes": ["feat(link): automatic device enrollment from hub session", "feat(link): one-tap connection screen"]
+  "sha256": "c04ac7a46c77e599b1cf54a1c06e4671f6cb75e8dede3199441e0540da2e5bb1",
+  "signature": "MEUCIFKF5dqTBTMbxjWXQYA7WbHI0ghc3B3ZsjcAWG9PeAxHAiEApDMXn1ysBnKMOOGVfNHJEX786Dm4ywnGVrs6lfDuLAY=",
+  "publishedAt": "2026-12-20T17:48:28Z",
+  "notes": ["fix(link): disable inactivity lease"]
 }
