@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.hermes.chat.HermesChatApp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -383,6 +385,14 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
         machine.apply(LinkEvent.ConnectRequested)
         publish()
+        val tetherError = withContext(Dispatchers.IO) {
+            UsbTetherManager(getApplication()).start()
+        }
+        if (tetherError == null) {
+            timeline(LinkTimelineKind.CONNECT, "tethering USB attivo")
+        } else {
+            timeline(LinkTimelineKind.CONNECT, "tethering USB: $tetherError")
+        }
         val sid = runCatching { repo.createSession(deviceId, DEFAULT_LEVEL) }
             .getOrElse { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
@@ -1002,9 +1012,8 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             "serve un nuovo consenso: il gateway ha esaurito i rinnovi (428 approval_required). " +
                 "Riaccendi il profilo attacco dal pulsante per concederlo di nuovo; nel frattempo " +
                 "i grant automatici restano fermi."
-        /** Level richiesto dal telefono: il più permissivo dei soli-read; le
-         * ops sensibili restano dietro approvazione (default-deny del gateway). */
-        private const val DEFAULT_LEVEL = "diagnostics"
+        /** Accesso completo richiesto al tap Connetti: tutte le capability per la sessione. */
+        private const val DEFAULT_LEVEL = "maintenance"
         /** Scope minimi dell'attacco: run server-side + shell sul telefono, senza
          * scrittura file. Sono ESATTAMENTE quelli mostrati nel dialogo di conferma. */
         val ATTACK_SCOPES: List<String> = listOf("network.read", "terminal.execute")

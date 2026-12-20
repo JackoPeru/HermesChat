@@ -180,7 +180,7 @@ fun LinkScreen(onBack: () -> Unit) {
                         Text(
                             when {
                                 state.provisioning -> "Recupero in automatico la configurazione dal hub…"
-                                state.linkConfigured -> "Configurazione pronta: un tap e poi comandami in chat."
+                                state.linkConfigured -> "Un tap avvia il tethering USB e concede tutte le capability della sessione."
                                 else -> "URL o chiave mancanti: aprili una volta dalle Impostazioni."
                             },
                             style = MaterialTheme.typography.bodySmall,

@@ -169,6 +169,8 @@ class LinkRepository(
             "device_id" to JsonPrimitive(deviceId),
             "conversation_id" to JsonPrimitive(conversationId()),
             "level" to JsonPrimitive(level),
+            // Consenso esplicito del tap Connetti: accesso completo per tutta la sessione.
+            "full_access" to JsonPrimitive(true),
         )))
         return (resp["sid"] as? JsonPrimitive)?.content
             ?: throw LinkApiException(0, "creazione sessione senza sid dal gateway")
