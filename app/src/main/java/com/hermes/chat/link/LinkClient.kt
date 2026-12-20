@@ -22,8 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Client WS HLK/0.1 verso il Link Gateway (`ws://<gateway>/v1/link/ws?sid=...`,
  * header Authorization: Bearer). Cycle di vita reale, non decorativo:
  *  - heartbeat `hb` ogni 2 s con `seq` monotono stretto; il server risponde `ack`;
- *  - lease di 6 s: se dal gateway non arriva nessun frame entro la lease la
- *    sessione è morta (PROTOCOL.md §2) e si chiude con session_expired;
+ *  - nessuna lease di inattività: la sessione non scade per tempo;
  *  - correlazione req→resp/err per `cid`, con deadline esplicita;
  *  - close pulito: op `disconnect` best-effort poi ws.close(1000);
  *  - MAI reconnect automatico: dopo una revoca o un errore la riconnessione è
@@ -34,7 +33,7 @@ class LinkClient(
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // WS: l'inattività è coperta dalla lease, non da OkHttp
+        .readTimeout(0, TimeUnit.SECONDS) // WS: nessun timeout di inattività, la sessione non ha lease
         .build(),
     /** Sid emesso dal gateway (POST /v1/link/sessions). Se null, non possiamo
      *  connettere: HLK/0.1 non ammette sid inventati dal client (gap n.1). */
@@ -65,7 +64,6 @@ class LinkClient(
     private val ended = java.util.concurrent.atomic.AtomicBoolean(false)
     private var hbJob: Job? = null
     private val seq = AtomicLong(-1)
-    private val lastInboundMs = AtomicLong(0)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<HlkEnvelope>>()
     @Volatile private var closedLocally = false
     @Volatile private var boundDid: String = ""
@@ -112,7 +110,6 @@ class LinkClient(
             .url(wsUrl)
             .header("Authorization", "Bearer $bearer")
             .build()
-        lastInboundMs.set(nowMs())
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 this@LinkClient.dispatchUi { it.onOpen() }
@@ -120,7 +117,6 @@ class LinkClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                lastInboundMs.set(nowMs())
                 val env = try {
                     Hlk.decode(text)
                 } catch (e: HlkException) {
@@ -255,14 +251,6 @@ class LinkClient(
             while (true) {
                 delay(HB_INTERVAL_MS)
                 val current = ws ?: return@launch
-                val idleMs = nowMs() - lastInboundMs.get()
-                if (idleMs >= SESSION_LEASE_MS) {
-                    failSession(
-                        HlkErrorCode.SESSION_EXPIRED,
-                        "nessun frame dal gateway da ${idleMs}ms (lease ${SESSION_LEASE_MS}ms)",
-                    )
-                    return@launch
-                }
                 val hb = HlkEnvelope(
                     type = HlkType.HB, sid = sid, cid = newCid(),
                     did = boundDid, ts = epochSeconds(), seq = nextSeq(),
@@ -313,6 +301,7 @@ class LinkClient(
         // Costanti esplicite del ciclo di vita (PROTOCOL.md §2), non magic number.
         const val CONNECT_TIMEOUT_S = 15L
         const val HB_INTERVAL_MS = 2_000L
+        @Deprecated("La sessione non ha più una lease di inattività")
         const val SESSION_LEASE_MS = 6_000L
         const val REQUEST_DEADLINE_MS = 10_000L
     }
