@@ -1,11 +1,11 @@
 {
-  "versionCode": 177,
-  "versionName": "0.1.0-gh177",
-  "tagName": "hermeschat-177",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-177/HermesChat-177.apk",
-  "assetSize": 5328070,
-  "sha256": "c04ac7a46c77e599b1cf54a1c06e4671f6cb75e8dede3199441e0540da2e5bb1",
-  "signature": "MEUCIFKF5dqTBTMbxjWXQYA7WbHI0ghc3B3ZsjcAWG9PeAxHAiEApDMXn1ysBnKMOOGVfNHJEX786Dm4ywnGVrs6lfDuLAY=",
-  "publishedAt": "2026-12-20T17:48:28Z",
-  "notes": ["fix(link): disable inactivity lease"]
+  "versionCode": 178,
+  "versionName": "0.1.0-gh178",
+  "tagName": "hermeschat-178",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-178/HermesChat-178.apk",
+  "assetSize": 5328134,
+  "sha256": "8de13daa75fd9151ce630f51fce0db348f40bcd6630b3ebcee311b9a8cde78cc",
+  "signature": "MEQCIGXdRTaOSFFbfXe4pfjxkJt5KDhnwgN7Zcyyg4X5a9ANAiA95bALtKpTBIpLRZyylaTAPyrB2D0wddcKFgXrOiF03Q==",
+  "publishedAt": "2026-12-20T21:02:44Z",
+  "notes": ["feat(link): plug and play USB full access"]
 }
