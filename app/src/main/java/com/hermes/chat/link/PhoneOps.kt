@@ -39,8 +39,8 @@ class PhoneOps(private val context: Context) {
     fun handles(op: HlkOp): Boolean =
         op == HlkOp.DEVICE_INFO || op == HlkOp.RESOURCES || op == HlkOp.UNLOCK
 
-    private fun deviceInfo(): JsonObject = JsonObject(
-        linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
+    private fun deviceInfo(): JsonObject {
+        val result = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "os" to JsonPrimitive("Android"),
             "version" to JsonPrimitive(Build.VERSION.RELEASE),
             "build" to JsonPrimitive(Build.DISPLAY),
@@ -51,8 +51,10 @@ class PhoneOps(private val context: Context) {
             "host" to JsonPrimitive(Build.HOST),
             "arch" to JsonPrimitive(Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"),
             "cores" to JsonPrimitive(Runtime.getRuntime().availableProcessors()),
-        ),
-    )
+        )
+        result["usb_mtp"] = MtpHostManager(context).inspect()
+        return JsonObject(result)
+    }
 
     private fun resources(): JsonObject {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
