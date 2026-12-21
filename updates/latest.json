@@ -1,11 +1,11 @@
 {
-  "versionCode": 178,
-  "versionName": "0.1.0-gh178",
-  "tagName": "hermeschat-178",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-178/HermesChat-178.apk",
-  "assetSize": 5328134,
-  "sha256": "8de13daa75fd9151ce630f51fce0db348f40bcd6630b3ebcee311b9a8cde78cc",
-  "signature": "MEQCIGXdRTaOSFFbfXe4pfjxkJt5KDhnwgN7Zcyyg4X5a9ANAiA95bALtKpTBIpLRZyylaTAPyrB2D0wddcKFgXrOiF03Q==",
-  "publishedAt": "2026-12-20T21:02:44Z",
-  "notes": ["feat(link): plug and play USB full access"]
+  "versionCode": 179,
+  "versionName": "0.1.0-gh179",
+  "tagName": "hermeschat-179",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-179/HermesChat-179.apk",
+  "assetSize": 5360898,
+  "sha256": "7e9351fdefc0b950af9366091c4b60edf8a36842c0bb29024bf6f23bab9e24eb",
+  "signature": "MEUCIB+V2iKYiFCSeRrw1AUeIPGAaMoVG/jeTms4ZQSAA1m+AiEAo3OOyP2FXrwlrwPen5YYcumGbM6z/xq7D2VU2xreYoc=",
+  "publishedAt": "2026-12-21T21:22:31Z",
+  "notes": ["feat(link): speed up USB and session flows", "feat(link): add MTP write probe", "feat(link): MTP USB host probe"]
 }
