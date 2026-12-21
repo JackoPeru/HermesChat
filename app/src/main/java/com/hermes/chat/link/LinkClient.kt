@@ -131,8 +131,8 @@ class LinkClient(
                         // req di un op: il transport DEVE rispondere con lo stesso
                         // cid, altrimenti l'agente prende un 504. Prima l'esecutore
                         // locale reale (device_info/resources), poi l'handler.
-                        if (op != null && op != HlkOp.REQUEST_PERMISSION && ops?.handles(op) == true) {
-                            runCatching { ops.execute(op) }
+                        if (op != null && op != HlkOp.REQUEST_PERMISSION && ops?.handles(op, env.args) == true) {
+                            runCatching { ops.execute(op, env.args) }
                                 .onSuccess { result ->
                                     sendQuiet(HlkEnvelope(
                                         type = HlkType.RESP, sid = sid, cid = env.cid, did = didOf(env),

@@ -34,16 +34,18 @@ class AdbHostManager(private val context: Context) {
         context.packageManager.hasSystemFeature("android.hardware.usb.host")
 
     /**
-     * Device con un'interfaccia vendor-specific (0xFF): è la forma con cui ADB si
-     * presenta su USB (subclass 0x42, protocol 0x01). Filtro intenzionalmente
-     * largo: la selezione della interfaccia giusta avviene in open().
+     * Dispositivi con un'interfaccia vendor-specific (0xFF): presentano solo
+     * l'interfaccia ADB canonica (classe 0xFF, subclass 0x42, protocol 0x01);
+     * altri vendor-specific restano fuori.
      */
+    private fun isAdbInterface(iface: UsbInterface): Boolean =
+        iface.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC &&
+            iface.interfaceSubclass == 0x42 && iface.interfaceProtocol == 0x01
+
     fun findAdbCandidates(): List<UsbDevice> {
         val mgr = usbManager ?: return emptyList()
         return mgr.deviceList.values.filter { device ->
-            (0 until device.interfaceCount).any { i ->
-                device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
-            }
+            (0 until device.interfaceCount).any { i -> isAdbInterface(device.getInterface(i)) }
         }
     }
 
@@ -61,8 +63,9 @@ class AdbHostManager(private val context: Context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 context.unregisterReceiver(this)
+                val grantedDevice = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
                 val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
-                    device == intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    grantedDevice?.deviceName == device.deviceName
                 onResult(granted)
             }
         }
@@ -123,7 +126,7 @@ class AdbHostManager(private val context: Context) {
         val connection = mgr.openDevice(device) ?: return null
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
-            if (iface.interfaceClass != UsbConstants.USB_CLASS_VENDOR_SPEC) continue
+            if (!isAdbInterface(iface)) continue
             if (!connection.claimInterface(iface, true)) continue
             var epIn: UsbEndpoint? = null
             var epOut: UsbEndpoint? = null

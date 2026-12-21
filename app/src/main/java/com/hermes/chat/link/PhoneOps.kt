@@ -7,23 +7,24 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import com.hermes.chat.link.transport.adb.AdbUsbClient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Esecutore locale dei pochi op HLK che il telefono stesso può eseguire come
- * dispositivo Link: device_info e resources, con valori REALI da Build/
- * ActivityManager/BatteryManager. Niente valori simulati: un op non
- * implementato riceve err `not_supported`, che è un esito onesto.
+ * Esecutore locale dei op HLK che il telefono stesso può eseguire come
+ * dispositivo Link: device_info/resources/unlock e terminal con transport=usb_adb.
+ * Niente valori simulati: un op non implementato riceve err `not_supported`.
  *
- * scope/durata: ops di sola lettura, sotto 1 KB di payload. screenshot/input/
- * ui_tree richiedono permessi e flusso di approvazione: NON implementati qui,
- * fase successiva con il contratto di consenso applicato.
+ * scope/durata: screenshot/input/ui_tree richiedono permessi e flusso di
+ * approvazione: NON implementati qui. terminal usb_adb ha deadline esplicito.
  */
 class PhoneOps(private val context: Context) {
 
+    private val adbClient by lazy { AdbUsbClient(context) }
+
     /** Ritorna il JsonObject del result, o lancia HlkException(not_supported). */
-    fun execute(op: HlkOp): JsonObject {
+    fun execute(op: HlkOp, args: JsonObject? = null): JsonObject {
         // L'azione remota è in corso: la patina deve essere a schermo mentre
         // l'agente usa il telefono (regola di Matteo, 2026-12-10).
         LinkVeil.pulse(context)
@@ -31,13 +32,20 @@ class PhoneOps(private val context: Context) {
             HlkOp.DEVICE_INFO -> deviceInfo()
             HlkOp.RESOURCES -> resources()
             HlkOp.UNLOCK -> LinkUnlock.unlock(context)
+            HlkOp.TERMINAL -> {
+                if (string(args, "transport") != "usb_adb") {
+                    throw HlkException(HlkErrorCode.NOT_SUPPORTED, "terminal senza transport=usb_adb")
+                }
+                adbShell(args)
+            }
             else -> throw HlkException(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non implementato sul telefono")
         }
     }
 
     /** Compatibilità con l'handler: true solo per ciò che eseguiamo davvero. */
-    fun handles(op: HlkOp): Boolean =
-        op == HlkOp.DEVICE_INFO || op == HlkOp.RESOURCES || op == HlkOp.UNLOCK
+    fun handles(op: HlkOp, args: JsonObject? = null): Boolean =
+        op == HlkOp.DEVICE_INFO || op == HlkOp.RESOURCES || op == HlkOp.UNLOCK ||
+            (op == HlkOp.TERMINAL && string(args, "transport") == "usb_adb")
 
     private fun deviceInfo(): JsonObject {
         val result = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
@@ -55,6 +63,24 @@ class PhoneOps(private val context: Context) {
         result["usb_mtp"] = MtpHostManager(context).inspect()
         return JsonObject(result)
     }
+
+    private fun adbShell(args: JsonObject?): JsonObject {
+        val command = string(args, "cmd")
+            ?: throw HlkException(HlkErrorCode.BAD_REQUEST, "terminal usb_adb richiede args.cmd")
+        val timeoutMs = string(args, "timeout_ms")?.let {
+            it.toIntOrNull() ?: throw HlkException(HlkErrorCode.BAD_REQUEST, "timeout_ms non intero")
+        } ?: 10_000
+        val result = adbClient.shell(command, timeoutMs)
+        return JsonObject(linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
+            "transport" to JsonPrimitive("usb_adb"),
+            "command" to JsonPrimitive(result.command),
+            "output" to JsonPrimitive(result.output),
+            "complete" to JsonPrimitive(result.complete),
+        ))
+    }
+
+    private fun string(args: JsonObject?, key: String): String? =
+        (args?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private fun resources(): JsonObject {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hermes.chat.HermesChatApp
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,7 @@ data class LinkUiState(
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
+    private val phoneOps: PhoneOps by lazy { PhoneOps(app) }
     private val machine = LinkStateMachine()
     /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
     private var client: LinkClient? = null
@@ -385,20 +387,21 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
         machine.apply(LinkEvent.ConnectRequested)
         publish()
-        val tetherError = withContext(Dispatchers.IO) {
-            UsbTetherManager(getApplication()).start()
+        val (sessionResult, tetherError) = coroutineScope {
+            val session = async { runCatching { repo.createSession(deviceId, DEFAULT_LEVEL) } }
+            val tether = async(Dispatchers.IO) { UsbTetherManager(getApplication()).start() }
+            Pair(session.await(), tether.await())
         }
         if (tetherError == null) {
             timeline(LinkTimelineKind.CONNECT, "tethering USB attivo")
         } else {
             timeline(LinkTimelineKind.CONNECT, "tethering USB: $tetherError")
         }
-        val sid = runCatching { repo.createSession(deviceId, DEFAULT_LEVEL) }
-            .getOrElse { e ->
-                applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
-                banner("creazione sessione: ${e.message}")
-                return@launch
-            }
+        val sid = sessionResult.getOrElse { e ->
+            applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
+            banner("creazione sessione: ${e.message}")
+            return@launch
+        }
         // Il consenso locale è già avvenuto: è l'utente che ha premuto Connect.
         // (La sessione nasce IDLE nel gateway: la prima transizione legale è PAIRING.)
         runCatching { repo.transition(sid, "PAIRING") }
@@ -412,7 +415,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         val c = LinkClient(
             scope = viewModelScope,
             gatewaySid = sid,
-            ops = PhoneOps(getApplication()),
+            ops = phoneOps,
         )
         client = c
         runCatching { c.connect(url, deviceId, key, handler) }
@@ -481,24 +484,29 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Card dispositivo + capacità + pending approvals: sempre dal gateway reale. */
     fun refresh() = viewModelScope.launch {
-        runCatching { repo.status() }
-            .onSuccess { status -> _ui.update { s -> s.copy(status = status, lastError = null) } }
-            .onFailure { e -> banner("status: ${e.message}") }
-        runCatching { repo.capabilities() }
-            .onSuccess { caps -> _ui.update { s -> s.copy(capabilities = caps) } }
-            .onFailure { e -> banner("capabilities: ${e.message}") }
-        runCatching { repo.pendingApprovals() }
-            .onSuccess { pending ->
-                val now = System.currentTimeMillis()
-                _ui.update { s ->
-                    val known = s.approvals.associateBy { it.id }
-                    s.copy(approvals = (pending.map { p ->
-                        known[p.id] ?: LinkApproval(p.id, p.op, p.argsHash, p.expiresAt, now)
-                    } + s.approvals.filter { a -> pending.none { it.id == a.id } })
-                        .sortedBy { it.receivedAtMs })
+        coroutineScope {
+            val status = async { runCatching { repo.status() } }
+            val capabilities = async { runCatching { repo.capabilities() } }
+            val approvals = async { runCatching { repo.pendingApprovals() } }
+            status.await()
+                .onSuccess { value -> _ui.update { s -> s.copy(status = value, lastError = null) } }
+                .onFailure { e -> banner("status: ${e.message}") }
+            capabilities.await()
+                .onSuccess { value -> _ui.update { s -> s.copy(capabilities = value) } }
+                .onFailure { e -> banner("capabilities: ${e.message}") }
+            approvals.await()
+                .onSuccess { pending ->
+                    val now = System.currentTimeMillis()
+                    _ui.update { s ->
+                        val known = s.approvals.associateBy { it.id }
+                        s.copy(approvals = (pending.map { p ->
+                            known[p.id] ?: LinkApproval(p.id, p.op, p.argsHash, p.expiresAt, now)
+                        } + s.approvals.filter { a -> pending.none { it.id == a.id } })
+                            .sortedBy { it.receivedAtMs })
+                    }
                 }
-            }
-            .onFailure { e -> banner("approvals: ${e.message}") }
+                .onFailure { e -> banner("approvals: ${e.message}") }
+        }
         // profili attack: mai vita locale inventata — se il sid non c'è più, vuoti.
         val sid = client?.sessionId
         if (sid != null && machine.state == LinkSessionState.ACTIVE) {

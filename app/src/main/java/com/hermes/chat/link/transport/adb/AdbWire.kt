@@ -2,17 +2,7 @@ package com.hermes.chat.link.transport.adb
 
 import java.nio.charset.StandardCharsets
 
-/**
- * Framing del protocollo ADB lato host (lato telefono), puro JVM: nessuna
- * dipendenza Android così incapsula il BulkTransfer di AdbHostManager ed è
- * testabile senza hardware. Header = 6 parole u32 little-endian (24 byte):
- * command, arg0, arg1, payload_len, checksum, magic.
- *
- * Contratto (verificato nel test round-trip): magic = 0x01000001 costante di
- * framing; checksum = somma (mod 2^32) delle 4 parole che la precedono;
- * CNXN arg0 = versione ADB (42 nel test, vedi test JVM).
- */
-
+/** Framing ADB host-side: header di 24 byte, payload con data_check e magic corretti. */
 class AdbProtocolException(message: String) : Exception(message)
 
 data class AdbMessage(
@@ -26,49 +16,47 @@ data class AdbMessage(
         payload.contentEquals(other.payload)
 
     override fun hashCode(): Int {
-        var r = command
-        r = 31 * r + arg0
-        r = 31 * r + arg1
-        r = 31 * r + payload.contentHashCode()
-        return r
+        var result = command
+        result = 31 * result + arg0
+        result = 31 * result + arg1
+        result = 31 * result + payload.contentHashCode()
+        return result
     }
 }
 
 object AdbWire {
-    /** Magic costante dell'header di framing (dal protocollo verificato nel task). */
-    const val MAGIC: Int = 0x01000001
     const val HEADER_BYTES = 24
-    /** Tetto hard: su USB bulk un pacchetto vale 512B; 256KiB è il massimo utile. */
     const val MAX_PAYLOAD_BYTES = 256 * 1024
+    const val ADB_VERSION: Int = 0x01000000
 
-    // Versione ADB dichiarata nella CNXN del test round-trip.
-    const val ADB_VERSION_42 = 42
+    const val AUTH_TOKEN = 1
+    const val AUTH_SIGNATURE = 2
+    const val AUTH_RSAPUBLICKEY = 3
 
-    // Comandi 4-char codificati little-endian (primo carattere = byte basso).
     fun command(name: String): Int {
         require(name.length == 4) { "un comando ADB è esattamente 4 caratteri: $name" }
-        return name.foldRight(0) { c, acc -> (acc shl 8) or c.code }
+        return name.foldIndexed(0) { index, acc, c -> acc or (c.code shl (8 * index)) }
     }
 
-    fun commandName(code: Int): String {
-        val chars = CharArray(4) { i -> ((code ushr (8 * i)) and 0xFF).toChar() }
-        return String(chars)
-    }
+    fun commandName(code: Int): String =
+        String(CharArray(4) { i -> ((code ushr (8 * i)) and 0xFF).toChar() })
 
     val CNXN = command("CNXN")
     val AUTH = command("AUTH")
     val OPEN = command("OPEN")
-    /** OKAY è il frame "ready" (pronto-a-scrivere/letto): READY == OKAY. */
     val OKAY = command("OKAY")
     val READY = OKAY
     val WRTE = command("WRTE")
     val CLSE = command("CLSE")
 
-    /** checksum = somma mod 2^32 delle 4 parole precedenti l'header. */
-    fun checksum(command: Int, arg0: Int, arg1: Int, payloadLen: Int): Int =
-        ((command.toLong() and 0xFFFFFFFFL) + (arg0.toLong() and 0xFFFFFFFFL) +
-            (arg1.toLong() and 0xFFFFFFFFL) + (payloadLen.toLong() and 0xFFFFFFFFL))
-            .toInt()
+    fun magic(command: Int): Int = command xor 0xFFFFFFFF.toInt()
+
+    /** data_check = somma dei byte non firmati del payload. */
+    fun checksum(payload: ByteArray): Int {
+        var sum = 0L
+        for (byte in payload) sum += byte.toInt() and 0xFF
+        return sum.toInt()
+    }
 
     fun encode(msg: AdbMessage): ByteArray {
         if (msg.payload.size > MAX_PAYLOAD_BYTES) {
@@ -79,17 +67,12 @@ object AdbWire {
         putWord(out, 4, msg.arg0)
         putWord(out, 8, msg.arg1)
         putWord(out, 12, msg.payload.size)
-        putWord(out, 16, checksum(msg.command, msg.arg0, msg.arg1, msg.payload.size))
-        putWord(out, 20, MAGIC)
+        putWord(out, 16, checksum(msg.payload))
+        putWord(out, 20, magic(msg.command))
         msg.payload.copyInto(out, HEADER_BYTES)
         return out
     }
 
-    /**
-     * Decode da un buffer che contiene esattamente un messaggio. Richiama i tipi
-     * chiusi del framing: magic errato, checksum errato, lunghezza incoerente o
-     * payload oltre tetto -> [AdbProtocolException] (mai repair silenzioso).
-     */
     fun decode(bytes: ByteArray): AdbMessage {
         if (bytes.size < HEADER_BYTES) {
             throw AdbProtocolException("buffer di ${bytes.size} byte < header di $HEADER_BYTES")
@@ -100,10 +83,8 @@ object AdbWire {
         val len = readWord(bytes, 12)
         val sum = readWord(bytes, 16)
         val magic = readWord(bytes, 20)
-        if (magic != MAGIC) {
-            throw AdbProtocolException(
-                "magic ${magic.hexWord()} atteso ${MAGIC.hexWord()}"
-            )
+        if (magic != magic(command)) {
+            throw AdbProtocolException("magic ${magic.hexWord()} atteso ${magic(command).hexWord()}")
         }
         if (len < 0 || len > MAX_PAYLOAD_BYTES) {
             throw AdbProtocolException("payload dichiarato $len fuori dal tetto $MAX_PAYLOAD_BYTES")
@@ -111,21 +92,22 @@ object AdbWire {
         if (bytes.size != HEADER_BYTES + len) {
             throw AdbProtocolException("frame di ${bytes.size} byte, header dichiara $len di payload")
         }
-        val expected = checksum(command, arg0, arg1, len)
+        val payload = bytes.copyOfRange(HEADER_BYTES, bytes.size)
+        val expected = checksum(payload)
         if (sum != expected) {
             throw AdbProtocolException("checksum ${sum.hexWord()} atteso ${expected.hexWord()}")
         }
-        return AdbMessage(command, arg0, arg1, bytes.copyOfRange(HEADER_BYTES, bytes.size))
+        return AdbMessage(command, arg0, arg1, payload)
     }
 
-    /** payload come testo UTF-8 (banner CNXN, token AUTH, stringhe OPEN). */
-    fun payloadText(msg: AdbMessage): String = String(msg.payload, StandardCharsets.UTF_8)
+    fun payloadText(msg: AdbMessage): String =
+        String(msg.payload, StandardCharsets.UTF_8).trimEnd('\u0000')
 
-    private fun putWord(buf: ByteArray, off: Int, v: Int) {
-        buf[off] = (v and 0xFF).toByte()
-        buf[off + 1] = ((v ushr 8) and 0xFF).toByte()
-        buf[off + 2] = ((v ushr 16) and 0xFF).toByte()
-        buf[off + 3] = ((v ushr 24) and 0xFF).toByte()
+    private fun putWord(buf: ByteArray, off: Int, value: Int) {
+        buf[off] = (value and 0xFF).toByte()
+        buf[off + 1] = ((value ushr 8) and 0xFF).toByte()
+        buf[off + 2] = ((value ushr 16) and 0xFF).toByte()
+        buf[off + 3] = ((value ushr 24) and 0xFF).toByte()
     }
 
     private fun readWord(buf: ByteArray, off: Int): Int =
