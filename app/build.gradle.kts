@@ -127,6 +127,7 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.backdrop)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     // Test-only (non finisce nell'APK): runner per il singolo instrumented test
     // sulla feature usb.host. Nessuna dipendenza runtime nuova per l'app.
     androidTestImplementation(libs.junit)

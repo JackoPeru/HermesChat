@@ -75,6 +75,7 @@ class ChatService : Service() {
     companion object {
         private const val CHANNEL_RUN = "hermes_run"
         private const val CHANNEL_DONE = "hermes_done"
+        private const val CHANNEL_APPROVAL = "hermes_approval"
         private const val NOTIF_ID = 42
         private const val DONE_NOTIF_ID = 43
         private const val ACTION_DONE = "com.hermes.chat.RUN_DONE"
@@ -88,6 +89,7 @@ class ChatService : Service() {
                 NotificationChannel(CHANNEL_RUN, "Sessione attiva", NotificationManager.IMPORTANCE_LOW),
             )
             ensureHighChannel(nm, CHANNEL_DONE, "Risposte completate", null)
+            ensureHighChannel(nm, CHANNEL_APPROVAL, "Approvazioni richieste", null)
         }
 
         /**
@@ -104,6 +106,23 @@ class ChatService : Service() {
                 .setContentText(title ?: "Apri HermesChat per leggerla")
                 .setAutoCancel(true)
                 // id per sessione: un "finito" di un'altra run non ne schiaccia uno vivo.
+                .setContentIntent(openAppIntent(ctx, tag.hashCode(), sessionId))
+                .build()
+            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(tag.hashCode(), n) }
+        }
+
+        /** Notifica di approval con apertura diretta della chat che attende la scelta. */
+        fun notifyApproval(ctx: Context, sessionId: String?, title: String?, detail: String?) {
+            if (!androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
+            ensureChannels(ctx)
+            val tag = "approval_${sessionId.orEmpty()}"
+            val n = NotificationCompat.Builder(ctx, CHANNEL_APPROVAL)
+                .setSmallIcon(R.drawable.ic_mark)
+                .setContentTitle("Approvazione richiesta")
+                .setContentText(detail?.take(140) ?: title ?: "Hermes attende una tua scelta")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detail ?: title.orEmpty()))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(openAppIntent(ctx, tag.hashCode(), sessionId))
                 .build()
             runCatching { ctx.getSystemService(NotificationManager::class.java).notify(tag.hashCode(), n) }

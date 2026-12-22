@@ -35,6 +35,10 @@ data class HubNotice(
     val sessionId: String,
     val profile: String,
     val severity: String,
+    val kind: String? = null,
+    val category: String? = null,
+    val automationId: String? = null,
+    val runId: String? = null,
 )
 
 object HubNotifier {
@@ -105,9 +109,23 @@ object HubNotifier {
         return posted
     }
 
+    internal fun isApproval(n: HubNotice): Boolean {
+        val kind = n.kind.orEmpty().lowercase()
+        val category = n.category.orEmpty().lowercase()
+        val title = n.title.lowercase()
+        return kind == "approval" || category.contains("approv") ||
+            title.contains("approv") || title.contains("permesso")
+    }
+
+    internal fun isAutomation(n: HubNotice): Boolean =
+        !n.automationId.isNullOrBlank() || n.kind in setOf("cron", "automation", "scheduled")
+
     private fun post(context: Context, n: HubNotice): Boolean {
         if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled())
             return false
+        val settings = (context.applicationContext as? HermesChatApp)?.settings?.value
+        if (settings?.notifyApprovals == false && isApproval(n)) return false
+        if (settings?.notifyAutomations == false && isAutomation(n)) return false
         ensureChannels(context)
         val pm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Tap: la rotazione è la regola pura noticeDeepLinkUri (Models.kt): le

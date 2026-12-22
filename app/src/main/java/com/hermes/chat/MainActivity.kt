@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
             app.submitFirstMessage(intent.getStringExtra("first_message"))
         }
         handleDeepLink(app, intent)
+        handleShare(app, intent)
         // Inbox hub (cron/bot → notifica): il worker copre l'app chiusa; il loop
         // in-app del ViewModel copre l'app aperta. Rispetta il toggle: una schedule
         // incondizionata riaccende (KEEP) un poll che l'utente aveva spento.
@@ -112,6 +113,20 @@ class MainActivity : ComponentActivity() {
             app.submitFirstMessage(intent.getStringExtra("first_message"))
         }
         handleDeepLink(app, intent)
+        handleShare(app, intent)
+    }
+
+    private fun handleShare(app: HermesChatApp, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        @Suppress("DEPRECATION")
+        val stream = intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+        if (text.isNullOrBlank() && stream == null) return
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val attachment = stream?.let { readChatAttachment(this@MainActivity, it) }
+            if (text.isNullOrBlank() && attachment == null) return@launch
+            app.submitShare(SharedContent(text = text, attachment = attachment))
+        }
     }
 
     private fun handleDeepLink(app: HermesChatApp, intent: Intent?) {

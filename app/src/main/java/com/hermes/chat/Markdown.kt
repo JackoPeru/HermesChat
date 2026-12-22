@@ -7,7 +7,7 @@ package com.hermes.chat
  * sufficiente ai prompt e volutamente economico da riusare ad ogni batch di
  * delta in streaming.
  */
-enum class SpanStyle { BOLD, ITALIC, CODE, LINK }
+enum class SpanStyle { BOLD, ITALIC, CODE, LINK, STRIKETHROUGH }
 enum class Align { LEFT, CENTER, RIGHT }
 
 data class Span(val text: String, val styles: Set<SpanStyle> = emptySet(), val link: String? = null)
@@ -16,6 +16,8 @@ sealed interface Blk {
     data class Heading(val level: Int, val spans: List<Span>) : Blk
     data class Paragraph(val spans: List<Span>) : Blk
     data class Bullet(val depth: Int, val spans: List<Span>) : Blk
+    data class OrderedBullet(val depth: Int, val number: Int, val spans: List<Span>) : Blk
+    data class Quote(val spans: List<Span>) : Blk
     data class CodeBlock(val lang: String?, val body: String, val closed: Boolean = true) : Blk
     data class Image(val url: String, val alt: String) : Blk
     data class MediaRef(val path: String) : Blk
@@ -131,6 +133,8 @@ private fun findLink(s: String): LinkHit? {
 // ricompilate per riga costavano ~una compilazione per riga per delta.
 private val HEADING_RE = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET_RE = Regex("^(\\s*)[-*]\\s+(.*)$")
+private val ORDERED_BULLET_RE = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
+private val QUOTE_RE = Regex("^(\\s*)>\\s?(.*)$")
 
 /** Apertura di un fence: indentura, numero di backtick, info string. */
 private val FENCE_RE = Regex("^(\\s*)(`{3,})(.*)$")
@@ -221,6 +225,24 @@ fun parseMarkdown(src: String): List<Blk> {
             continue
         }
 
+        val orderedBullet = ORDERED_BULLET_RE.find(line)
+        if (orderedBullet != null) {
+            flushPara()
+            blocks.add(Blk.OrderedBullet(
+                depth = orderedBullet.groupValues[1].length / 2,
+                number = orderedBullet.groupValues[2].toInt(),
+                spans = parseInline(orderedBullet.groupValues[3]),
+            ))
+            continue
+        }
+
+        val quote = QUOTE_RE.find(line)
+        if (quote != null) {
+            flushPara()
+            blocks.add(Blk.Quote(parseInline(quote.groupValues[2])))
+            continue
+        }
+
         val bullet = BULLET_RE.find(line)
         if (bullet != null) {
             flushPara()
@@ -269,8 +291,9 @@ fun parseInline(src: String): List<Span> {
         val codeIdx = rest.indexOf('`')
         val boldIdx = rest.indexOf("**")
         val italicIdx = rest.indexOf('*')
+        val strikeIdx = rest.indexOf("~~")
 
-        val next = listOf(link?.start, codeIdx.takeIf { it >= 0 }, boldIdx.takeIf { it >= 0 }, italicIdx.takeIf { it >= 0 })
+        val next = listOf(link?.start, codeIdx.takeIf { it >= 0 }, boldIdx.takeIf { it >= 0 }, italicIdx.takeIf { it >= 0 }, strikeIdx.takeIf { it >= 0 })
             .filterNotNull().minOrNull()
         if (next == null) {
             spans.add(Span(rest))
@@ -302,6 +325,12 @@ fun parseInline(src: String): List<Span> {
                 val end = rest.indexOf("**", 2)
                 if (end < 0) { spans.add(Span(rest)); break }
                 spans.add(Span(rest.substring(2, end), setOf(SpanStyle.BOLD)))
+                rest = rest.substring(end + 2)
+            }
+            rest.startsWith("~~") -> {
+                val end = rest.indexOf("~~", 2)
+                if (end < 0) { spans.add(Span(rest)); break }
+                spans.add(Span(rest.substring(2, end), setOf(SpanStyle.STRIKETHROUGH)))
                 rest = rest.substring(end + 2)
             }
             rest.startsWith("*") -> {

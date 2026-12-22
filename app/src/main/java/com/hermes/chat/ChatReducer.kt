@@ -42,6 +42,7 @@ data class ChatUiState(
     // metà run (delta senza run.started: la run è viva, l'item va creato).
     val runEnded: Boolean = false,
     val runId: String? = null,
+    val approval: ApprovalRequest? = null,
     val error: String? = null,
     /** ms epoch dell'ultimo segnale utile (invio o evento SSE): alimenta lo status. */
     val lastActivityTs: Long = 0L,
@@ -261,7 +262,7 @@ object Reducer {
             items = state.items + UiMsg(
                 id = "local-user-${state.items.size}", role = "user", text = text, attachments = attachments,
             ),
-            error = null, running = true, runEnded = false,
+            error = null, running = true, runEnded = false, approval = null,
             lastActivityTs = System.currentTimeMillis(), firstToken = false,
         )
 
@@ -286,7 +287,7 @@ object Reducer {
 
     private fun applyInner(state: ChatUiState, ev: StreamEvent): ChatUiState = when (ev.type) {
         "run.started" -> state.copy(
-            running = true, runEnded = false, runId = ev.runId ?: state.runId, error = null,
+            running = true, runEnded = false, runId = ev.runId ?: state.runId, error = null, approval = null,
             // Turno nuovo: nessuna fase nota, nessun tool attivo, nessun pensiero.
             // Le deleghe si azzerano solo per un run DIVERSO da quello già seguito:
             // il replay attaccato riporta il run.started del run corrente e non deve
@@ -502,13 +503,19 @@ object Reducer {
             }
         }
 
+        "approval.request" -> ev.approval?.let { approval ->
+            state.copy(approval = approval, running = true)
+        } ?: state
+
+        "approval.settled", "approval.responded" -> state.copy(approval = null)
+
         "run.completed" -> {
             val settled = state.items.map { if (it.state == "streaming") it.copy(state = if (it.text.isBlank()) "failed" else "done") else it }
             // Fine del run PADRE: i figli ancora in coda/in esecuzione RESTANO —
             // sono il task in background che l'utente vede anche sul desktop, e la
             // chat deve continuare a dire che riprenderà. Tutte concluse = si toglie
             // tutto (banner/chip), come fa il desktop quando la sezione sparisce.
-            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null,
+            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null, approval = null,
                 reasoningSeen = false, subagents = subagentsOrEmpty(state.subagents))
         }
 
@@ -518,7 +525,7 @@ object Reducer {
             val settled = state.items.map {
                 if (it.state == "streaming") it.copy(state = "failed") else it
             }
-            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null, reasoningSeen = false,
+            state.copy(items = settled, running = false, runEnded = true, phase = null, activeTool = null, approval = null, reasoningSeen = false,
                 subagents = subagentsOrEmpty(state.subagents),
                 error = if (ev.type == "run.failed") ev.text ?: ev.preview ?: "run fallito" else state.error)
         }

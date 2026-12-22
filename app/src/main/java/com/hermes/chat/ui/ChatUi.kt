@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -121,6 +122,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material3.DrawerValue
 import com.hermes.chat.ChatViewModel
+import com.hermes.chat.ChatAttachment
+import com.hermes.chat.chatAttachmentDisplayName
+import com.hermes.chat.mimeTypeFromDataUrl
+import com.hermes.chat.readChatAttachment
 import com.hermes.chat.animatedImageToDataUrl
 import com.hermes.chat.AssistantUnread
 import com.hermes.chat.DEFAULT_BASE_URL
@@ -174,6 +179,9 @@ fun MainScaffold(app: HermesChatApp) {
     var showLink by rememberSaveable { mutableStateOf(false) }
     var showInbox by rememberSaveable { mutableStateOf(false) }
     var showActivity by rememberSaveable { mutableStateOf(false) }
+    var showWorkspace by rememberSaveable { mutableStateOf(false) }
+    var showCapabilities by rememberSaveable { mutableStateOf(false) }
+    var showGroups by rememberSaveable { mutableStateOf(false) }
     val jobAlerts by vm.jobAlerts.collectAsState()
     // Voce "Assistente" del drawer: esiste solo se la discovery del thread continuo
     // del bot ha risposto (null → nessuna riga, nessun errore) + i suoi non-letti.
@@ -244,11 +252,15 @@ fun MainScaffold(app: HermesChatApp) {
                     onAssign = { id, pid -> vm.assignProject(id, pid) },
                     currentId = ui.sessionId,
                     onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
+                    onSearch = { filter -> vm.refreshSessions(filter) },
                     onSelect = { id, profile -> vm.openSession(id, profile.ifBlank { null }); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
                     onLink = { showLink = true; scope.launch { drawerState.close() } },
                     onInbox = { showInbox = true; scope.launch { drawerState.close() } },
                     onActivity = { showActivity = true; scope.launch { drawerState.close() } },
+                    onWorkspace = { showWorkspace = true; scope.launch { drawerState.close() } },
+                    onCapabilities = { showCapabilities = true; scope.launch { drawerState.close() } },
+                    onGroups = { showGroups = true; scope.launch { drawerState.close() } },
                     jobAlerts = jobAlerts,
                     assistantId = assistantId,
                     assistantUnread = assistantUnread,
@@ -287,6 +299,15 @@ fun MainScaffold(app: HermesChatApp) {
     if (showActivity) {
         ActivityScreen(vm = vm, onBack = { showActivity = false })
     }
+    if (showWorkspace) {
+        WorkspaceScreen(client = runtime?.client, onBack = { showWorkspace = false })
+    }
+    if (showCapabilities) {
+        CapabilitiesScreen(client = runtime?.client, onBack = { showCapabilities = false })
+    }
+    if (showGroups) {
+        GroupsScreen(client = runtime?.client, onBack = { showGroups = false })
+    }
 }
 
 // ---------------------------------------------------------------- drawer --
@@ -307,11 +328,15 @@ private fun DrawerContent(
     onAssign: (String, String?) -> Unit,
     currentId: String?,
     onNewChat: () -> Unit,
+    onSearch: (String?) -> Unit,
     onSelect: (id: String, botProfile: String) -> Unit,
     onSettings: () -> Unit,
     onLink: () -> Unit,
     onInbox: () -> Unit,
     onActivity: () -> Unit,
+    onWorkspace: () -> Unit,
+    onCapabilities: () -> Unit,
+    onGroups: () -> Unit,
     jobAlerts: Int,
     assistantId: String?,
     assistantUnread: Int,
@@ -323,6 +348,11 @@ private fun DrawerContent(
 ) {
     val pal = chatPalette()
     var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(query) {
+        val filter = query.trim()
+        delay(350)
+        onSearch(filter.ifBlank { null })
+    }
     var pendingDelete by remember { mutableStateOf<SessionRow?>(null) }
     var menuRow by remember { mutableStateOf<SessionRow?>(null) }
     var moveRow by remember { mutableStateOf<SessionRow?>(null) }
@@ -385,6 +415,12 @@ private fun DrawerContent(
             NavRow(Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
             Spacer(Modifier.height(2.dp))
             NavRow(Icons.Default.History, "Attività", 0, onActivity)
+            Spacer(Modifier.height(2.dp))
+            NavRow(Icons.Default.FolderOpen, "Workspace", 0, onWorkspace)
+            Spacer(Modifier.height(2.dp))
+            NavRow(Icons.Default.Settings, "Capabilities", 0, onCapabilities)
+            Spacer(Modifier.height(2.dp))
+            NavRow(Icons.Default.Group, "Gruppi", 0, onGroups)
             Spacer(Modifier.height(2.dp))
             NavRow(Icons.Default.Usb, "Link", 0, onLink)
             Spacer(Modifier.height(10.dp))
@@ -776,6 +812,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val modelSels by vm.modelSels.collectAsState()
     val modelSel = modelSels[ui.sessionId ?: ChatViewModel.NEW_CHAT_KEY]
     var modelSheet by remember { mutableStateOf(false) }
+    var steerOpen by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var lastBannerText by remember { mutableStateOf<String?>(null) }
@@ -788,7 +825,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     }
     var msgMenu by remember { mutableStateOf<UiMsg?>(null) }
     var viewerImage by remember { mutableStateOf<String?>(null) }
-    val attachments = remember { mutableStateListOf<String>() }
+    val attachments = remember { mutableStateListOf<ChatAttachment>() }
     // Invio fallito prima della partenza: il VM rimanda indietro la bozza.
     // Solo se il composer è ancora vuoto: non calpestiamo testo appena scritto.
     LaunchedEffect(Unit) {
@@ -798,6 +835,17 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 attachments.addAll(a)
             }
         }
+    }
+    val pendingShare by vm.pendingShare.collectAsState()
+    LaunchedEffect(pendingShare) {
+        val share = pendingShare ?: return@LaunchedEffect
+        share.text?.takeIf { it.isNotBlank() }?.let { shared ->
+            input = if (input.isBlank()) shared else "$input\n$shared"
+        }
+        share.attachment?.let { attachment ->
+            if (attachments.size < 4) attachments.add(attachment)
+        }
+        vm.consumePendingShare()
     }
     var recording by remember { mutableStateOf(false) }
     val recorder = remember { WavRecorder() }
@@ -873,12 +921,32 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 }.getOrNull()
             }
             if (anim != null) {
-                attachments.add(anim)
+                attachments.add(ChatAttachment(
+                    url = anim,
+                    filename = chatAttachmentDisplayName(ctx, uri),
+                    mimeType = mimeTypeFromDataUrl(anim),
+                ))
             } else {
                 val img = compressImageToDataUrl(ctx, uri)
-                if (img != null) attachments.add(img)
+                if (img != null) attachments.add(ChatAttachment(
+                    url = img,
+                    filename = chatAttachmentDisplayName(ctx, uri),
+                    mimeType = mimeTypeFromDataUrl(img),
+                ))
                 else android.widget.Toast.makeText(ctx, "Non riesco a leggere quell'immagine (o supera i 12 MB).", android.widget.Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            if (attachments.size >= 4) {
+                android.widget.Toast.makeText(ctx, "Massimo 4 allegati per messaggio.", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val file = withContext(Dispatchers.IO) { readChatAttachment(ctx, uri) }
+            if (file != null) attachments.add(file)
+            else android.widget.Toast.makeText(ctx, "File non leggibile o oltre 12 MB.", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1168,6 +1236,14 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 }
             }
 
+            RunApprovalCard(
+                approval = ui.chat.approval,
+                onChoice = { choice ->
+                    ui.chat.approval?.let { vm.resolveApproval(it, choice) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp + imeExtra),
+            )
+
             ChatComposer(
                 value = input,
                 onValueChange = { input = it },
@@ -1196,6 +1272,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
                 },
+                onPickFile = { pickFile.launch(arrayOf("*/*")) },
                 research = research,
                 onToggleResearch = { vm.toggleResearch() },
                 modelSel = modelSel,
@@ -1207,6 +1284,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                         attachments.clear()
                     }
                 },
+                onSteer = { steerOpen = true },
                 onStop = { vm.stop() },
             )
 
@@ -1227,6 +1305,14 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 
     // Visore immagini a tutto schermo: il tap su un'immagine arriva da MessageView.
     viewerImage?.let { url -> FullImageViewer(url) { viewerImage = null } }
+    SteerDialog(
+        open = steerOpen,
+        onDismiss = { steerOpen = false },
+        onSend = { text ->
+            vm.steer(text)
+            steerOpen = false
+        },
+    )
 
     // Menu azioni su un messaggio: copia, condivida, leggi, modifica, rigenera.
     val isLastAssistant = msgMenu != null && msgMenu!!.id ==
@@ -1304,11 +1390,13 @@ private fun ChatComposer(
     backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
     sendOnEnter: Boolean = true,
-    attachments: List<String> = emptyList(),
+    attachments: List<ChatAttachment> = emptyList(),
     onRemoveAttachment: (Int) -> Unit = {},
     recording: Boolean = false,
     onMic: () -> Unit = {},
     onPickImage: () -> Unit = {},
+    onPickFile: () -> Unit = {},
+    onSteer: () -> Unit = {},
     research: Boolean = false,
     onToggleResearch: () -> Unit = {},
     modelSel: ModelSel? = null,
@@ -1333,20 +1421,30 @@ private fun ChatComposer(
                 Modifier.padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                attachments.forEachIndexed { i, dataUrl ->
+                attachments.forEachIndexed { i, attachment ->
                     Box(
                         Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0x1FFFFFFF)),
                     ) {
-                        coil.compose.AsyncImage(
-                            // Anteprima: l'allegato è un data URL, Coil non conosce lo schema.
-                            attachmentImageModel(dataUrl),
-                            contentDescription = "allegato",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        )
+                        if (attachment.isImage) {
+                            coil.compose.AsyncImage(
+                                // Anteprima: l'allegato è un data URL, Coil non conosce lo schema.
+                                attachmentImageModel(attachment.url),
+                                contentDescription = "allegato",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            )
+                        } else {
+                            Text(
+                                text = attachment.filename.ifBlank { "File ${i + 1}" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 2,
+                                modifier = Modifier.padding(6.dp),
+                            )
+                        }
                         IconButton(
                             onClick = { onRemoveAttachment(i) },
                             modifier = Modifier.align(Alignment.TopEnd).size(20.dp),
@@ -1385,6 +1483,11 @@ private fun ChatComposer(
             // Immagine: allegato nativo multimodale del gateway.
             IconButton(onClick = onPickImage, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.Add, "allega immagine",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+            }
+            // File generico: upload media + riferimento server leggibile dal tool file.
+            IconButton(onClick = onPickFile, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Description, "allega file",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
             }
             BasicTextField(
@@ -1428,6 +1531,7 @@ private fun ChatComposer(
             }
             Spacer(Modifier.width(4.dp))
             if (running) {
+                TextButton(onClick = onSteer) { Text("Steer") }
                 IconButton(onClick = onStop, modifier = Modifier.size(40.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Stop, "stop", tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(20.dp))

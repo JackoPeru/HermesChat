@@ -57,6 +57,11 @@ class HermesChatApp : Application(), AppUpdateManager.UpdateManagerProvider {
     fun submitFirstMessage(m: String?) { _pendingFirstMessage.value = m?.takeIf { it.isNotBlank() } }
     fun consumeFirstMessage() { _pendingFirstMessage.value = null }
 
+    private val _pendingShare = MutableStateFlow<SharedContent?>(null)
+    val pendingShare: StateFlow<SharedContent?> = _pendingShare.asStateFlow()
+    fun submitShare(content: SharedContent) { _pendingShare.value = content }
+    fun consumeShare() { _pendingShare.value = null }
+
     // Deep link pending: "new" oppure "session/<id>" (deep link hermeschat://).
     private val _pendingDeepLink = MutableStateFlow<String?>(null)
     val pendingDeepLink: StateFlow<String?> = _pendingDeepLink.asStateFlow()

@@ -3,6 +3,7 @@ package com.hermes.chat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,6 +16,8 @@ import okhttp3.sse.EventSources
 import java.util.concurrent.TimeUnit
 
 class GatewayException(val code: Int, message: String) : Exception(message)
+
+data class UploadedMedia(val path: String, val mediaUrl: String)
 
 /**
  * Client HTTP verso il gateway Hermes (porta 8642). Contratto verificato su
@@ -44,7 +47,11 @@ class GatewayClient(config: AppConfig) {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
 
-    private fun urlRoot(path: String) = (root + path).toHttpUrl()
+    private fun urlRoot(path: String, query: Map<String, String> = emptyMap()): HttpUrl {
+        val builder = (root + path).toHttpUrl().newBuilder()
+        query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
+        return builder.build()
+    }
 
     private fun authed(builder: Request.Builder) =
         builder.header("Authorization", "Bearer $token")
@@ -72,23 +79,29 @@ class GatewayClient(config: AppConfig) {
      * GET /api/sessions — lista COMPLETA, non la prima pagina. Il gateway pagina
      * (limit cappato a 200 lato server, verificato su api_server.py
      * `_parse_nonnegative_int(..., maximum=200)`) e risponde `has_more`: senza loop
-     * le chat oltre le prime 100 spariscono dal drawer. Cap duro a 500 righe:
-     * oltre è un hub con cron che non sono chat dell'utente, e il drawer non le
-     * mostrerebbe comunque tutte.
+     * le chat oltre le prime 100 spariscono dal drawer. Cap duro a 5.000 righe: oltre è un hub con cron che non sono chat dell'utente,
+     * e il drawer non le mostrerebbe comunque tutte.
      */
-    suspend fun listSessions(limit: Int = 100, maxTotal: Int = 500): List<SessionRow> = withContext(Dispatchers.IO) {
+    suspend fun listSessions(
+        limit: Int = 100,
+        maxTotal: Int = 5_000,
+        titleFilter: String? = null,
+    ): List<SessionRow> = withContext(Dispatchers.IO) {
         val perPage = limit.coerceIn(1, 200)
         val out = ArrayList<SessionRow>()
         val seen = HashSet<String>()
         var offset = 0
         var pages = 0
-        while (out.size < maxTotal && pages < 10) {
+        while (out.size < maxTotal && pages < 30) {
             pages++
             val page = runCatching {
-                val body = execute(authed(Request.Builder().url(url("api/sessions", mapOf(
-                    "limit" to perPage.toString(), "offset" to offset.toString(),
+                val query = mutableMapOf(
+                    "limit" to perPage.toString(),
+                    "offset" to offset.toString(),
                     "include_children" to "false",
-                )))).build())
+                )
+                titleFilter?.takeIf { it.isNotBlank() }?.let { query["title"] = it }
+                val body = execute(authed(Request.Builder().url(url("api/sessions", query))).build())
                 ApiJson.json.decodeFromString(SessionsPage.serializer(), body)
             }.getOrElse { if (out.isEmpty()) throw it else return@withContext out }
             // Il hub non ha un exclude_sources: le sessioni di servizio (cron, vuote)
@@ -152,6 +165,53 @@ class GatewayClient(config: AppConfig) {
         Unit
     }
 
+    suspend fun approveRun(runId: String, requestId: String?, choice: String, executionGeneration: Int?) =
+        withContext(Dispatchers.IO) {
+            val fields = buildList {
+                add("\"choice\":${jsonString(choice)}")
+                requestId?.takeIf { it.isNotBlank() }?.let { add("\"request_id\":${jsonString(it)}") }
+                executionGeneration?.let { add("\"execution_generation\":$it") }
+            }
+            val req = authed(Request.Builder().url(url("v1/runs/$runId/approval"))
+                .post(fields.joinToString(",", "{", "}").toRequestBody(JSON))).build()
+            execute(req)
+            Unit
+        }
+
+    suspend fun steerRun(runId: String, text: String) = withContext(Dispatchers.IO) {
+        val clean = text.trim()
+        require(clean.isNotEmpty()) { "Testo steer obbligatorio." }
+        val req = authed(Request.Builder().url(url("v1/runs/$runId/steer"))
+            .post("{\"text\":${jsonString(clean)}}".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
+    suspend fun queueRun(sessionId: String, input: String): String = withContext(Dispatchers.IO) {
+        val body = "{\"session_id\":${jsonString(sessionId)},\"input\":${jsonString(input)}}"
+        val req = authed(Request.Builder().url(url("v1/runs"))
+            .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+            .post(body.toRequestBody(JSON))).build()
+        val root = ApiJson.json.parseToJsonElement(execute(req))
+            as? kotlinx.serialization.json.JsonObject
+            ?: throw GatewayException(0, "Risposta run non valida")
+        val runId = (root["run_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?: (root["id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+        require(!runId.isNullOrBlank()) { "Run id assente nella risposta" }
+        runId
+    }
+
+    /** Backfill delle approval pendenti: utile dopo il replay o un riaggancio multi-device. */
+    suspend fun runPendingApprovals(runId: String): List<ApprovalRequest> = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("v1/runs/$runId")).get()).build()
+        val root = ApiJson.json.parseToJsonElement(execute(req))
+            as? kotlinx.serialization.json.JsonObject
+            ?: return@withContext emptyList()
+        val controls = root["pending_controls"] as? kotlinx.serialization.json.JsonArray
+            ?: return@withContext emptyList()
+        controls.mapNotNull { approvalFromJson(it)?.copy(runId = runId) }
+    }
+
     suspend fun deleteSession(sessionId: String) = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/sessions/$sessionId")).delete()).build()
         execute(req)
@@ -173,13 +233,46 @@ class GatewayClient(config: AppConfig) {
      * NON l'ultimo turno. `order=latest` chiede l'ultima pagina; le righe arrivano
      * comunque in ordine crescente, quindi la UI non inverte nulla.
      */
-    suspend fun listMessages(sessionId: String, limit: Int = 500): List<MsgRow> = withContext(Dispatchers.IO) {
-        val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages",
-            mapOf(
-                "limit" to limit.coerceIn(1, 500).toString(),
-                "order" to "latest",
-            )))).build()
-        ApiJson.json.decodeFromString(MessagesPage.serializer(), execute(req)).data
+    suspend fun listMessagesPage(
+        sessionId: String,
+        limit: Int = 500,
+        beforeCursor: String? = null,
+    ): MessagesPage = withContext(Dispatchers.IO) {
+        val query = mutableMapOf(
+            "limit" to limit.coerceIn(1, 500).toString(),
+            "order" to "latest",
+        )
+        beforeCursor?.takeIf { it.isNotBlank() }?.let { query["before_cursor"] = it }
+        val req = authed(Request.Builder().url(url("api/sessions/$sessionId/messages", query)).get()).build()
+        ApiJson.json.decodeFromString(MessagesPage.serializer(), execute(req))
+    }
+
+    /** Legge lo storico completo a pagine, con dedup e ordine cronologico preservato. */
+    suspend fun listMessages(
+        sessionId: String,
+        limit: Int = 500,
+        maxMessages: Int = 5_000,
+    ): List<MsgRow> = withContext(Dispatchers.IO) {
+        val output = mutableListOf<MsgRow>()
+        val seenRows = HashSet<String>()
+        val seenCursors = HashSet<String>()
+        fun key(row: MsgRow): String = if (row.id > 0) "id:${row.id}"
+        else "tmp:${row.timestamp}:${row.content?.toString()?.hashCode()}"
+        var cursor: String? = null
+        while (output.size < maxMessages) {
+            val page = listMessagesPage(sessionId, limit, cursor)
+            val fresh = page.data.filter { seenRows.add(key(it)) }
+            if (fresh.isEmpty()) break
+            val merged = (fresh + output).distinctBy { key(it) }.takeLast(maxMessages)
+            output.clear()
+            output.addAll(merged)
+            val pagination = page.pagination ?: break
+            if (pagination.has_more != true) break
+            val next = pagination.next_cursor?.takeIf { it.isNotBlank() } ?: break
+            if (!seenCursors.add(next)) break
+            cursor = next
+        }
+        output
     }
 
     suspend fun stopRun(runId: String) = withContext(Dispatchers.IO) {
@@ -436,6 +529,10 @@ class GatewayClient(config: AppConfig) {
                     // PRIMA di aprire la sessione.
                     profile = it.payload?.profile ?: "",
                     severity = it.severity ?: "info",
+                    kind = it.kind,
+                    category = it.category,
+                    automationId = it.automation_id,
+                    runId = it.run_id,
                 )
             } ?: emptyList()
     }
@@ -455,9 +552,14 @@ class GatewayClient(config: AppConfig) {
             .getOrDefault(emptyList())
     }
 
+    private fun jobBody(fields: Map<String, String>): String = fields.entries.joinToString(",", "{", "}") {
+        "${jsonString(it.key)}:${it.value}"
+    }
+
     /** GET /api/jobs: i cron del bot ATTIVO (route profilata, come le chat). */
-    suspend fun listJobs(): List<JobRow> = withContext(Dispatchers.IO) {
-        val req = authed(Request.Builder().url(url("api/jobs")).get()).build()
+    suspend fun listJobs(includeDisabled: Boolean = false): List<JobRow> = withContext(Dispatchers.IO) {
+        val query = if (includeDisabled) mapOf("include_disabled" to "1") else emptyMap()
+        val req = authed(Request.Builder().url(url("api/jobs", query)).get()).build()
         runCatching { ApiJson.json.decodeFromString(JobsPage.serializer(), execute(req)).jobs }
             .getOrDefault(emptyList())
     }
@@ -466,6 +568,60 @@ class GatewayClient(config: AppConfig) {
     suspend fun jobAction(id: String, action: String) = withContext(Dispatchers.IO) {
         val req = authed(Request.Builder().url(url("api/jobs/$id/$action"))
             .post("{}".toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
+    suspend fun createJob(
+        name: String,
+        schedule: String,
+        prompt: String = "",
+        deliver: String = "local",
+        skills: List<String> = emptyList(),
+        timezone: String? = null,
+        repeat: Int? = null,
+    ) = withContext(Dispatchers.IO) {
+        val fields = linkedMapOf(
+            "name" to jsonString(name),
+            "schedule" to jsonString(schedule),
+            "prompt" to jsonString(prompt),
+            "deliver" to jsonString(deliver),
+        )
+        if (skills.isNotEmpty()) fields["skills"] = skills.joinToString(",", "[", "]") { jsonString(it) }
+        timezone?.takeIf { it.isNotBlank() }?.let { fields["timezone"] = jsonString(it) }
+        repeat?.let { fields["repeat"] = it.toString() }
+        val req = authed(Request.Builder().url(url("api/jobs"))
+            .post(jobBody(fields).toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
+    suspend fun updateJob(
+        id: String,
+        name: String? = null,
+        schedule: String? = null,
+        prompt: String? = null,
+        deliver: String? = null,
+        skills: List<String>? = null,
+        enabled: Boolean? = null,
+        timezone: String? = null,
+    ) = withContext(Dispatchers.IO) {
+        val fields = linkedMapOf<String, String>()
+        name?.let { fields["name"] = jsonString(it) }
+        schedule?.let { fields["schedule"] = jsonString(it) }
+        prompt?.let { fields["prompt"] = jsonString(it) }
+        deliver?.let { fields["deliver"] = jsonString(it) }
+        skills?.let { fields["skills"] = it.joinToString(",", "[", "]") { skill -> jsonString(skill) } }
+        enabled?.let { fields["enabled"] = it.toString() }
+        timezone?.let { fields["timezone"] = jsonString(it) }
+        val req = authed(Request.Builder().url(url("api/jobs/$id"))
+            .patch(jobBody(fields).toRequestBody(JSON))).build()
+        execute(req)
+        Unit
+    }
+
+    suspend fun deleteJob(id: String) = withContext(Dispatchers.IO) {
+        val req = authed(Request.Builder().url(url("api/jobs/$id")).delete()).build()
         execute(req)
         Unit
     }
@@ -521,6 +677,60 @@ class GatewayClient(config: AppConfig) {
         execute(req)
         Unit
     }
+
+    /** Upload di un allegato arbitrario: il gateway restituisce path servibile e media URL. */
+    suspend fun uploadMedia(filename: String, mimeType: String, dataUrl: String): UploadedMedia =
+        withContext(Dispatchers.IO) {
+            val body = """{"filename":${jsonString(filename)},"mime_type":${jsonString(mimeType)},"data_url":${jsonString(dataUrl)}}"""
+            val req = authed(Request.Builder().url(urlRoot("v1/media/upload"))
+                .post(body.toRequestBody(JSON))).build()
+            val root = ApiJson.json.parseToJsonElement(execute(req))
+                as? kotlinx.serialization.json.JsonObject
+                ?: throw GatewayException(0, "Risposta upload non valida")
+            fun text(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
+                (root[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            }.orEmpty()
+            val path = text("path", "server_path")
+            val mediaUrl = text("media_url", "url")
+            require(path.isNotBlank() || mediaUrl.isNotBlank()) { "Upload senza path o media_url" }
+            UploadedMedia(path, mediaUrl)
+        }
+
+    private suspend fun parityRequest(
+        method: String,
+        path: String,
+        body: String? = null,
+        query: Map<String, String> = emptyMap(),
+        root: Boolean = false,
+    ): kotlinx.serialization.json.JsonObject = withContext(Dispatchers.IO) {
+        val url = if (root) urlRoot(path, query) else url(path, query)
+        val builder = authed(Request.Builder().url(url))
+        val payload = (body ?: "{}").toRequestBody(JSON)
+        when (method.uppercase()) {
+            "GET" -> builder.get()
+            "POST" -> builder.post(payload)
+            "PUT" -> builder.put(payload)
+            "PATCH" -> builder.patch(payload)
+            "DELETE" -> builder.delete(payload)
+            else -> throw IllegalArgumentException("Metodo HTTP non supportato: $method")
+        }
+        val response = execute(builder.build())
+        ApiJson.json.parseToJsonElement(response) as? kotlinx.serialization.json.JsonObject
+            ?: throw GatewayException(0, "Risposta parity non valida")
+    }
+
+    suspend fun parityGet(
+        path: String,
+        query: Map<String, String> = emptyMap(),
+        root: Boolean = false,
+    ) = parityRequest("GET", path, query = query, root = root)
+
+    suspend fun parityMutation(
+        method: String,
+        path: String,
+        body: String = "{}",
+        root: Boolean = false,
+    ) = parityRequest(method, path, body = body, root = root)
 
     /** POST /v1/audio/speech → WAV (Kokoro on-gateway, lang it di default). */
     suspend fun speechBytes(text: String): ByteArray = withContext(Dispatchers.IO) {

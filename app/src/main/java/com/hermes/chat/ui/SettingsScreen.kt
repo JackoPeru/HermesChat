@@ -206,6 +206,16 @@ fun SettingsScreen(app: HermesChatApp, vm: ChatViewModel, onBack: () -> Unit) {
                         }
                     }
                     SwitchRow(
+                        "Notifica approvazioni",
+                        "Avviso quando Hermes attende una tua scelta.",
+                        settings.notifyApprovals,
+                    ) { on -> scope.launch { app.updateSettings { st -> st.copy(notifyApprovals = on) } } }
+                    SwitchRow(
+                        "Notifiche automazioni",
+                        "Avvisi dei job pianificati e delle automazioni.",
+                        settings.notifyAutomations,
+                    ) { on -> scope.launch { app.updateSettings { st -> st.copy(notifyAutomations = on) } } }
+                    SwitchRow(
                         "Avvisi dei bot (cron)",
                         "Notifiche dei job pianificati e degli specialisti, anche a app chiusa.",
                         settings.hubNotices,

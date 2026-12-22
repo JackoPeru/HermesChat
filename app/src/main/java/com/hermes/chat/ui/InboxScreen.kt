@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -34,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -72,8 +74,10 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var jobs by remember { mutableStateOf<List<JobRow>>(emptyList()) }
     var notices by remember { mutableStateOf<List<NoticeRow>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var editorOpen by remember { mutableStateOf(false) }
+    var editorJob by remember { mutableStateOf<JobRow?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
     val refresh = {
@@ -87,7 +91,7 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
                 return@launch
             }
             loading = true
-            val jobsR = runCatching { c.listJobs() }
+            val jobsR = runCatching { c.listJobs(includeDisabled = true) }
             val noticesR = runCatching { c.hubNoticeHistory() }
             jobs = jobsR.getOrDefault(jobs)
             notices = noticesR.getOrDefault(notices)
@@ -123,7 +127,14 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 12.dp, end = 12.dp, bottom = 24.dp)) {
             item {
-                SectionHeader("Attività programmate", "cron del bot ${bot.ifBlank { "default" }}")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionHeader("Attività programmate", "cron del bot ${bot.ifBlank { "default" }}")
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        editorJob = null
+                        editorOpen = true
+                    }) { Text("Nuova routine") }
+                }
             }
             if (loading && jobs.isEmpty()) {
                 item { HintRow("Caricamento…") }
@@ -134,6 +145,10 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
                 JobCard(
                     job = job,
                     busy = busy == job.id,
+                    onEdit = {
+                        editorJob = job
+                        editorOpen = true
+                    },
                     onAction = { action ->
                         val c = client ?: return@JobCard
                         scope.launch {
@@ -141,7 +156,7 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
                             val r = runCatching { c.jobAction(job.id, action) }
                             busy = null
                             if (r.isFailure) error = "Azione fallita (${job.name}): ${r.exceptionOrNull()?.message}"
-                            runCatching { c.listJobs() }.onSuccess { jobs = it }
+                            runCatching { c.listJobs(includeDisabled = true) }.onSuccess { jobs = it }
                         }
                     },
                 )
@@ -168,6 +183,59 @@ fun InboxScreen(client: GatewayClient?, vm: ChatViewModel, onBack: () -> Unit) {
                     },
                 )
             }
+        }
+        if (editorOpen) {
+            JobEditorDialog(
+                job = editorJob,
+                onSave = { data ->
+                    val c = client ?: run {
+                        error = "Nessun gateway configurato."
+                        return@JobEditorDialog
+                    }
+                    scope.launch {
+                        val current = editorJob
+                        val result = runCatching {
+                            if (current == null) {
+                                c.createJob(
+                                    name = data.name,
+                                    schedule = data.schedule,
+                                    prompt = data.prompt,
+                                    deliver = data.deliver,
+                                    skills = data.skills,
+                                )
+                            } else {
+                                c.updateJob(
+                                    id = current.id,
+                                    name = data.name,
+                                    schedule = data.schedule,
+                                    prompt = data.prompt,
+                                    deliver = data.deliver,
+                                    skills = data.skills,
+                                )
+                            }
+                        }
+                        result.onSuccess {
+                            editorOpen = false
+                            refresh()
+                        }.onFailure {
+                            error = "Salvataggio routine fallito: ${it.message}"
+                        }
+                    }
+                },
+                onDelete = {
+                    val current = editorJob ?: return@JobEditorDialog
+                    val c = client ?: return@JobEditorDialog
+                    scope.launch {
+                        runCatching { c.deleteJob(current.id) }
+                            .onSuccess {
+                                editorOpen = false
+                                refresh()
+                            }
+                            .onFailure { error = "Eliminazione routine fallita: ${it.message}" }
+                    }
+                },
+                onDismiss = { editorOpen = false },
+            )
         }
     }
 }
@@ -200,7 +268,7 @@ private fun jobStatus(j: JobRow): Pair<String, Boolean> {
 }
 
 @Composable
-private fun JobCard(job: JobRow, busy: Boolean, onAction: (String) -> Unit) {
+private fun JobCard(job: JobRow, busy: Boolean, onEdit: () -> Unit, onAction: (String) -> Unit) {
     val (label, err) = jobStatus(job)
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -242,6 +310,7 @@ private fun JobCard(job: JobRow, busy: Boolean, onAction: (String) -> Unit) {
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!busy) {
+                    TinyAction("Modifica", Icons.Default.Edit, onEdit)
                     TinyAction("Esegui ora", Icons.Default.PlayArrow) { onAction("run") }
                     if (job.enabled && job.state != "paused") {
                         TinyAction("Pausa", Icons.Default.Pause) { onAction("pause") }

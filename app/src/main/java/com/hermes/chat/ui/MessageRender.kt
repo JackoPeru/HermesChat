@@ -499,6 +499,15 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onS
             Text("• ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
         }
+        is Blk.OrderedBullet -> Row(Modifier.padding(start = (8 + block.depth * 16).dp).padding(vertical = 2.dp)) {
+            Text("${block.number}. ", style = MaterialTheme.typography.bodyLarge)
+            Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+        }
+        is Blk.Quote -> Text(
+            spansToAnnotated(block.spans),
+            style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
+            modifier = Modifier.padding(start = 12.dp).padding(vertical = 4.dp),
+        )
 
         is Blk.CodeBlock -> when {
             // Generative UI: il fence chiuso diventa widget/diagramma interattivo;
@@ -896,6 +905,9 @@ private fun spansToAnnotated(spans: List<com.hermes.chat.Span>): AnnotatedString
         var style = SpanStyle()
         if (S.BOLD in span.styles) style = style.copy(fontWeight = FontWeight.Bold)
         if (S.ITALIC in span.styles) style = style.copy(fontStyle = FontStyle.Italic)
+        if (S.STRIKETHROUGH in span.styles) style = style.copy(
+            textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough,
+        )
         if (style != SpanStyle()) withStyle(style) { append(span.text) } else append(span.text)
     }
 }

@@ -146,7 +146,14 @@ data class SlashCatalog(val commands: List<SlashRow> = emptyList())
 // Inbox hub (/v1/hub/notifications): forma reale di GET ?unread=1 (items + payload
 // flat scritto dal watcher cron: session_id + profile del run).
 @Serializable
-data class NoticePayload(val session_id: String? = null, val profile: String? = null)
+data class NoticePayload(
+    val session_id: String? = null,
+    val profile: String? = null,
+    val kind: String? = null,
+    val category: String? = null,
+    val automation_id: String? = null,
+    val run_id: String? = null,
+)
 
 @Serializable
 data class NoticeRow(
@@ -161,6 +168,10 @@ data class NoticeRow(
     // item hanno il boolean legacy "read". Lo storico inbox li mostra entrambi.
     val read: Boolean? = null,
     val read_at: Double? = null,
+    val kind: String? = null,
+    val category: String? = null,
+    val automation_id: String? = null,
+    val run_id: String? = null,
 )
 
 @Serializable
@@ -213,6 +224,11 @@ data class JobRow(
     val enabled: Boolean = true,
     val state: String = "",
     val schedule_display: String? = null,
+    val prompt: String = "",
+    val deliver: String = "local",
+    val skills: List<String> = emptyList(),
+    val timezone: String? = null,
+    val repeat: Int? = null,
     val model: String? = null,
     val last_status: String? = null,
     val last_run_at: String? = null,
@@ -298,6 +314,39 @@ fun imagesOf(el: JsonElement?): List<String> = when (el) {
  * Evento SSE del stream chat. Il payload è duplicato al top level del `data:` JSON
  * (verificato su fixture reale): leggiamo solo il top level.
  */
+data class ApprovalRequest(
+    val runId: String = "",
+    val requestId: String = "",
+    val approvalId: String = "",
+    val executionGeneration: Int? = null,
+    val command: String = "",
+    val description: String = "",
+    val choices: List<String> = emptyList(),
+)
+
+fun approvalFromJson(el: JsonElement?): ApprovalRequest? {
+    val obj = el as? JsonObject ?: return null
+    if (primText(obj["kind"])?.let { it != "approval" } == true) return null
+    val requestId = primText(obj["request_id"])
+        ?: primText(obj["prompt_id"])
+        ?: primText(obj["approval_id"])
+        ?: primText(obj["id"])
+        ?: return null
+    if (requestId.isBlank()) return null
+    val generation = (obj["execution_generation"] as? JsonPrimitive)?.content?.toIntOrNull()
+    val choices = (obj["choices"] as? JsonArray)?.mapNotNull { primText(it) }
+        ?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct().orEmpty()
+    return ApprovalRequest(
+        runId = primText(obj["run_id"]).orEmpty(),
+        requestId = requestId,
+        approvalId = primText(obj["approval_id"])?.takeIf { it.isNotBlank() } ?: requestId,
+        executionGeneration = generation,
+        command = primText(obj["command"]).orEmpty(),
+        description = primText(obj["description"])?.ifBlank { primText(obj["prompt"]).orEmpty() }.orEmpty(),
+        choices = choices,
+    )
+}
+
 data class StreamEvent(
     val type: String,
     val delta: String? = null,
@@ -331,6 +380,7 @@ data class StreamEvent(
     // spawn_requested (figlio accodato/avviato), start (sta girando), complete
     // (status/summary/duration_seconds). task_index sul filo è 0-based.
     val sub: SubagentInfo? = null,
+    val approval: ApprovalRequest? = null,
 )
 
 /**
@@ -427,6 +477,7 @@ fun parseSseData(raw: String): StreamEvent? {
         }?.take(8).orEmpty(),
         doc = if (type == "research.deliverable") docOf(obj, str("message_id").orEmpty()) else null,
         sub = if (type.startsWith("subagent.")) subagentOf(obj) else null,
+        approval = if (type.contains("approval", ignoreCase = true)) approvalFromJson(obj) else null,
     )
 }
 

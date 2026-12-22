@@ -101,7 +101,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // nuova": aprendo una seconda chat lo SSE della prima veniva chiuso e la run
     // uccisa. Ogni run possiede stream, watchdog e stato; la UI proietta solo
     // quella della chat aperta, le altre continuano a vivere in `live`.
-    private class LiveRun(val sid: String) {
+    private data class QueuedRun(val runId: String, val client: GatewayClient)
+
+    private class LiveRun(val sid: String, val client: GatewayClient) {
         val bus = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 65536)
         var source: EventSource? = null
         var chat: ChatUiState = ChatUiState()
@@ -117,6 +119,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var startEpochSec: Double = 0.0
     }
     private val live = HashMap<String, LiveRun>()
+    private val queuedRuns = HashMap<String, java.util.ArrayDeque<QueuedRun>>()
 
     /** Snapshot delle run seguite dall'app (vista Attività). Aggiornato sugli eventi. */
     private val _activity = MutableStateFlow<List<ActivityRow>>(emptyList())
@@ -167,8 +170,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var ttsFile: File? = null
     // Invio fallito PRIMA della partenza della run: il composer è già stato
     // svuotato dall'UI; il testo torna qui (l'UI lo rimette dentro se è ancora vuoto).
-    private val _restoreDraft = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, List<String>>>(extraBufferCapacity = 4)
-    val restoreDraft: kotlinx.coroutines.flow.SharedFlow<Pair<String, List<String>>> = _restoreDraft.asSharedFlow()
+    private val _restoreDraft = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, List<ChatAttachment>>>(extraBufferCapacity = 4)
+    val restoreDraft: kotlinx.coroutines.flow.SharedFlow<Pair<String, List<ChatAttachment>>> = _restoreDraft.asSharedFlow()
+    val pendingShare: StateFlow<SharedContent?> = hermesApp.pendingShare
+    fun consumePendingShare() = hermesApp.consumeShare()
     // Doppio tap su chat vuota: createSession non si chiama due volte.
     private var creatingSession = false
     private var ttsFocusReq: android.media.AudioFocusRequest? = null
@@ -347,6 +352,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val approvalInFlight = mutableSetOf<String>()
+    private val notifiedApprovals = mutableSetOf<String>()
+    private var steerInFlight = false
+
+    fun resolveApproval(approval: ApprovalRequest, choice: String) {
+        val run = live.values.firstOrNull { it.chat.runId == approval.runId } ?: run {
+            _ui.update { it.copy(banner = "Run non più disponibile per questa approval.") }
+            return
+        }
+        val key = "${approval.runId}:${approval.requestId}"
+        if (!approvalInFlight.add(key)) return
+        viewModelScope.launch {
+            try {
+                runCatching {
+                    run.client.approveRun(
+                        runId = approval.runId,
+                        requestId = approval.requestId,
+                        choice = choice,
+                        executionGeneration = approval.executionGeneration,
+                    )
+                }.onSuccess {
+                    run.chat = run.chat.copy(approval = null)
+                    if (_ui.value.sessionId == run.sid) _ui.update { it.copy(chat = run.chat) }
+                }.onFailure { e ->
+                    _ui.update { it.copy(banner = "Approval fallita: ${errorText(e)}") }
+                }
+            } finally {
+                approvalInFlight.remove(key)
+            }
+        }
+    }
+
+    fun steer(text: String) {
+        val run = live[_ui.value.sessionId] ?: return
+        val runId = run.chat.runId ?: return
+        val clean = text.trim()
+        if (clean.isEmpty() || steerInFlight) return
+        steerInFlight = true
+        viewModelScope.launch {
+            try {
+                runCatching { run.client.steerRun(runId, clean) }
+                    .onFailure { e -> _ui.update { it.copy(banner = "Steer fallito: ${errorText(e)}") } }
+            } finally {
+                steerInFlight = false
+            }
+        }
+    }
+
     // Preferenze utente live (dalla schermata Impostazioni).
     val settings = hermesApp.settings
 
@@ -476,6 +529,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     "run.completed", "run.failed", "run.cancelled" -> run.currentTool = null
                 }
                 run.chat = Reducer.apply(run.chat, ev)
+                if (ev.type == "approval.request") {
+                    val approval = ev.approval
+                    val key = "${ev.runId ?: run.chat.runId}:${approval?.requestId}"
+                    if (approval != null && hermesApp.settings.value.notifyApprovals && notifiedApprovals.add(key)) {
+                        ChatService.notifyApproval(
+                            getApplication(),
+                            run.sid,
+                            _ui.value.sessionTitle,
+                            approval.command.ifBlank { approval.description },
+                        )
+                    }
+                }
                 if (ev.type == "run.started") publishActivity()
                 if (_ui.value.sessionId != run.sid) return@collect
                 _ui.update { it.copy(chat = run.chat) }
@@ -496,6 +561,35 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         attachRunDecorations(run, ev.runId ?: run.chat.runId, ev.sources)
                     }
                 }
+            }
+        }
+    }
+
+    /** Backfill periodico delle approval: il replay SSE può arrivare dopo il run.started. */
+    private fun startApprovalPoll(run: LiveRun) {
+        viewModelScope.launch {
+            while (live[run.sid] === run && run.chat.running) {
+                val runId = run.chat.runId
+                if (!runId.isNullOrBlank()) {
+                    val result = runCatching { run.client.runPendingApprovals(runId) }
+                    if (result.isSuccess) {
+                        val approval = result.getOrDefault(emptyList()).firstOrNull()
+                        if (approval != null && live[run.sid] === run) {
+                            run.chat = run.chat.copy(approval = approval)
+                            val key = "${runId}:${approval.requestId}"
+                            if (hermesApp.settings.value.notifyApprovals && notifiedApprovals.add(key)) {
+                                ChatService.notifyApproval(
+                                    getApplication(),
+                                    run.sid,
+                                    _ui.value.sessionTitle,
+                                    approval.command.ifBlank { approval.description },
+                                )
+                            }
+                            if (_ui.value.sessionId == run.sid) _ui.update { it.copy(chat = run.chat) }
+                        }
+                    }
+                }
+                delay(2_000)
             }
         }
     }
@@ -569,6 +663,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ChatService.start(getApplication())
             if (notify) ChatService.notifyDone(getApplication(), run.sid, title)
         }
+        attachNextQueued(run.sid)
     }
 
     /**
@@ -888,7 +983,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * un profilo che risponde errore (es. chiave diversa → 401) non rompe la
      * lista: le sue righe restano quelle dell'ultimo giro riuscito, se c'erano.
      */
-    fun refreshSessions() {
+    fun refreshSessions(titleFilter: String? = null) {
         val rt = hermesApp.runtime.value ?: return
         val ep = sessionsEpoch
         viewModelScope.launch {
@@ -908,7 +1003,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val results = profiles.map { p ->
                 async(Dispatchers.IO) {
                     val cl = if (p == rt.config.botProfile) c else GatewayClient(rt.config.copy(botProfile = p))
-                    p to runCatching { cl.listSessions() }.getOrNull()
+                    p to runCatching { cl.listSessions(titleFilter = titleFilter) }.getOrNull()
                 }
             }.awaitAll()
             // Risposta obsoleta (bot cambiato nel frattempo): scarta.
@@ -1254,10 +1349,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val who = if (m.role == "user") "TU" else "HERMES"
                     "$who:\n${textOf(m.content)}"
                 }
-            // listMessages legge UNA finestra (500): un transcript più lungo è
-            // parziale. L'utente lo scopre condividendo un export muto: meglio dirlo.
-            val note = if (rows.size >= 500)
-                "\n\n⚠ Transcript parziale: il gateway espone solo gli ultimi 500 messaggi."
+            // listMessages segue i cursor fino a 5.000 righe; oltre quel tetto il
+            // transcript è esplicitamente parziale.
+            val note = if (rows.size >= 5_000)
+                "\n\n⚠ Transcript limitato a 5.000 messaggi."
             else ""
             body + note
         }.getOrNull()
@@ -1507,7 +1602,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * project_id: la chat di un progetto parla SEMPRE col progetto — l'id si prende
      * dalla mappa derivata dai session_ids del gateway, mai da archivi locali.
      */
-    fun send(text: String, attachments: List<String> = emptyList()) {
+    fun send(text: String, attachments: List<ChatAttachment> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
         // La risposta precedente non deve essere letta sopra la run appena partita.
@@ -1567,7 +1662,72 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 projectId = projectOf(sid)
             }
-            val updatedChat = Reducer.appendUser(baseChat, trimmed, attachments)
+            val imageAttachments = attachments.filter { it.isImage }
+            val fileAttachments = attachments.filterNot { it.isImage }
+            val uploadedFiles = runCatching {
+                fileAttachments.map { file ->
+                    c.uploadMedia(
+                        filename = file.filename.ifBlank { "allegato" },
+                        mimeType = file.mimeType.ifBlank { mimeTypeFromDataUrl(file.url) },
+                        dataUrl = file.url,
+                    )
+                }
+            }
+            if (uploadedFiles.isFailure) {
+                _ui.update { it.copy(banner = "Upload allegato fallito: ${errorText(uploadedFiles.exceptionOrNull() ?: IllegalStateException("upload fallito"))}") }
+                _restoreDraft.tryEmit(text to attachments)
+                return@launch
+            }
+            val effectiveText = buildString {
+                append(trimmed)
+                uploadedFiles.getOrThrow().forEach { uploaded ->
+                    val target = uploaded.path.ifBlank { uploaded.mediaUrl }
+                    if (target.isBlank()) return@forEach
+                    if (isNotEmpty()) append("\n\n")
+                    append("MEDIA:").append(target)
+                }
+            }.toString()
+            val currentRun = live[sid]
+            if (currentRun?.chat?.running == true) {
+                val uploadedImages = runCatching {
+                    imageAttachments.map { image ->
+                        c.uploadMedia(
+                            filename = image.filename.ifBlank { "immagine" },
+                            mimeType = image.mimeType.ifBlank { mimeTypeFromDataUrl(image.url) },
+                            dataUrl = image.url,
+                        )
+                    }
+                }
+                if (uploadedImages.isFailure) {
+                    _ui.update { it.copy(banner = "Upload immagine fallito: ${errorText(uploadedImages.exceptionOrNull() ?: IllegalStateException("upload fallito"))}") }
+                    _restoreDraft.tryEmit(text to attachments)
+                    return@launch
+                }
+                val queuedText = buildString {
+                    append(effectiveText)
+                    uploadedImages.getOrThrow().forEach { uploaded ->
+                        val target = uploaded.path.ifBlank { uploaded.mediaUrl }
+                        if (target.isBlank()) return@forEach
+                        if (isNotEmpty()) append("\n\n")
+                        append("MEDIA:").append(target)
+                    }
+                }.toString()
+                val queuedRun = runCatching { c.queueRun(sid!!, queuedText) }
+                if (queuedRun.isFailure) {
+                    _ui.update { it.copy(banner = "Coda fallita: ${errorText(queuedRun.exceptionOrNull() ?: IllegalStateException("queue fallita"))}") }
+                    _restoreDraft.tryEmit(text to attachments)
+                    return@launch
+                }
+                currentRun.chat = Reducer.appendUser(currentRun.chat, queuedText, emptyList())
+                if (_ui.value.sessionId == sid) _ui.update { it.copy(chat = currentRun.chat, banner = null) }
+                queuedRuns.getOrPut(sid!!) { java.util.ArrayDeque() }.addLast(QueuedRun(queuedRun.getOrThrow(), c))
+                return@launch
+            }
+            val updatedChat = Reducer.appendUser(
+                baseChat,
+                effectiveText,
+                imageAttachments.map { it.url },
+            )
             if (_ui.value.sessionId == sid) {
                 _ui.update { it.copy(chat = updatedChat, banner = null) }
             }
@@ -1575,21 +1735,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // se l'utente ha cambiato chat durante la rete, la UI non viene
             // toccata e la run parte comunque con il contesto giusto (in background).
             val seed = updatedChat
-            val messageJson = if (attachments.isEmpty()) {
-                GatewayClient.jsonString(trimmed)
+            val messageJson = if (imageAttachments.isEmpty()) {
+                GatewayClient.jsonString(effectiveText)
             } else {
                 buildString {
-                    // La virgola va tra le parti, non dopo la parentesi: il check su
-                    // isNotEmpty() del builder stesso produceva "[,{...}]" con i soli allegati.
+                    // La virgola va tra le parti, non dopo la parentesi: il check di
+                    // isNotEmpty() sul builder non deve produrre "[,{...}".
                     append('[')
                     var part = false
-                    if (trimmed.isNotEmpty()) {
-                        append("""{"type":"text","text":""").append(GatewayClient.jsonString(trimmed)).append('}')
+                    if (effectiveText.isNotEmpty()) {
+                        append("""{"type":"text","text":""").append(GatewayClient.jsonString(effectiveText)).append('}')
                         part = true
                     }
-                    for (a in attachments) {
+                    for (a in imageAttachments) {
                         if (part) append(',')
-                        append("""{"type":"image_url","image_url":{"url":""").append(GatewayClient.jsonString(a)).append("}}")
+                        append("""{"type":"image_url","image_url":{"url":""").append(GatewayClient.jsonString(a.url)).append("}}")
                         part = true
                     }
                     append(']')
@@ -1625,11 +1785,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         research: Boolean = false,
         sel: ModelSel? = null,
     ) {
-        val run = LiveRun(sid)
+        val run = LiveRun(sid, c)
         run.chat = seed
         live[sid] = run
         publishActivity()
         startCollector(run)
+        startApprovalPoll(run)
         run.watchdog = startWatchdog(run)
         ChatService.start(getApplication())
         startTelemetry(run)
@@ -1645,6 +1806,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             projectId = projectId,
             research = research,
             sel = sel)
+    }
+
+    /** Attacca il prossimo turn accodato quando la run precedente si è conclusa. */
+    private fun attachNextQueued(sid: String) {
+        val queue = queuedRuns[sid] ?: return
+        if (queue.isEmpty()) {
+            queuedRuns.remove(sid)
+            return
+        }
+        if (live[sid] != null) return
+        val next = queue.removeFirst()
+        viewModelScope.launch {
+            repeat(8) {
+                if (live[sid] != null) {
+                    queue.addFirst(next)
+                    return@launch
+                }
+                val detail = runCatching {
+                    withContext(Dispatchers.IO) { next.client.sessionDetail(sid) }
+                }.getOrNull()
+                val active = detail?.active_run?.run_id
+                if (active == next.runId) {
+                    attachActiveRun(next.client, sid, next.runId)
+                    return@launch
+                }
+                if (!active.isNullOrBlank()) {
+                    queue.addFirst(next)
+                    return@launch
+                }
+                delay(1_000)
+            }
+            if (live[sid] == null) attachActiveRun(next.client, sid, next.runId)
+        }
     }
 
     /**
@@ -1663,11 +1857,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             lastActivityTs = System.currentTimeMillis(),
             firstToken = false, runEventSeen = false,
         )
-        val run = LiveRun(sid)
+        val run = LiveRun(sid, c)
         run.chat = seed
         live[sid] = run
         publishActivity()
         startCollector(run)
+        startApprovalPoll(run)
         run.watchdog = startWatchdog(run)
         ChatService.start(getApplication())
         startTelemetry(run)
