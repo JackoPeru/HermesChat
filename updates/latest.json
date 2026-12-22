@@ -1,11 +1,11 @@
 {
-  "versionCode": 179,
-  "versionName": "0.1.0-gh179",
-  "tagName": "hermeschat-179",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-179/HermesChat-179.apk",
-  "assetSize": 5360898,
-  "sha256": "7e9351fdefc0b950af9366091c4b60edf8a36842c0bb29024bf6f23bab9e24eb",
-  "signature": "MEUCIB+V2iKYiFCSeRrw1AUeIPGAaMoVG/jeTms4ZQSAA1m+AiEAo3OOyP2FXrwlrwPen5YYcumGbM6z/xq7D2VU2xreYoc=",
-  "publishedAt": "2026-12-21T21:22:31Z",
-  "notes": ["feat(link): speed up USB and session flows", "feat(link): add MTP write probe", "feat(link): MTP USB host probe"]
+  "versionCode": 180,
+  "versionName": "0.1.0-gh180",
+  "tagName": "hermeschat-180",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-180/HermesChat-180.apk",
+  "assetSize": 5475646,
+  "sha256": "4e386df79c47148b4184f6bcf544138bf06bc0a14e38d6cab79be661ae8c4776",
+  "signature": "MEYCIQDdJPu6YtGzzY03/P0tcmsdQigGgt55jAjsZglzN86egAIhAMUep+3YFob2YhiH9kwaV1vleakG6wjGR+g4CR4BbbDz",
+  "publishedAt": "2026-12-22T20:20:11Z",
+  "notes": ["feat: complete HermesChat parity without voice"]
 }
