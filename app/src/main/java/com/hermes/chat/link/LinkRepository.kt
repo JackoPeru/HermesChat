@@ -69,6 +69,17 @@ class LinkRepository(
     /** Chiave SPECIFICA del Link Gateway: mai il token hub (API_SERVER_KEY). */
     fun linkKey(): String = prefs.getString(KEY_LINKKEY, "") ?: ""
 
+    /** Target opzionale: se vuoto il telefono è anche l'esecutore. */
+    fun targetDeviceId(): String = prefs.getString(KEY_TARGET, "") ?: ""
+
+    fun saveTargetDeviceId(target: String) {
+        val trimmed = target.trim()
+        require(isValidLinkTargetDeviceId(trimmed)) {
+            "target device id non valido"
+        }
+        prefs.edit().putString(KEY_TARGET, trimmed).apply()
+    }
+
     /** “manual” (inserita da UI) o “auto” (enrollment dal gateway). */
     private fun provisionMode(): String = prefs.getString(KEY_PROVISION_MODE, "") ?: ""
 
@@ -164,14 +175,22 @@ class LinkRepository(
      * Ritorna il sid reale da usare sul transport WS (era il gap n.1 trovato in
      * revisione: l'app generava un sid proprio che il gateway non conosceva).
      */
-    suspend fun createSession(deviceId: String, level: String): String {
-        val resp = post("v1/link/sessions", JsonObject(linkedMapOf(
+    suspend fun createSession(
+        deviceId: String,
+        level: String,
+        targetDeviceId: String? = null,
+    ): String {
+        val body = linkedMapOf<String, JsonElement>(
             "device_id" to JsonPrimitive(deviceId),
             "conversation_id" to JsonPrimitive(conversationId()),
             "level" to JsonPrimitive(level),
             // Consenso esplicito del tap Connetti: accesso completo per tutta la sessione.
             "full_access" to JsonPrimitive(true),
-        )))
+        )
+        if (!targetDeviceId.isNullOrBlank()) {
+            body["target_device_id"] = JsonPrimitive(targetDeviceId)
+        }
+        val resp = post("v1/link/sessions", JsonObject(body))
         return (resp["sid"] as? JsonPrimitive)?.content
             ?: throw LinkApiException(0, "creazione sessione senza sid dal gateway")
     }
@@ -377,6 +396,7 @@ class LinkRepository(
         private const val KEY_LINKKEY = "link_gateway_key"
         private const val KEY_PROVISION_MODE = "link_provision_mode"
         private const val KEY_CONVERSATION = "link_conversation_id"
+        private const val KEY_TARGET = "link_target_device_id"
         private const val MODE_AUTO = "auto"
         private const val MODE_MANUAL = "manual"
         private val JSON_MT = "application/json; charset=utf-8".toMediaType()
@@ -387,6 +407,11 @@ class LinkRepository(
         const val ATTACK_CALL_TIMEOUT_S = 70L
     }
 }
+
+private val LINK_TARGET_ID_RE = Regex("^[A-Za-z0-9._:-]{1,128}$")
+
+internal fun isValidLinkTargetDeviceId(value: String): Boolean =
+    value.isEmpty() || LINK_TARGET_ID_RE.matches(value)
 
 /**
  * Deriva l'URL del Link Gateway dal base URL del hub Hermes già configurato.

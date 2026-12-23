@@ -149,6 +149,16 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ?: "unknown"
         )
 
+    /** Target esterno opzionale; vuoto = il telefono è anche l'esecutore. */
+    val targetDeviceId: String get() = repo.targetDeviceId()
+    val effectiveTargetDeviceId: String get() = targetDeviceId.ifBlank { deviceId }
+
+    fun saveTargetDeviceId(target: String): Boolean = runCatching {
+        repo.saveTargetDeviceId(target)
+    }.onFailure { e ->
+        banner(e.message ?: "target device id non valido")
+    }.isSuccess
+
     private val _ui = MutableStateFlow(
         LinkUiState(
             gatewayUrl = repo.linkUrl(),
@@ -327,7 +337,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         // resterebbe aperto su un gateway che manda op a un client che non c'è
         // più. Chiude in modo pulito (frame disconnect) e ferma il servizio.
         if (machine.state == LinkSessionState.ACTIVE) {
-            runCatching { client?.closeCleanly(deviceId) }
+            runCatching { client?.closeCleanly(effectiveTargetDeviceId) }
                 .onFailure { e -> Log.w(TAG, "closeCleanly su onCleared non riuscita: ${e.message}") }
             LinkService.stop(getApplication())
         }
@@ -385,10 +395,19 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             banner("chiave del gateway Link non configurata: impostarla qui nella sezione Link")
             return@launch
         }
+        val targetId = effectiveTargetDeviceId
         machine.apply(LinkEvent.ConnectRequested)
         publish()
         val (sessionResult, tetherError) = coroutineScope {
-            val session = async { runCatching { repo.createSession(deviceId, DEFAULT_LEVEL) } }
+            val session = async {
+                runCatching {
+                    repo.createSession(
+                        deviceId,
+                        DEFAULT_LEVEL,
+                        targetDeviceId = targetId.takeIf { it != deviceId },
+                    )
+                }
+            }
             val tether = async(Dispatchers.IO) { UsbTetherManager(getApplication()).start() }
             Pair(session.await(), tether.await())
         }
@@ -415,10 +434,10 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         val c = LinkClient(
             scope = viewModelScope,
             gatewaySid = sid,
-            ops = phoneOps,
+            ops = if (targetId == deviceId) phoneOps else null,
         )
         client = c
-        runCatching { c.connect(url, deviceId, key, handler) }
+        runCatching { c.connect(url, targetId, key, handler) }
             .onFailure { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
             }
@@ -433,7 +452,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         localCloseInFlight = true
-        c.closeCleanly(deviceId) // onSessionEnded completerà la transizione
+        c.closeCleanly(effectiveTargetDeviceId) // onSessionEnded completerà la transizione
         timeline(LinkTimelineKind.SESSION, "disconnessione richiesta")
     }
 

@@ -103,6 +103,7 @@ fun LinkScreen(onBack: () -> Unit) {
     var urlDraft by remember { mutableStateOf(state.gatewayUrl) }
     // La chiave salvata non viene mai rimessa nel campo: si inserisce solo.
     var keyDraft by remember { mutableStateOf("") }
+    var targetDraft by remember { mutableStateOf(vm.targetDeviceId) }
     var urlSaved by remember { mutableStateOf<String?>(null) }
     var showConnectionSettings by remember { mutableStateOf(false) }
 
@@ -218,6 +219,13 @@ fun LinkScreen(onBack: () -> Unit) {
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = targetDraft, onValueChange = { targetDraft = it },
+                                label = { Text("Dispositivo target (vuoto = telefono)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             urlSaved?.let {
                                 Spacer(Modifier.height(6.dp))
                                 Text(it, style = MaterialTheme.typography.bodySmall,
@@ -228,7 +236,9 @@ fun LinkScreen(onBack: () -> Unit) {
                                 OutlinedButton(onClick = {
                                     // keyDraft vuoto non cancella la chiave già salvata.
                                     if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
-                                    urlSaved = if (vm.saveUrl(urlDraft)) "Salvato." else null
+                                    val targetOk = vm.saveTargetDeviceId(targetDraft)
+                                    val urlOk = vm.saveUrl(urlDraft)
+                                    urlSaved = if (targetOk && urlOk) "Salvato." else null
                                 }) { Text("Salva") }
                                 if (state.canDisconnect) {
                                     OutlinedButton(onClick = { vm.disconnect() }) { Text("Disconnetti") }
@@ -274,6 +284,7 @@ fun LinkScreen(onBack: () -> Unit) {
                     LinkInfoRow("Session id", state.sessionId.ifBlank { "—" })
                     LinkInfoRow("Conversation id", state.conversationId.ifBlank { "—" })
                     LinkInfoRow("Device id", state.deviceId)
+                    LinkInfoRow("Target id", vm.effectiveTargetDeviceId)
                 }
 
                 // ----------------------------------- controllo remoto --
