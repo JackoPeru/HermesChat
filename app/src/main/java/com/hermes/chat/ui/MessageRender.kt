@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
@@ -543,63 +544,148 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onS
 }
 
 /**
- * Tabella GFM. Layout a colonne con peso proporzionale alla lunghezza del
- * contenuto (su mobile le colonne strette restano leggibili e il testo lungo
- * va a capo). Bordo/arrotondamento come i CodeBlockView per coerenza visiva.
+ * Tabelle GFM. Su schermi stretti le tabelle con più di due colonne diventano
+ * schede per riga: ogni metrica mantiene etichetta e valore sulla stessa riga,
+ * senza comprimere le intestazioni. Su schermi larghi resta una griglia con
+ * colonne a larghezza stabile e scorrimento orizzontale se serve.
  */
+private const val TABLE_CARD_MAX_WIDTH_DP = 520
+
+internal fun tableUsesCards(columnCount: Int, availableWidthDp: Int): Boolean =
+    columnCount > 2 && availableWidthDp < TABLE_CARD_MAX_WIDTH_DP
+
 @Composable
 private fun TableView(block: Blk.Table) {
     val cols = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0)
     if (cols == 0) return
-    fun cellText(cell: List<com.hermes.chat.Span>?): String = cell?.joinToString("") { it.text } ?: ""
-    // Larghezze proporzionali al contenuto, con un tetto per colonna: meglio
-    // testo che va a capo che una tabella che spinge fuori dallo schermo.
-    val weight = FloatArray(cols) { i ->
-        (2 + maxOf(
-            cellText(block.header.getOrNull(i)).length,
-            block.rows.maxOfOrNull { r -> cellText(r.getOrNull(i)).length } ?: 0,
-        )).coerceIn(4, 24).toFloat()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        if (block.rows.isNotEmpty() && tableUsesCards(cols, maxWidth.value.toInt())) {
+            TableCardsView(block)
+        } else {
+            TableGridView(block, cols)
+        }
     }
-    fun alignOf(i: Int) = when (block.align.getOrElse(i) { com.hermes.chat.Align.LEFT }) {
+}
+
+private fun tableCellText(cell: List<com.hermes.chat.Span>?): String =
+    cell?.joinToString("") { it.text } ?: ""
+
+private fun tableAlignOf(block: Blk.Table, index: Int) =
+    when (block.align.getOrElse(index) { com.hermes.chat.Align.LEFT }) {
         com.hermes.chat.Align.CENTER -> androidx.compose.ui.text.style.TextAlign.Center
         com.hermes.chat.Align.RIGHT -> androidx.compose.ui.text.style.TextAlign.End
         com.hermes.chat.Align.LEFT -> androidx.compose.ui.text.style.TextAlign.Start
     }
+
+@Composable
+private fun TableCardsView(block: Blk.Table) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 7.dp)) {
-            repeat(cols) { i ->
-                Text(
-                    spansToAnnotated(block.header.getOrElse(i) { emptyList() }),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = alignOf(i),
-                    modifier = Modifier.weight(weight[i]),
-                )
+        block.rows.forEach { row ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (row.isNotEmpty()) {
+                        Text(
+                            tableCellText(row[0]),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (row.size > 1) {
+                            HorizontalDivider(
+                                Modifier.padding(vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
+                    }
+                    for (i in 1 until row.size) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                tableCellText(block.header.getOrNull(i)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            )
+                            Text(
+                                tableCellText(row.getOrNull(i)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
         }
-        block.rows.forEachIndexed { rIdx, row ->
-            // Stile ChatGPT: righe separate da filetti (niente zebra).
-            if (rIdx > 0) {
+    }
+}
+
+@Composable
+private fun TableGridView(block: Blk.Table, cols: Int) {
+    val scrollState = rememberScrollState()
+    // Larghezze minime stabili: le celle non si "spostano" quando una riga va a capo.
+    val columnWidths = List(cols) { i ->
+        val maxChars = maxOf(
+            tableCellText(block.header.getOrNull(i)).length,
+            block.rows.maxOfOrNull { r -> tableCellText(r.getOrNull(i)).length } ?: 0,
+        )
+        (maxChars * 7 + 28).coerceIn(96, 224).dp
+    }
+    val contentWidth = columnWidths.fold(0.dp) { total, width -> total + width }
+    val tableWidth = contentWidth + 24.dp
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Box(Modifier.fillMaxWidth().horizontalScroll(scrollState)) {
+            Column(Modifier.width(tableWidth)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    repeat(cols) { i ->
+                        Text(
+                            spansToAnnotated(block.header.getOrElse(i) { emptyList() }),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = tableAlignOf(block, i),
+                            modifier = Modifier.width(columnWidths[i]),
+                        )
+                    }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                repeat(cols) { i ->
-                    Text(
-                        spansToAnnotated(row.getOrElse(i) { emptyList() }),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = alignOf(i),
-                        modifier = Modifier.weight(weight[i]),
-                    )
+                block.rows.forEachIndexed { rIdx, row ->
+                    if (rIdx > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        repeat(cols) { i ->
+                            Text(
+                                spansToAnnotated(row.getOrElse(i) { emptyList() }),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = tableAlignOf(block, i),
+                                modifier = Modifier.width(columnWidths[i]),
+                            )
+                        }
+                    }
                 }
             }
         }
