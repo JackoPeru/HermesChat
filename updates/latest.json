@@ -1,11 +1,11 @@
 {
-  "versionCode": 182,
-  "versionName": "0.1.0-gh182",
-  "tagName": "hermeschat-182",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-182/HermesChat-182.apk",
-  "assetSize": 5475650,
-  "sha256": "4d04a64e8fdadea8257c880253b304f83ffc7d0c5b50ce498f08c0808d4e7d75",
-  "signature": "MEUCIC95QXyQBz8tQsgiVjbrQ4BBfCXzKAKYW7/TLWtxoZwFAiEAiS2lRV6WZwdCJAhI0LlLNFCyoPh/H3dsKAK+3II/t/s=",
-  "publishedAt": "2026-12-23T09:35:03Z",
-  "notes": ["fix: repair HermesChat workspace sections"]
+  "versionCode": 183,
+  "versionName": "0.1.0-gh183",
+  "tagName": "hermeschat-183",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-183/HermesChat-183.apk",
+  "assetSize": 5475646,
+  "sha256": "af0a23dadcc7e821afd081e75a4b27fd4fb02de0e3bed0a9bf445b901fea5caa",
+  "signature": "MEUCIEy3LmylSa4phqdBAj9tXEZcL4iDRw6ZhIK6EMj1WVBKAiEAyVhmH9j6HipK5pX+4i9bryhjbFYXfCf7jOK6AVVqD64=",
+  "publishedAt": "2026-12-23T17:09:02Z",
+  "notes": ["fix: improve mobile table layout"]
 }
