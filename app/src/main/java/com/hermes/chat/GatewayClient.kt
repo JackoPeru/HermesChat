@@ -48,7 +48,9 @@ class GatewayClient(config: AppConfig) {
         }.build()
 
     private fun urlRoot(path: String, query: Map<String, String> = emptyMap()): HttpUrl {
-        val builder = (root + path).toHttpUrl().newBuilder()
+        // I chiamanti parity passano spesso "/v1/...": senza trimStart il
+        // concatenamento produrrebbe "//v1/..." e il gateway risponderebbe 404.
+        val builder = (root + path.trimStart('/')).toHttpUrl().newBuilder()
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         return builder.build()
     }

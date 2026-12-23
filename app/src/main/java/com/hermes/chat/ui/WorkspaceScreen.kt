@@ -319,7 +319,10 @@ fun WorkspaceScreen(client: GatewayClient?, onBack: () -> Unit) {
                         scope.launch {
                             terminalOutput = "Esecuzione…"
                             runCatching {
-                                val body = JsonObject(mapOf("command" to kotlinx.serialization.json.JsonPrimitive(command))).toString()
+                                val body = JsonObject(mapOf(
+                                    "command" to kotlinx.serialization.json.JsonPrimitive(command),
+                                    "cwd" to kotlinx.serialization.json.JsonPrimitive(currentPath),
+                                )).toString()
                                 withContext(Dispatchers.IO) { c.parityMutation("POST", "/api/terminal/exec", body) }
                             }.onSuccess { response ->
                                 val out = response.text("stdout").orEmpty()
