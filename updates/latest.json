@@ -1,11 +1,11 @@
 {
-  "versionCode": 183,
-  "versionName": "0.1.0-gh183",
-  "tagName": "hermeschat-183",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-183/HermesChat-183.apk",
+  "versionCode": 184,
+  "versionName": "0.1.0-gh184",
+  "tagName": "hermeschat-184",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-184/HermesChat-184.apk",
   "assetSize": 5475646,
-  "sha256": "af0a23dadcc7e821afd081e75a4b27fd4fb02de0e3bed0a9bf445b901fea5caa",
-  "signature": "MEUCIEy3LmylSa4phqdBAj9tXEZcL4iDRw6ZhIK6EMj1WVBKAiEAyVhmH9j6HipK5pX+4i9bryhjbFYXfCf7jOK6AVVqD64=",
-  "publishedAt": "2026-12-23T17:09:02Z",
-  "notes": ["fix: improve mobile table layout"]
+  "sha256": "e1139fbf4650f8e1e08888098a18ca920b3ee87c685d0b091f021e9570a062dd",
+  "signature": "MEUCIDmcdl5MCWExG6fkQwzKzQ5RfzeAtKD5bvRBLcLWV5UkAiEA1SxPWpk+gOaHcaWg7UWPgAHGb/Rq+k2Q+MruXdIBIng=",
+  "publishedAt": "2026-12-23T21:21:01Z",
+  "notes": ["feat(link): support Windows target through phone"]
 }
