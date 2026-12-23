@@ -61,6 +61,23 @@ fun mergeSessionLists(byProfile: Map<String, List<SessionRow>>): List<SessionRow
 }
 
 /**
+ * Profilo da usare per aprire una sessione della lista unificata. Il profilo
+ * esplicito (anche "" per lo standard) vince; senza, si usa la riga letta dal
+ * gateway, non il bot attualmente attivo.
+ */
+fun sessionProfileFor(
+    rows: List<SessionRow>,
+    id: String,
+    explicitProfile: String?,
+    currentProfile: String,
+): String {
+    val row = rows.firstOrNull {
+        it.id == id && (explicitProfile == null || it.botProfile == explicitProfile)
+    }
+    return explicitProfile ?: row?.botProfile ?: currentProfile
+}
+
+/**
  * Sessioni visibili nella cronologia. I run dei job di fondo (source="cron":
  * muse-*, watchdog, ecc.) sono sessioni di servizio — girano comunque, ma non
  * sono chat dell'utente; così come le sessioni vuote (run crashati o di

@@ -253,7 +253,7 @@ fun MainScaffold(app: HermesChatApp) {
                     currentId = ui.sessionId,
                     onNewChat = { vm.newChat(); scope.launch { drawerState.close() } },
                     onSearch = { filter -> vm.refreshSessions(filter) },
-                    onSelect = { id, profile -> vm.openSession(id, profile.ifBlank { null }); scope.launch { drawerState.close() } },
+                    onSelect = { id, profile -> vm.openSession(id, profile); scope.launch { drawerState.close() } },
                     onSettings = { showSettings = true },
                     onLink = { showLink = true; scope.launch { drawerState.close() } },
                     onInbox = { showInbox = true; scope.launch { drawerState.close() } },

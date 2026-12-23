@@ -1,6 +1,7 @@
 package com.hermes.chat.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -204,7 +205,7 @@ fun CapabilitiesScreen(client: GatewayClient?, onBack: () -> Unit) {
 
     LaunchedEffect(client, tab) { load() }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(onClick = onBack) {
                 androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.ArrowBack, "indietro")

@@ -70,4 +70,22 @@ class UnifiedSessionListTest {
         val merged = mergeSessionLists(mapOf("penna" to listOf(tagged)))
         assertEquals("penna", merged.single().botProfile)
     }
+
+    @Test
+    fun `apertura di una chat standard usa il profilo della riga non il bot attivo`() {
+        val rows = listOf(row("vecchia", 1.0), row("altra", 2.0, profile = "coder"))
+        assertEquals("", sessionProfileFor(rows, "vecchia", explicitProfile = null, currentProfile = "coder"))
+    }
+
+    @Test
+    fun `profilo esplicito vuoto distingue lo stesso id tra due bot`() {
+        val rows = listOf(row("same", 1.0), row("same", 1.0, profile = "coder"))
+        assertEquals("", sessionProfileFor(rows, "same", explicitProfile = "", currentProfile = "coder"))
+        assertEquals("coder", sessionProfileFor(rows, "same", explicitProfile = "coder", currentProfile = ""))
+    }
+
+    @Test
+    fun `senza riga nota si usa il bot attivo`() {
+        assertEquals("coder", sessionProfileFor(emptyList(), "new", null, "coder"))
+    }
 }

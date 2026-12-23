@@ -957,8 +957,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** Profilo a cui appartiene una riga mostrata nella lista unificata. */
-    private fun rowProfile(id: String): String =
-        _sessions.value.firstOrNull { it.id == id }?.botProfile ?: hermesApp.runtime.value?.config?.botProfile ?: ""
+    private fun rowProfile(id: String): String {
+        val rows = _sessions.value.filter { it.id == id }
+        return rows.firstOrNull { it.botProfile == _bot.value }?.botProfile
+            ?: rows.firstOrNull()?.botProfile
+            ?: _bot.value
+    }
 
     fun restoreCacheThenSync() {
         // SharedPreferences + JSON sulla Main: con liste grandi è jank/ANR a freddo.
@@ -1199,10 +1203,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSession(id: String, profile: String? = null) {
-        // Deep link da una notifica di un altro bot: seleziona il bot PRIMA di leggere,
-        // altrimenti la sessione viene cercata col client sbagliato (chat vuota).
-        if (!profile.isNullOrBlank() && profile != _bot.value) setBot(profile)
-        val row = _sessions.value.firstOrNull { it.id == id }
+        // La lista unificata contiene chat di tutti i bot: il profilo della riga
+        // (anche "" per lo standard) deve scegliere il client, non il bot attivo.
+        val target = sessionProfileFor(_sessions.value, id, profile, _bot.value)
+        if (target != _bot.value) setBot(target)
+        val row = _sessions.value.firstOrNull { it.id == id && it.botProfile == target }
         // Se la sessione ha una run LIVE (in streaming anche mentre eri su un'altra
         // chat) lo stato — running + risposta parziale + reasoning + runId — vive nel
         // suo LiveRun: si riaggancia tutto e la rete non deve sovrascriverlo (gli
@@ -1226,7 +1231,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _genJobs.value = emptyList()
         }
         viewModelScope.launch {
-            val target = profile?.takeIf { it.isNotBlank() } ?: _bot.value
             // L: niente fallback sul client vecchio. Se il runtime del bot richiesto
             // non arriva, leggere con `client()` significherebbe interrogare l'altro
             // bot: la sessione non esiste lì → 404 o, peggio, una chat fantasma.
@@ -1608,14 +1612,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // La risposta precedente non deve essere letta sopra la run appena partita.
         stopTts()
         viewModelScope.launch {
-            val c = client() ?: run {
+            // sid letto DENTRO il coroutine: se l'utente ha cambiato sessione mentre
+            // lo start era in coda, si scrive in quella giusta.
+            var sid = _ui.value.sessionId
+            // La chat aperta può appartenere a un altro profilo della lista
+            // unificata: anche l'invio deve usare il client di QUELLA riga.
+            val c = clientFor(sid?.let { rowProfile(it) } ?: _bot.value) ?: run {
                 _ui.update { it.copy(banner = "Gateway non configurato.") }
                 _restoreDraft.tryEmit(text to attachments)
                 return@launch
             }
-            // sid letto DENTRO il coroutine: se l'utente ha cambiato sessione mentre
-            // lo start era in coda, si scrive in quella giusta.
-            var sid = _ui.value.sessionId
             var projectId: String? = null
             // Snapshot della chat COM'ERA all'invio: se l'utente cambia sessione
             // mentre createSession è in rete, _ui appartiene già all'altra chat e
