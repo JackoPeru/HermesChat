@@ -284,7 +284,7 @@ fun LinkScreen(onBack: () -> Unit) {
                     LinkInfoRow("Session id", state.sessionId.ifBlank { "—" })
                     LinkInfoRow("Conversation id", state.conversationId.ifBlank { "—" })
                     LinkInfoRow("Device id", state.deviceId)
-                    LinkInfoRow("Target id", vm.displayTargetDeviceId)
+                    LinkInfoRow("Target id", state.displayTarget)
                 }
 
                 // ----------------------------------- controllo remoto --

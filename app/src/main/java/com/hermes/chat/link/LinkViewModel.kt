@@ -94,6 +94,8 @@ data class LinkUiState(
     val sessionId: String = "",
     val conversationId: String = "",
     val deviceId: String = "",
+    /** Target mostrato: pending finché il gateway non assegna l'executor. */
+    val displayTarget: String = "",
     val approvals: List<LinkApproval> = emptyList(),
     val timeline: List<LinkTimelineEvent> = emptyList(),
     /** Profili attack dichiarati attivi dal gateway (fonte: grant/list Profiles). */
@@ -177,15 +179,27 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     val displayTargetDeviceId: String
         get() = displayLinkTarget(targetDeviceId, deviceId, activeTargetDeviceId)
 
+    private fun setActiveTarget(value: String?) {
+        activeTargetDeviceId = value
+        _ui.update { s ->
+            s.copy(displayTarget = displayLinkTarget(targetDeviceId, deviceId, value))
+        }
+    }
+
     fun saveTargetDeviceId(target: String): Boolean = runCatching {
         repo.saveTargetDeviceId(target)
     }.onFailure { e ->
         banner(e.message ?: "target device id non valido")
+    }.onSuccess {
+        _ui.update { s ->
+            s.copy(displayTarget = displayLinkTarget(repo.targetDeviceId(), deviceId, activeTargetDeviceId))
+        }
     }.isSuccess
 
     private val _ui = MutableStateFlow(
         LinkUiState(
             gatewayUrl = repo.linkUrl(),
+            displayTarget = displayLinkTarget(repo.targetDeviceId(), deviceId, null),
             linkConfigured = repo.linkUrl().isNotBlank() && repo.linkKey().isNotBlank(),
             pinStored = LinkPinStore.hasPin(getApplication()),
             unlockAllowed = LinkPinStore.isUnlockAllowed(getApplication()),
@@ -436,7 +450,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         val configuredTarget = targetDeviceId
         val autoTarget = automaticLinkTarget(configuredTarget, deviceId)
         val targetId = if (autoTarget) deviceId else configuredTarget
-        activeTargetDeviceId = null
+        setActiveTarget(null)
         machine.apply(LinkEvent.ConnectRequested)
         publish()
         targetWatchJob?.cancel()
@@ -501,7 +515,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ops = phoneOps,
         )
         client = c
-        activeTargetDeviceId = if (autoTarget) null else targetId
+        setActiveTarget(if (autoTarget) null else targetId)
         runCatching { c.connect(url, deviceId, key, newHandler(c, autoTarget)) }
             .onFailure { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
@@ -939,7 +953,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 delay(2_000)
                 if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
                 val status = executorStatus(sid)
-                status?.second?.takeIf { it.isNotBlank() }?.let { activeTargetDeviceId = it }
+                status?.second?.takeIf { it.isNotBlank() }?.let { setActiveTarget(it) }
                 if (status?.first == true) failures = 0 else failures++
                 if (failures >= 3) {
                     if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
@@ -992,7 +1006,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (autoTarget) {
                         executorStatus(sid)?.second?.takeIf { it.isNotBlank() }?.let {
-                            activeTargetDeviceId = it
+                            setActiveTarget(it)
                         }
                     }
                 }
@@ -1105,7 +1119,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         if (machine.state == LinkSessionState.IDLE ||
             machine.state == LinkSessionState.ERROR ||
             machine.state == LinkSessionState.REVOKED) {
-            activeTargetDeviceId = null
+            setActiveTarget(null)
             targetWatchJob?.cancel()
             targetWatchJob = null
         }
