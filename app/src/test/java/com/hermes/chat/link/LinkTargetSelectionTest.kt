@@ -31,4 +31,15 @@ class LinkTargetSelectionTest {
         assertFalse(automaticLinkTarget("windows-pc", phone))
         assertEquals("windows-pc", displayLinkTarget("windows-pc", phone, null))
     }
+
+    @Test
+    fun automaticTargetDoesNotBlockSessionStartup() {
+        assertFalse(shouldWaitForExecutor(true, null, phone))
+    }
+
+    @Test
+    fun manualTargetStillWaitsForItsExecutor() {
+        assertTrue(shouldWaitForExecutor(false, "windows-pc", phone))
+        assertFalse(shouldWaitForExecutor(false, phone, phone))
+    }
 }

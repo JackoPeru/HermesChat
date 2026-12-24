@@ -145,6 +145,12 @@ data class LinkUiState(
 internal fun automaticLinkTarget(configuredTarget: String, phoneDeviceId: String): Boolean =
     configuredTarget.isBlank() || configuredTarget == phoneDeviceId
 
+internal fun shouldWaitForExecutor(
+    autoTarget: Boolean,
+    target: String?,
+    phoneDeviceId: String,
+): Boolean = !autoTarget && target != null && target != phoneDeviceId
+
 internal fun displayLinkTarget(
     configuredTarget: String,
     phoneDeviceId: String,
@@ -944,7 +950,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         return false
     }
 
-    private fun watchExecutor(source: LinkClient, sid: String) {
+    private fun watchExecutor(source: LinkClient, sid: String, failOnDisconnect: Boolean) {
         val watched = source
         targetWatchJob?.cancel()
         targetWatchJob = viewModelScope.launch {
@@ -956,14 +962,20 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 status?.second?.takeIf { it.isNotBlank() }?.let { setActiveTarget(it) }
                 if (status?.first == true) failures = 0 else failures++
                 if (failures >= 3) {
-                    if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
-                    applyEvent(LinkEvent.TransportFailed(
-                        HlkErrorCode.DEVICE_UNREACHABLE, "executor disconnected",
-                    ))
-                    runCatching { repo.disconnect(sid) }
-                    LinkService.stop(getApplication())
-                    watched.revoke("executor disconnected")
-                    break
+                    if (!failOnDisconnect) {
+                        // Target automatico: il PC può collegarsi anche dopo l'avvio
+                        // della sessione, quindi non chiudiamo il controller.
+                        failures = 0
+                    } else {
+                        if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
+                        applyEvent(LinkEvent.TransportFailed(
+                            HlkErrorCode.DEVICE_UNREACHABLE, "executor disconnected",
+                        ))
+                        runCatching { repo.disconnect(sid) }
+                        LinkService.stop(getApplication())
+                        watched.revoke("executor disconnected")
+                        break
+                    }
                 }
             }
         }
@@ -992,7 +1004,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                     openedClient.revoke("connection failed")
                     return@launch
                 }
-                if (autoTarget || (target != null && target != deviceId)) {
+                if (shouldWaitForExecutor(autoTarget, target, deviceId)) {
                     val ready = waitForExecutor(sid)
                     if (client !== source) return@launch
                     if (!ready) {
@@ -1004,16 +1016,18 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                         openedClient.revoke("executor unavailable")
                         return@launch
                     }
-                    if (autoTarget) {
-                        executorStatus(sid)?.second?.takeIf { it.isNotBlank() }?.let {
-                            setActiveTarget(it)
-                        }
+                }
+                if (autoTarget) {
+                    executorStatus(sid)?.second?.takeIf { it.isNotBlank() }?.let {
+                        setActiveTarget(it)
                     }
                 }
                 if (client !== source) return@launch
                 applyEvent(LinkEvent.SessionEstablished)
                 timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid")
-                if (autoTarget || (target != null && target != deviceId)) watchExecutor(source, sid)
+                if (autoTarget || (target != null && target != deviceId)) {
+                    watchExecutor(source, sid, failOnDisconnect = !autoTarget)
+                }
             }
         }
 
