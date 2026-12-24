@@ -1,11 +1,11 @@
 {
-  "versionCode": 187,
-  "versionName": "0.1.0-gh187",
-  "tagName": "hermeschat-187",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-187/HermesChat-187.apk",
+  "versionCode": 188,
+  "versionName": "0.1.0-gh188",
+  "tagName": "hermeschat-188",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-188/HermesChat-188.apk",
   "assetSize": 5492030,
-  "sha256": "cc569c9c2a8ed06c2d8ec1b26565527b1577acb133c927995ab541d34c252f9a",
-  "signature": "MEYCIQDoKfO0FLjWr4lGC4/ehAuBgGHIJFFw6OG46jsuZWl5JwIhANzLxPzlTQpivdb465GhzFvfmEQuXU3laEq1lIErF6HD",
-  "publishedAt": "2026-12-24T18:41:55Z",
-  "notes": ["Clip chat viewport above composer"]
+  "sha256": "04653fb8f5d3177235ee7d1815ecb1fe03a7300616a768982619d76e7ed1355a",
+  "signature": "MEQCIBnG+20gQUOQ6Cezyvu5SDaYfBHU0ph1Yu47cDHYthBZAiAKBhMcHGObOujfgJoqv8RkV214sodi+HT5oRToA0Q1FA==",
+  "publishedAt": "2026-12-24T19:59:36Z",
+  "notes": ["fix(link): auto target attached device"]
 }
