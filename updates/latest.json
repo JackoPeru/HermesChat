@@ -1,11 +1,11 @@
 {
-  "versionCode": 191,
-  "versionName": "0.1.0-gh191",
-  "tagName": "hermeschat-191",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-191/HermesChat-191.apk",
+  "versionCode": 192,
+  "versionName": "0.1.0-gh192",
+  "tagName": "hermeschat-192",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-192/HermesChat-192.apk",
   "assetSize": 5492030,
-  "sha256": "18a17e26f35746800be02fb76b566c156aec6ad4770bb7896fc0c40cde0bdfb9",
-  "signature": "MEUCIQCgJcYfAGhvA/oEcCVQtkWozQwPgXg80thexeBSCTpcQgIgbpTNKvDz49UwaTp86xMq16GluPahQJikBb0+AM3UX4M=",
-  "publishedAt": "2026-12-24T22:55:01Z",
-  "notes": ["fix(link): update target in Link UI"]
+  "sha256": "5d49fd5cccc3cad3e72df3006777572540832fea856599d3ae48fd5598e7f009",
+  "signature": "MEUCICmFs2LHIQuqgz4X0YGrMJFQSs0yG9dn+JKelHe1vXAEAiEAh6aOXPqXdm9v/Sq/0svAQH+gTKk5fdV3S5XLM/ZhdoQ=",
+  "publishedAt": "2026-12-24T23:13:05Z",
+  "notes": ["fix(link): keep automatic target session alive"]
 }
