@@ -61,6 +61,7 @@ class PhoneOps(private val context: Context) {
             "cores" to JsonPrimitive(Runtime.getRuntime().availableProcessors()),
         )
         result["usb_mtp"] = MtpHostManager(context).inspect()
+        result["usb_tethering"] = UsbTetherManager(context).inspect()
         return JsonObject(result)
     }
 

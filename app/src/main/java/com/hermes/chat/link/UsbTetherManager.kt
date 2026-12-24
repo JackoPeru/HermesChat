@@ -3,9 +3,16 @@ package com.hermes.chat.link
 import android.content.Context
 import android.net.TetheringManager
 import android.os.Build
+import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+internal fun isUsbTetherInterfaceName(name: String): Boolean =
+    Regex("^(rndis|usb|eth)", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
 /** 18 = duplicate request: il tethering è già attivo, non è un errore. */
 internal fun tetheringFailure(error: Int): String? = if (error == 18) null else "codice $error"
@@ -44,6 +51,27 @@ class UsbTetherManager(private val context: Context) {
         } catch (e: Exception) {
             "tethering USB non disponibile: ${e.message ?: e.javaClass.simpleName}"
         }
+    }
+
+    /** Interfacce USB/RNDIS visibili al sistema, incluse quelle senza client. */
+    fun inspect(): JsonObject {
+        val interfaces = runCatching {
+            val enumeration = NetworkInterface.getNetworkInterfaces()
+            val result = mutableListOf<NetworkInterface>()
+            while (enumeration.hasMoreElements()) result += enumeration.nextElement()
+            result
+        }.getOrDefault(emptyList())
+        val entries = interfaces.filter { isUsbTetherInterfaceName(it.name) }.map { iface ->
+            val addresses = runCatching {
+                iface.inetAddresses.toList().map { address -> address.hostAddress }
+            }.getOrDefault(emptyList())
+            JsonObject(mapOf(
+                "name" to JsonPrimitive(iface.name),
+                "up" to JsonPrimitive(runCatching { iface.isUp }.getOrDefault(false)),
+                "addresses" to JsonArray(addresses.map { JsonPrimitive(it) }),
+            ))
+        }
+        return JsonObject(mapOf("interfaces" to JsonArray(entries)))
     }
 
     /** Builder è hidden API: la richiesta USB viene creata senza dipendere dal SDK compilato. */
