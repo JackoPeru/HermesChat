@@ -9,15 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hermes.chat.ApprovalRequest
@@ -63,33 +58,31 @@ fun RunApprovalCard(
 }
 
 @Composable
-fun SteerDialog(
+fun RunSendDialog(
     open: Boolean,
+    steerEnabled: Boolean = true,
     onDismiss: () -> Unit,
-    onSend: (String) -> Unit,
+    onSteer: () -> Unit,
+    onQueue: () -> Unit,
 ) {
     if (!open) return
-    var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Steer al run") },
+        title = { Text("Invia durante il run") },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Indicazione per l'agente") },
-                maxLines = 4,
+            Text(
+                if (steerEnabled) "Scegli se inviare il prompt come steer o metterlo in coda."
+                else "Con allegati il prompt viene messo in coda."
             )
         },
         confirmButton = {
-            TextButton(onClick = {
-                if (text.isNotBlank()) {
-                    onSend(text)
-                    text = ""
-                }
-            }) { Text("Invia") }
+            TextButton(onClick = onQueue) { Text("In coda") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) { Text("Annulla") }
+                TextButton(onClick = onSteer, enabled = steerEnabled) { Text("Steer") }
+            }
+        },
     )
 }

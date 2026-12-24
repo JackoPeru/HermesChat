@@ -112,11 +112,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -812,7 +814,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     val modelSels by vm.modelSels.collectAsState()
     val modelSel = modelSels[ui.sessionId ?: ChatViewModel.NEW_CHAT_KEY]
     var modelSheet by remember { mutableStateOf(false) }
-    var steerOpen by remember { mutableStateOf(false) }
+    var sendChoiceOpen by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var bannerVisible by remember { mutableStateOf(true) }
     var lastBannerText by remember { mutableStateOf<String?>(null) }
@@ -856,15 +858,20 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
     DisposableEffect(Unit) { onDispose { if (recording) runCatching { recorder.cancel() }; recording = false } }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Altezza reale del composer: la lista deve restare sopra chip, allegati e pill,
+    // non dietro un padding fisso che si disallinea quando il composer cresce.
+    var composerHeight by remember { mutableStateOf(132.dp) }
     // Delta tastiera per gli elementi ancora sotto la tastiera (lista, menu "/")
     // e il FAB: la finestra edge-to-edge non si ridimensiona, e la navbar è già
     // scontata dal padding systemBars — si paga la differenza, una volta sola.
     val imeExtra = (
         androidx.compose.foundation.layout.WindowInsets.ime
-            .getBottom(androidx.compose.ui.platform.LocalDensity.current) -
-            androidx.compose.foundation.layout.WindowInsets.systemBars
-                .getBottom(androidx.compose.ui.platform.LocalDensity.current)
-        ).coerceAtLeast(0).dp
+            .getBottom(density) -
+        androidx.compose.foundation.layout.WindowInsets.systemBars
+            .getBottom(density)
+    ).coerceAtLeast(0).dp
+    val composerBottom = composerHeight + 8.dp + imeExtra
     val glass = rememberLayerBackdrop()
 
     // "Modifica" da un messaggio e dettatura: arrivano al composer qui.
@@ -1020,7 +1027,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     // NON si ridimensiona (targetSdk 36); il composer si alza da solo
                     // con imePadding, la lista senza questo delta nasconde l'ultimo
                     // messaggio sotto tastiera+composer.
-                    contentPadding = PaddingValues(top = 62.dp, bottom = 98.dp + imeExtra),
+                    contentPadding = PaddingValues(top = 62.dp, bottom = composerBottom),
                 ) {
                     // Il canvas media vive anche DOPO la fine del turno: il job gira sul
                     // GPU manager e il file arriva in chat da solo (nessun LLM da
@@ -1176,7 +1183,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 96.dp + imeExtra)
+                        .padding(start = 14.dp, end = 14.dp, bottom = composerBottom)
                         .heightIn(max = 280.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xF2101014),
@@ -1222,7 +1229,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                     color = Color(0xF2101014),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 100.dp + imeExtra)
+                        .padding(end = 16.dp, bottom = composerBottom)
                         .size(38.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1241,7 +1248,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 onChoice = { choice ->
                     ui.chat.approval?.let { vm.resolveApproval(it, choice) }
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp + imeExtra),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = composerBottom),
             )
 
             ChatComposer(
@@ -1250,6 +1257,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 running = ui.chat.running,
                 backdrop = glass,
                 modifier = Modifier.align(Alignment.BottomCenter),
+                onHeightChange = { heightPx -> composerHeight = Dp(heightPx.toFloat() / density.density) },
                 sendOnEnter = settings.sendOnEnter,
                 attachments = attachments,
                 onRemoveAttachment = { i -> attachments.removeAt(i) },
@@ -1279,12 +1287,15 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 onPickModel = { modelSheet = true },
                 onSend = {
                     if (input.isNotBlank() || attachments.isNotEmpty()) {
-                        vm.send(input, attachments.toList())
-                        input = ""
-                        attachments.clear()
+                        if (ui.chat.running) {
+                            sendChoiceOpen = true
+                        } else {
+                            vm.send(input, attachments.toList())
+                            input = ""
+                            attachments.clear()
+                        }
                     }
                 },
-                onSteer = { steerOpen = true },
                 onStop = { vm.stop() },
             )
 
@@ -1305,12 +1316,20 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
 
     // Visore immagini a tutto schermo: il tap su un'immagine arriva da MessageView.
     viewerImage?.let { url -> FullImageViewer(url) { viewerImage = null } }
-    SteerDialog(
-        open = steerOpen,
-        onDismiss = { steerOpen = false },
-        onSend = { text ->
-            vm.steer(text)
-            steerOpen = false
+    RunSendDialog(
+        open = sendChoiceOpen,
+        steerEnabled = attachments.isEmpty() && input.isNotBlank(),
+        onDismiss = { sendChoiceOpen = false },
+        onSteer = {
+            sendChoiceOpen = false
+            vm.steer(input)
+            input = ""
+        },
+        onQueue = {
+            sendChoiceOpen = false
+            vm.send(input, attachments.toList())
+            input = ""
+            attachments.clear()
         },
     )
 
@@ -1389,6 +1408,7 @@ private fun ChatComposer(
     running: Boolean,
     backdrop: LayerBackdrop,
     modifier: Modifier = Modifier,
+    onHeightChange: (Int) -> Unit = {},
     sendOnEnter: Boolean = true,
     attachments: List<ChatAttachment> = emptyList(),
     onRemoveAttachment: (Int) -> Unit = {},
@@ -1396,7 +1416,6 @@ private fun ChatComposer(
     onMic: () -> Unit = {},
     onPickImage: () -> Unit = {},
     onPickFile: () -> Unit = {},
-    onSteer: () -> Unit = {},
     research: Boolean = false,
     onToggleResearch: () -> Unit = {},
     modelSel: ModelSel? = null,
@@ -1413,7 +1432,10 @@ private fun ChatComposer(
             .fillMaxWidth()
             .widthIn(max = 760.dp)
             .padding(horizontal = 12.dp)
-            .imePadding(),
+            .imePadding()
+            // Misura il contenuto SENZA il padding IME: la lista paga separatamente
+            // imeExtra, così tastiera e composer non vengono contati due volte.
+            .onGloballyPositioned { onHeightChange(it.size.height) },
     ) {
         // Allegati: striscia di thumbnail sopra la pill (max 4, già compressi).
         if (attachments.isNotEmpty()) {
@@ -1530,10 +1552,16 @@ private fun ChatComposer(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            if (running) {
-                TextButton(onClick = onSteer) { Text("Steer") }
-                IconButton(onClick = onStop, modifier = Modifier.size(40.dp)) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(40.dp)) {
+            // Stesso raggio della pill del composer (26 dp): diametro 52 dp.
+            val actionSize = 52.dp
+            val actionShape = RoundedCornerShape(26.dp)
+            if (running && !canSend) {
+                IconButton(onClick = onStop, modifier = Modifier.size(actionSize)) {
+                    Surface(
+                        shape = actionShape,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(actionSize),
+                    ) {
                         Icon(Icons.Default.Stop, "stop", tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(20.dp))
                     }
                 }
@@ -1541,12 +1569,12 @@ private fun ChatComposer(
                 IconButton(
                     onClick = { onSend() },
                     enabled = canSend,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(actionSize),
                 ) {
                     Surface(
-                        shape = CircleShape,
+                        shape = actionShape,
                         color = if (canSend) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(actionSize),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(Icons.AutoMirrored.Filled.Send, "invia",
