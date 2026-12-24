@@ -140,6 +140,19 @@ data class LinkUiState(
         session == LinkSessionState.ACTIVE && liveAttackProfiles(nowMs).isNotEmpty()
 }
 
+internal fun automaticLinkTarget(configuredTarget: String, phoneDeviceId: String): Boolean =
+    configuredTarget.isBlank() || configuredTarget == phoneDeviceId
+
+internal fun displayLinkTarget(
+    configuredTarget: String,
+    phoneDeviceId: String,
+    activeTarget: String?,
+): String = activeTarget ?: if (automaticLinkTarget(configuredTarget, phoneDeviceId)) {
+    "in attesa del dispositivo"
+} else {
+    configuredTarget
+}
+
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
@@ -155,14 +168,14 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ?: "unknown"
         )
 
-    /** Target esterno opzionale; vuoto = target assegnato dal primo executor. */
+    /** Target esterno opzionale; vuoto o uguale al telefono = target automatico. */
     val targetDeviceId: String get() = repo.targetDeviceId()
-    val effectiveTargetDeviceId: String get() = targetDeviceId.ifBlank { deviceId }
     @Volatile private var activeTargetDeviceId: String? = null
     private var targetWatchJob: Job? = null
     private var connectJob: Job? = null
     @Volatile private var connectGeneration: Long = 0
-    val displayTargetDeviceId: String get() = activeTargetDeviceId ?: effectiveTargetDeviceId
+    val displayTargetDeviceId: String
+        get() = displayLinkTarget(targetDeviceId, deviceId, activeTargetDeviceId)
 
     fun saveTargetDeviceId(target: String): Boolean = runCatching {
         repo.saveTargetDeviceId(target)
@@ -420,7 +433,10 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         val generation = ++connectGeneration
-        val targetId = effectiveTargetDeviceId
+        val configuredTarget = targetDeviceId
+        val autoTarget = automaticLinkTarget(configuredTarget, deviceId)
+        val targetId = if (autoTarget) deviceId else configuredTarget
+        activeTargetDeviceId = null
         machine.apply(LinkEvent.ConnectRequested)
         publish()
         targetWatchJob?.cancel()
@@ -440,7 +456,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                         repo.createSession(
                             deviceId,
                             DEFAULT_LEVEL,
-                            targetDeviceId = targetId.takeIf { it != deviceId },
+                            targetDeviceId = if (autoTarget) null else configuredTarget,
                         )
                     }
                 }
@@ -481,12 +497,12 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             scope = viewModelScope,
             gatewaySid = sid,
             // Il gateway instrada sul controller solo unlock e terminal usb_adb;
-            // le altre op vanno all'executor Windows.
+            // le altre op vanno all'executor esterno.
             ops = phoneOps,
         )
         client = c
-        activeTargetDeviceId = targetId
-        runCatching { c.connect(url, deviceId, key, newHandler(c)) }
+        activeTargetDeviceId = if (autoTarget) null else targetId
+        runCatching { c.connect(url, deviceId, key, newHandler(c, autoTarget)) }
             .onFailure { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
                 runCatching { repo.disconnect(c.sessionId) }
@@ -890,15 +906,20 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     // -------------------------------------------------- transport handler --
 
-    private suspend fun executorConnected(sid: String): Boolean? = runCatching {
+    private suspend fun executorStatus(sid: String): Pair<Boolean, String?>? = runCatching {
         val status = repo.status()
         val sessions = status["sessions"] as? JsonArray ?: return@runCatching null
         val row = sessions.firstOrNull { element ->
             val obj = element as? JsonObject
             (obj?.get("sid") as? JsonPrimitive)?.content == sid
         } as? JsonObject ?: return@runCatching null
-        (row["executor_connected"] as? JsonPrimitive)?.booleanOrNull
+        val connected = (row["executor_connected"] as? JsonPrimitive)?.booleanOrNull
+            ?: return@runCatching null
+        val target = (row["target_device_id"] as? JsonPrimitive)?.content
+        connected to target
     }.getOrNull()
+
+    private suspend fun executorConnected(sid: String): Boolean? = executorStatus(sid)?.first
 
     private suspend fun waitForExecutor(sid: String, timeoutMs: Long = 10_000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -917,8 +938,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             while (machine.state == LinkSessionState.ACTIVE && client === watched) {
                 delay(2_000)
                 if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
-                val connected = executorConnected(sid)
-                if (connected == true) failures = 0 else failures++
+                val status = executorStatus(sid)
+                status?.second?.takeIf { it.isNotBlank() }?.let { activeTargetDeviceId = it }
+                if (status?.first == true) failures = 0 else failures++
                 if (failures >= 3) {
                     if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
                     applyEvent(LinkEvent.TransportFailed(
@@ -933,7 +955,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun newHandler(source: LinkClient) = object : LinkClient.Handler {
+    private fun newHandler(source: LinkClient, autoTarget: Boolean) = object : LinkClient.Handler {
         override fun onOpen() {
             if (client !== source) return
             val openedClient = source
@@ -956,7 +978,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                     openedClient.revoke("connection failed")
                     return@launch
                 }
-                if (target != null && target != deviceId) {
+                if (autoTarget || (target != null && target != deviceId)) {
                     val ready = waitForExecutor(sid)
                     if (client !== source) return@launch
                     if (!ready) {
@@ -968,11 +990,16 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                         openedClient.revoke("executor unavailable")
                         return@launch
                     }
+                    if (autoTarget) {
+                        executorStatus(sid)?.second?.takeIf { it.isNotBlank() }?.let {
+                            activeTargetDeviceId = it
+                        }
+                    }
                 }
                 if (client !== source) return@launch
                 applyEvent(LinkEvent.SessionEstablished)
                 timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid")
-                if (target != null && target != deviceId) watchExecutor(source, sid)
+                if (autoTarget || (target != null && target != deviceId)) watchExecutor(source, sid)
             }
         }
 
