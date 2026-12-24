@@ -1,11 +1,11 @@
 {
-  "versionCode": 185,
-  "versionName": "0.1.0-gh185",
-  "tagName": "hermeschat-185",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-185/HermesChat-185.apk",
+  "versionCode": 186,
+  "versionName": "0.1.0-gh186",
+  "tagName": "hermeschat-186",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-186/HermesChat-186.apk",
   "assetSize": 5492030,
-  "sha256": "662c5066e9c2af17daadfeacca47bc1065e593bb6ac9958318e5877108cc36fd",
-  "signature": "MEUCIQCzGIflGAPxgAi5E9yR0+GJkb3Uvwipop6gKQsR6sBeuQIgUPY+fMf1UUwYlw1h77VFySpZ2+4NlMCQeq0m06g63Us=",
-  "publishedAt": "2026-12-24T17:19:05Z",
-  "notes": ["fix(link): audit remediation for Windows target flow (rounds 2-12)"]
+  "sha256": "a390862cf7df8127e26ad42d45cc5a5b0797f83f703aab65cb0fac732c9038f1",
+  "signature": "MEQCIGFu4gWiT8MMZ6tnZ7bB6QQZK8oHuIPi+QvMb0CXpSK5AiAcr36Po8h3O4b/62V0L4XD3w3/GONZbdxYi62sE9VBIg==",
+  "publishedAt": "2026-12-24T18:27:11Z",
+  "notes": ["Fix composer layout and run send choices"]
 }
