@@ -1,11 +1,11 @@
 {
-  "versionCode": 192,
-  "versionName": "0.1.0-gh192",
-  "tagName": "hermeschat-192",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-192/HermesChat-192.apk",
+  "versionCode": 193,
+  "versionName": "0.1.0-gh193",
+  "tagName": "hermeschat-193",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-193/HermesChat-193.apk",
   "assetSize": 5492030,
-  "sha256": "5d49fd5cccc3cad3e72df3006777572540832fea856599d3ae48fd5598e7f009",
-  "signature": "MEUCICmFs2LHIQuqgz4X0YGrMJFQSs0yG9dn+JKelHe1vXAEAiEAh6aOXPqXdm9v/Sq/0svAQH+gTKk5fdV3S5XLM/ZhdoQ=",
-  "publishedAt": "2026-12-24T23:13:05Z",
-  "notes": ["fix(link): keep automatic target session alive"]
+  "sha256": "4f9c184cac65b01da26a01c993da159ea6e87347fcf9303ed89c46c8759ec92e",
+  "signature": "MEQCIFQGBQmk7gMuvLDPdIv0z6dyfE3hDgT9Jut29+SlwoVhAiAqNDwwOtqPa833rTSD7lXyGCYHAI7qyD8mdW6FHAZwnA==",
+  "publishedAt": "2026-12-24T23:36:40Z",
+  "notes": ["feat(link): add phone access point relay"]
 }
