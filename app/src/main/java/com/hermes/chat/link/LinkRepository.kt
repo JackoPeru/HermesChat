@@ -69,7 +69,7 @@ class LinkRepository(
     /** Chiave SPECIFICA del Link Gateway: mai il token hub (API_SERVER_KEY). */
     fun linkKey(): String = prefs.getString(KEY_LINKKEY, "") ?: ""
 
-    /** Target opzionale: se vuoto il telefono è anche l'esecutore. */
+    /** Target opzionale: se vuoto il gateway assegna il primo executor connesso. */
     fun targetDeviceId(): String = prefs.getString(KEY_TARGET, "") ?: ""
 
     fun saveTargetDeviceId(target: String) {
@@ -189,6 +189,9 @@ class LinkRepository(
         )
         if (!targetDeviceId.isNullOrBlank()) {
             body["target_device_id"] = JsonPrimitive(targetDeviceId)
+        } else {
+            // Il primo executor collegato diventa il dispositivo target.
+            body["auto_target"] = JsonPrimitive(true)
         }
         val resp = post("v1/link/sessions", JsonObject(body))
         return (resp["sid"] as? JsonPrimitive)?.content

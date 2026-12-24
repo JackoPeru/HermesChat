@@ -155,7 +155,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ?: "unknown"
         )
 
-    /** Target esterno opzionale; vuoto = il telefono è anche l'esecutore. */
+    /** Target esterno opzionale; vuoto = target assegnato dal primo executor. */
     val targetDeviceId: String get() = repo.targetDeviceId()
     val effectiveTargetDeviceId: String get() = targetDeviceId.ifBlank { deviceId }
     @Volatile private var activeTargetDeviceId: String? = null

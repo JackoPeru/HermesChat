@@ -222,7 +222,7 @@ fun LinkScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = targetDraft, onValueChange = { targetDraft = it },
-                                label = { Text("Dispositivo target (vuoto = telefono)") },
+                                label = { Text("Dispositivo target (vuoto = Device attaccato)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
