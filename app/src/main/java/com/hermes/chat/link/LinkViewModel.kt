@@ -169,6 +169,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
     private var client: LinkClient? = null
     @Volatile private var creationSid: String? = null
+    private var relayServer: LinkRelayServer? = null
 
     /** Id stabile del device Link: usato per sessioni e enrollment automatico. */
     val deviceId: String = "android-" + (
@@ -396,6 +397,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e -> Log.w(TAG, "closeCleanly su onCleared non riuscita: ${e.message}") }
             LinkService.stop(getApplication())
         }
+        stopRelay()
         super.onCleared()
     }
 
@@ -404,6 +406,20 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var localCloseInFlight = false
 
     private suspend fun linkKey(): String = repo.linkKey()
+
+    private fun startRelay(url: String, key: String) {
+        stopRelay()
+        relayServer = runCatching {
+            LinkRelayServer(url, key).also { it.start() }
+        }.onFailure { e ->
+            Log.w(TAG, "relay locale non avviato: ${e.message}")
+        }.getOrNull()
+    }
+
+    private fun stopRelay() {
+        relayServer?.close()
+        relayServer = null
+    }
 
     // ------------------------------------------------------------ azioni UI --
 
@@ -452,6 +468,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             banner("chiave del gateway Link non configurata: impostarla qui nella sezione Link")
             return@launch
         }
+        startRelay(url, key)
         val generation = ++connectGeneration
         val configuredTarget = targetDeviceId
         val autoTarget = automaticLinkTarget(configuredTarget, deviceId)
@@ -490,12 +507,15 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             timeline(LinkTimelineKind.CONNECT, "tethering USB: $tetherError")
         }
         val sid = sessionResult.getOrElse { e ->
+            stopRelay()
             applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
             banner("creazione sessione: ${e.message}")
             return@launch
         }
         creationSid = sid
+        relayServer?.setPairing(sid)
         if (generation != connectGeneration || machine.state == LinkSessionState.REVOKED) {
+            stopRelay()
             runCatching { withContext(NonCancellable) { repo.disconnect(sid) } }
             return@launch
         }
@@ -510,6 +530,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         timeline(LinkTimelineKind.CONNECT, "sessione $sid creata dal gateway, trasporto in corso")
         LinkService.start(getApplication())
         if (generation != connectGeneration || machine.state == LinkSessionState.REVOKED) {
+            stopRelay()
             runCatching { withContext(NonCancellable) { repo.disconnect(sid) } }
             return@launch
         }
@@ -524,6 +545,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         setActiveTarget(if (autoTarget) null else targetId)
         runCatching { c.connect(url, deviceId, key, newHandler(c, autoTarget)) }
             .onFailure { e ->
+                stopRelay()
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
                 runCatching { repo.disconnect(c.sessionId) }
                 LinkService.stop(getApplication())
@@ -537,6 +559,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         if (!machine.canApply(LinkEvent.DisconnectRequested)) return@launch
         val c = client
         if (c == null) {
+            stopRelay()
             applyEvent(LinkEvent.DisconnectRequested)
             return@launch
         }
@@ -544,6 +567,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.disconnect(c.sessionId) }
             .onFailure { e -> banner("disconnect HTTP non riuscito: ${e.message}") }
         c.closeCleanly(deviceId) // onSessionEnded completerà la transizione
+        stopRelay()
         timeline(LinkTimelineKind.SESSION, "disconnessione richiesta")
     }
 
@@ -561,6 +585,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             applyEvent(LinkEvent.Revoked("emergency stop"))
             client?.revoke("emergency stop")
+            stopRelay()
             LinkService.stop(getApplication())
             // Le run ancora in volo sono INTERROTTE: non le mostriamo come se
             // avessero finito da sole. Se il gateway le completerà comunque, la
@@ -1136,6 +1161,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             setActiveTarget(null)
             targetWatchJob?.cancel()
             targetWatchJob = null
+            stopRelay()
         }
         if (machine.state == LinkSessionState.REVOKED || machine.state == LinkSessionState.IDLE) {
             LinkVeil.cancel() // nessuna patina residua dopo la fine della sessione
