@@ -1426,6 +1426,9 @@ private fun ChatComposer(
     val pal = chatPalette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val canSend = value.isNotBlank() || attachments.isNotEmpty()
+    // Un solo raggio per textbox e azione: il cerchio è inscritto nell'angolo.
+    val composerCorner = 26.dp
+    val actionSize = composerCorner * 2f
 
     Column(
         modifier
@@ -1498,9 +1501,12 @@ private fun ChatComposer(
         Row(
             Modifier
                 .fillMaxWidth()
-                .glassPill(backdrop, pal, corner = 26.dp)
-                .padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.Bottom,
+                // Minimo pari al diametro del bottone: la pill non può diventare
+                // più bassa del raggio richiesto sul display del telefono.
+                .heightIn(min = actionSize)
+                .glassPill(backdrop, pal, corner = composerCorner)
+                .padding(start = 10.dp, end = 0.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             // Immagine: allegato nativo multimodale del gateway.
             IconButton(onClick = onPickImage, modifier = Modifier.size(38.dp)) {
@@ -1552,9 +1558,8 @@ private fun ChatComposer(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            // Stesso raggio della pill del composer (26 dp): diametro 52 dp.
-            val actionSize = 52.dp
-            val actionShape = RoundedCornerShape(26.dp)
+            // Il diametro è il doppio del raggio condiviso con la textbox.
+            val actionShape = CircleShape
             if (running && !canSend) {
                 IconButton(onClick = onStop, modifier = Modifier.size(actionSize)) {
                     Surface(
