@@ -1009,7 +1009,7 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 .padding(WindowInsets.systemBars.asPaddingValues()),
         ) {
             // Il contenuto scrollabile è la sorgente che il vetro refratta:
-            // scorre SOTTO la top bar e sotto il composer (contentPadding).
+            // scorre SOTTO la top bar e si ferma SOPRA il composer.
             // Anche la welcome screen deve essere sorgente: senza layerBackdrop
             // il vetro su chat vuota non avrebbe nulla da rifrangere.
             if (isEmptyChat) {
@@ -1022,12 +1022,12 @@ private fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit, onNewChat: () -> U
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    modifier = Modifier.fillMaxSize().layerBackdrop(glass),
-                    // Il fondo paga anche la tastiera: la finestra è edge-to-edge e
-                    // NON si ridimensiona (targetSdk 36); il composer si alza da solo
-                    // con imePadding, la lista senza questo delta nasconde l'ultimo
-                    // messaggio sotto tastiera+composer.
-                    contentPadding = PaddingValues(top = 62.dp, bottom = composerBottom),
+                    // Il viewport si ferma sopra il composer: anche scrollando, nessun
+                    // messaggio o stato può essere disegnato dietro i due chip.
+                    modifier = Modifier.fillMaxSize().layerBackdrop(glass).padding(bottom = composerBottom),
+                    // composerBottom include composer e delta tastiera: il viewport
+                    // si ferma sopra entrambi; contentPadding lascia solo il margine finale.
+                    contentPadding = PaddingValues(top = 62.dp, bottom = 8.dp),
                 ) {
                     // Il canvas media vive anche DOPO la fine del turno: il job gira sul
                     // GPU manager e il file arriva in chat da solo (nessun LLM da
