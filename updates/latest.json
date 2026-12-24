@@ -1,11 +1,11 @@
 {
-  "versionCode": 184,
-  "versionName": "0.1.0-gh184",
-  "tagName": "hermeschat-184",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-184/HermesChat-184.apk",
-  "assetSize": 5475646,
-  "sha256": "e1139fbf4650f8e1e08888098a18ca920b3ee87c685d0b091f021e9570a062dd",
-  "signature": "MEUCIDmcdl5MCWExG6fkQwzKzQ5RfzeAtKD5bvRBLcLWV5UkAiEA1SxPWpk+gOaHcaWg7UWPgAHGb/Rq+k2Q+MruXdIBIng=",
-  "publishedAt": "2026-12-23T21:21:01Z",
-  "notes": ["feat(link): support Windows target through phone"]
+  "versionCode": 185,
+  "versionName": "0.1.0-gh185",
+  "tagName": "hermeschat-185",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-185/HermesChat-185.apk",
+  "assetSize": 5492030,
+  "sha256": "662c5066e9c2af17daadfeacca47bc1065e593bb6ac9958318e5877108cc36fd",
+  "signature": "MEUCIQCzGIflGAPxgAi5E9yR0+GJkb3Uvwipop6gKQsR6sBeuQIgUPY+fMf1UUwYlw1h77VFySpZ2+4NlMCQeq0m06g63Us=",
+  "publishedAt": "2026-12-24T17:19:05Z",
+  "notes": ["fix(link): audit remediation for Windows target flow (rounds 2-12)"]
 }
