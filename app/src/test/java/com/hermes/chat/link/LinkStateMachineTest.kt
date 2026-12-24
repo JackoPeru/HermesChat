@@ -50,11 +50,13 @@ class LinkStateMachineTest {
             path.forEach { m.apply(it) }
             m.apply(LinkEvent.Revoked("emergency stop"))
             assertEquals(LinkSessionState.REVOKED, m.state)
-            // e da REVOKED non si muove più nulla
-            assertThrows(LinkTransitionException::class.java) { m.apply(LinkEvent.ConnectRequested) }
-            assertThrows(LinkTransitionException::class.java) { m.apply(LinkEvent.SessionEstablished) }
+            // da REVOKED si riparte solo con una nuova sessione esplicita
+            m.apply(LinkEvent.ConnectRequested)
+            assertEquals(LinkSessionState.PAIRING, m.state)
             assertThrows(LinkTransitionException::class.java) { m.apply(LinkEvent.DisconnectRequested) }
-            assertThrows(LinkTransitionException::class.java) { m.apply(LinkEvent.Revoked("di nuovo")) }
+            m.apply(LinkEvent.Revoked("di nuovo"))
+            assertEquals(LinkSessionState.REVOKED, m.state)
+            assertThrows(LinkTransitionException::class.java) { m.apply(LinkEvent.SessionEstablished) }
             assertThrows(LinkTransitionException::class.java) {
                 m.apply(LinkEvent.TransportFailed(HlkErrorCode.INTERNAL, "tardo"))
             }

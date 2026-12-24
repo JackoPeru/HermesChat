@@ -235,11 +235,14 @@ class LinkRepository(
         val expiresAt: Double?,
     )
 
-    /** POST /v1/link/disconnect {conversation_id}: emergency stop, immediato. */
-    suspend fun disconnect(): JsonObject = post(
-        "v1/link/disconnect",
-        JsonObject(linkedMapOf("conversation_id" to JsonPrimitive(conversationId()))),
-    )
+    /** POST /v1/link/disconnect {conversation_id, sid?}: emergency stop, immediato. */
+    suspend fun disconnect(sid: String? = null): JsonObject {
+        val body = linkedMapOf<String, JsonElement>(
+            "conversation_id" to JsonPrimitive(conversationId()),
+        )
+        if (!sid.isNullOrBlank()) body["sid"] = JsonPrimitive(sid)
+        return post("v1/link/disconnect", JsonObject(body))
+    }
 
     // ------------------------------------------------ attack run (controller) --
 

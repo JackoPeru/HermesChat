@@ -236,8 +236,8 @@ fun LinkScreen(onBack: () -> Unit) {
                                 OutlinedButton(onClick = {
                                     // keyDraft vuoto non cancella la chiave già salvata.
                                     if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
-                                    val targetOk = vm.saveTargetDeviceId(targetDraft)
                                     val urlOk = vm.saveUrl(urlDraft)
+                                    val targetOk = vm.saveTargetDeviceId(targetDraft)
                                     urlSaved = if (targetOk && urlOk) "Salvato." else null
                                 }) { Text("Salva") }
                                 if (state.canDisconnect) {
@@ -284,7 +284,7 @@ fun LinkScreen(onBack: () -> Unit) {
                     LinkInfoRow("Session id", state.sessionId.ifBlank { "—" })
                     LinkInfoRow("Conversation id", state.conversationId.ifBlank { "—" })
                     LinkInfoRow("Device id", state.deviceId)
-                    LinkInfoRow("Target id", vm.effectiveTargetDeviceId)
+                    LinkInfoRow("Target id", vm.displayTargetDeviceId)
                 }
 
                 // ----------------------------------- controllo remoto --

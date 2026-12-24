@@ -67,14 +67,19 @@ class PhoneOps(private val context: Context) {
     private fun adbShell(args: JsonObject?): JsonObject {
         val command = string(args, "cmd")
             ?: throw HlkException(HlkErrorCode.BAD_REQUEST, "terminal usb_adb richiede args.cmd")
-        val timeoutMs = string(args, "timeout_ms")?.let {
-            it.toIntOrNull() ?: throw HlkException(HlkErrorCode.BAD_REQUEST, "timeout_ms non intero")
-        } ?: 10_000
+        val timeoutPrimitive = args?.get("timeout_ms") as? JsonPrimitive
+        val timeoutMs = if (timeoutPrimitive == null) 10_000 else {
+            timeoutPrimitive.content.toIntOrNull()?.takeIf { it > 0 }
+                ?: throw HlkException(HlkErrorCode.BAD_REQUEST, "timeout_ms non intero positivo")
+        }
         val result = adbClient.shell(command, timeoutMs)
+        val output = result.output
+        val capped = output.take(65_536)
         return JsonObject(linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "transport" to JsonPrimitive("usb_adb"),
             "command" to JsonPrimitive(result.command),
-            "output" to JsonPrimitive(result.output),
+            "output" to JsonPrimitive(capped),
+            "truncated" to JsonPrimitive(output.length > capped.length),
             "complete" to JsonPrimitive(result.complete),
         ))
     }

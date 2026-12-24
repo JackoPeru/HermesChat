@@ -190,4 +190,11 @@ class HlkTest {
         }
         assertEquals(HlkErrorCode.BAD_REQUEST, e.code)
     }
+
+    @Test
+    fun respWithoutOkIsRejected() {
+        val raw = """{"v":"hlk/0.1","type":"resp","sid":"ls-0123456789abcdef","cid":"c-0001","did":"android-abc","ts":1.0}"""
+        val e = assertThrows(HlkException::class.java) { Hlk.decode(raw) }
+        assertEquals(HlkErrorCode.BAD_REQUEST, e.code)
+    }
 }

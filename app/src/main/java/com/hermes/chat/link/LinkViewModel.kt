@@ -15,7 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -121,7 +125,8 @@ data class LinkUiState(
     val canEmergencyStop: Boolean
         get() = session == LinkSessionState.PAIRING || session == LinkSessionState.ACTIVE ||
             session == LinkSessionState.ERROR
-    val canConnect: Boolean get() = session == LinkSessionState.IDLE || session == LinkSessionState.ERROR
+    val canConnect: Boolean get() = session == LinkSessionState.IDLE || session == LinkSessionState.ERROR ||
+        session == LinkSessionState.REVOKED
     val canDisconnect: Boolean get() = session == LinkSessionState.ACTIVE
 
     /** Profili non ancora scaduti secondo l'orologio locale: la UI mostra solo
@@ -142,6 +147,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     private val machine = LinkStateMachine()
     /** Ricreato a ogni connect: il sid arriva dal gateway, non dal client. */
     private var client: LinkClient? = null
+    @Volatile private var creationSid: String? = null
 
     /** Id stabile del device Link: usato per sessioni e enrollment automatico. */
     val deviceId: String = "android-" + (
@@ -152,6 +158,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Target esterno opzionale; vuoto = il telefono è anche l'esecutore. */
     val targetDeviceId: String get() = repo.targetDeviceId()
     val effectiveTargetDeviceId: String get() = targetDeviceId.ifBlank { deviceId }
+    @Volatile private var activeTargetDeviceId: String? = null
+    private var targetWatchJob: Job? = null
+    private var connectJob: Job? = null
+    @Volatile private var connectGeneration: Long = 0
+    val displayTargetDeviceId: String get() = activeTargetDeviceId ?: effectiveTargetDeviceId
 
     fun saveTargetDeviceId(target: String): Boolean = runCatching {
         repo.saveTargetDeviceId(target)
@@ -331,13 +342,24 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        connectJob?.cancel()
+        connectJob = null
+        connectGeneration++
         LinkVeil.onStopPressed = null
         LinkVeil.cancel()
         // La ViewModel muore con l'Activity: se la sessione è ACTIVE il socket
         // resterebbe aperto su un gateway che manda op a un client che non c'è
         // più. Chiude in modo pulito (frame disconnect) e ferma il servizio.
-        if (machine.state == LinkSessionState.ACTIVE) {
-            runCatching { client?.closeCleanly(effectiveTargetDeviceId) }
+        if (machine.state == LinkSessionState.ACTIVE ||
+            machine.state == LinkSessionState.PAIRING ||
+            machine.state == LinkSessionState.ERROR) {
+            val clearedSid = client?.sessionId ?: creationSid
+            if (!clearedSid.isNullOrBlank()) {
+                runCatching {
+                    runBlocking { withTimeout(1_500) { repo.disconnect(clearedSid) } }
+                }.onFailure { e -> Log.w(TAG, "disconnect su onCleared non riuscita: ${e.message}") }
+            }
+            runCatching { client?.closeCleanly(deviceId) }
                 .onFailure { e -> Log.w(TAG, "closeCleanly su onCleared non riuscita: ${e.message}") }
             LinkService.stop(getApplication())
         }
@@ -380,7 +402,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     /** Unica via di riattivazione dopo un errore: richiesta utente esplicita.
      *  Flusso reale HLK/0.1: sessione creata dal gateway, transizioni dichiarate
      *  dal telefono (punto di mediazione), transport WS con il sid del gateway. */
-    fun connect() = viewModelScope.launch {
+    fun connect() {
+        connectJob?.cancel()
+        connectJob = viewModelScope.launch {
         if (!machine.canApply(LinkEvent.ConnectRequested)) {
             banner("connessione non possibile dallo stato ${machine.state}")
             return@launch
@@ -395,21 +419,34 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             banner("chiave del gateway Link non configurata: impostarla qui nella sezione Link")
             return@launch
         }
+        val generation = ++connectGeneration
         val targetId = effectiveTargetDeviceId
         machine.apply(LinkEvent.ConnectRequested)
         publish()
-        val (sessionResult, tetherError) = coroutineScope {
-            val session = async {
-                runCatching {
-                    repo.createSession(
-                        deviceId,
-                        DEFAULT_LEVEL,
-                        targetDeviceId = targetId.takeIf { it != deviceId },
-                    )
+        targetWatchJob?.cancel()
+        targetWatchJob = null
+        val previousSid = client?.sessionId
+        client?.revoke("new session")
+        client = null
+        localCloseInFlight = false
+        creationSid = null
+        if (!previousSid.isNullOrBlank()) {
+            runCatching { withContext(NonCancellable) { repo.disconnect(previousSid) } }
+        }
+        val (sessionResult, tetherError) = withContext(NonCancellable) {
+            coroutineScope {
+                val session = async {
+                    runCatching {
+                        repo.createSession(
+                            deviceId,
+                            DEFAULT_LEVEL,
+                            targetDeviceId = targetId.takeIf { it != deviceId },
+                        )
+                    }
                 }
+                val tether = async(Dispatchers.IO) { UsbTetherManager(getApplication()).start() }
+                Pair(session.await(), tether.await())
             }
-            val tether = async(Dispatchers.IO) { UsbTetherManager(getApplication()).start() }
-            Pair(session.await(), tether.await())
         }
         if (tetherError == null) {
             timeline(LinkTimelineKind.CONNECT, "tethering USB attivo")
@@ -419,6 +456,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         val sid = sessionResult.getOrElse { e ->
             applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
             banner("creazione sessione: ${e.message}")
+            return@launch
+        }
+        creationSid = sid
+        if (generation != connectGeneration || machine.state == LinkSessionState.REVOKED) {
+            runCatching { withContext(NonCancellable) { repo.disconnect(sid) } }
             return@launch
         }
         // Il consenso locale è già avvenuto: è l'utente che ha premuto Connect.
@@ -431,16 +473,27 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { e -> banner("transizione connecting: ${e.message}") }
         timeline(LinkTimelineKind.CONNECT, "sessione $sid creata dal gateway, trasporto in corso")
         LinkService.start(getApplication())
+        if (generation != connectGeneration || machine.state == LinkSessionState.REVOKED) {
+            runCatching { withContext(NonCancellable) { repo.disconnect(sid) } }
+            return@launch
+        }
         val c = LinkClient(
             scope = viewModelScope,
             gatewaySid = sid,
-            ops = if (targetId == deviceId) phoneOps else null,
+            // Il gateway instrada sul controller solo unlock e terminal usb_adb;
+            // le altre op vanno all'executor Windows.
+            ops = phoneOps,
         )
         client = c
-        runCatching { c.connect(url, targetId, key, handler) }
+        activeTargetDeviceId = targetId
+        runCatching { c.connect(url, deviceId, key, newHandler(c)) }
             .onFailure { e ->
                 applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
+                runCatching { repo.disconnect(c.sessionId) }
+                LinkService.stop(getApplication())
+                c.revoke("connection failed")
             }
+    }
     }
 
     /** Disconnessione volontaria: NON è una revoca, si torna a IDLE. */
@@ -452,7 +505,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         localCloseInFlight = true
-        c.closeCleanly(effectiveTargetDeviceId) // onSessionEnded completerà la transizione
+        runCatching { repo.disconnect(c.sessionId) }
+            .onFailure { e -> banner("disconnect HTTP non riuscito: ${e.message}") }
+        c.closeCleanly(deviceId) // onSessionEnded completerà la transizione
         timeline(LinkTimelineKind.SESSION, "disconnessione richiesta")
     }
 
@@ -463,6 +518,10 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun emergencyStop() {
         if (machine.state == LinkSessionState.REVOKED) return
+        connectJob?.cancel()
+        connectJob = null
+        connectGeneration++
+        val stopSid = client?.sessionId ?: creationSid
         viewModelScope.launch {
             applyEvent(LinkEvent.Revoked("emergency stop"))
             client?.revoke("emergency stop")
@@ -480,8 +539,10 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             ) }
             persistAttackHistory()
             timeline(LinkTimelineKind.STOP, "EMERGENCY STOP: sessione revocata")
-            runCatching { repo.disconnect() }
-                .onFailure { e -> banner("disconnect HTTP non riuscito: ${e.message}") }
+            if (!stopSid.isNullOrBlank()) {
+                runCatching { repo.disconnect(stopSid) }
+                    .onFailure { e -> banner("disconnect HTTP non riuscito: ${e.message}") }
+            }
         }
     }
 
@@ -829,23 +890,94 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     // -------------------------------------------------- transport handler --
 
-    private val handler = object : LinkClient.Handler {
+    private suspend fun executorConnected(sid: String): Boolean? = runCatching {
+        val status = repo.status()
+        val sessions = status["sessions"] as? JsonArray ?: return@runCatching null
+        val row = sessions.firstOrNull { element ->
+            val obj = element as? JsonObject
+            (obj?.get("sid") as? JsonPrimitive)?.content == sid
+        } as? JsonObject ?: return@runCatching null
+        (row["executor_connected"] as? JsonPrimitive)?.booleanOrNull
+    }.getOrNull()
+
+    private suspend fun waitForExecutor(sid: String, timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (executorConnected(sid) == true) return true
+            delay(250)
+        }
+        return false
+    }
+
+    private fun watchExecutor(source: LinkClient, sid: String) {
+        val watched = source
+        targetWatchJob?.cancel()
+        targetWatchJob = viewModelScope.launch {
+            var failures = 0
+            while (machine.state == LinkSessionState.ACTIVE && client === watched) {
+                delay(2_000)
+                if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
+                val connected = executorConnected(sid)
+                if (connected == true) failures = 0 else failures++
+                if (failures >= 3) {
+                    if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
+                    applyEvent(LinkEvent.TransportFailed(
+                        HlkErrorCode.DEVICE_UNREACHABLE, "executor disconnected",
+                    ))
+                    runCatching { repo.disconnect(sid) }
+                    LinkService.stop(getApplication())
+                    watched.revoke("executor disconnected")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun newHandler(source: LinkClient) = object : LinkClient.Handler {
         override fun onOpen() {
-            applyEvent(LinkEvent.SessionEstablished)
+            if (client !== source) return
+            val openedClient = source
+            val sid = openedClient.sessionId
+            val target = activeTargetDeviceId
             timeline(LinkTimelineKind.SESSION, "trasporto aperto, negoziazione capacità")
-            // Il telefono dichiara le transizioni finali (reason=phone): senza
-            // queste la sessione resterebbe CONNECTING e gli op sarebbero rifiutati.
             viewModelScope.launch {
-                val sid = client?.sessionId ?: return@launch
+                if (client !== source) return@launch
                 runCatching { repo.transition(sid, "NEGOTIATING_CAPABILITIES") }
                     .onFailure { e -> banner("transizione negotiating: ${e.message}") }
-                runCatching { repo.transition(sid, "ACTIVE") }
-                    .onSuccess { timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid") }
-                    .onFailure { e -> banner("transizione active: ${e.message}") }
+                if (client !== source) return@launch
+                val active = runCatching { repo.transition(sid, "ACTIVE") }
+                if (client !== source) return@launch
+                if (active.isFailure) {
+                    applyEvent(LinkEvent.TransportFailed(
+                        HlkErrorCode.BAD_REQUEST, active.exceptionOrNull()?.message,
+                    ))
+                    runCatching { repo.disconnect(sid) }
+                    LinkService.stop(getApplication())
+                    openedClient.revoke("connection failed")
+                    return@launch
+                }
+                if (target != null && target != deviceId) {
+                    val ready = waitForExecutor(sid)
+                    if (client !== source) return@launch
+                    if (!ready) {
+                        applyEvent(LinkEvent.TransportFailed(
+                            HlkErrorCode.DEVICE_UNREACHABLE, "executor non connesso",
+                        ))
+                        runCatching { repo.disconnect(sid) }
+                        LinkService.stop(getApplication())
+                        openedClient.revoke("executor unavailable")
+                        return@launch
+                    }
+                }
+                if (client !== source) return@launch
+                applyEvent(LinkEvent.SessionEstablished)
+                timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid")
+                if (target != null && target != deviceId) watchExecutor(source, sid)
             }
         }
 
         override fun onServerFrame(env: HlkEnvelope) {
+            if (client !== source) return
             when (env.type) {
                 HlkType.EVT -> {
                     // approval.requested arriva qui (contratto gateway): la lista
@@ -894,6 +1026,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onServerRequest(env: HlkEnvelope) {
+            if (client !== source) return
             LinkVeil.pulse(getApplication()) // l'agente sta interagendo col telefono
             if (env.op != HlkOp.REQUEST_PERMISSION) {
                 timeline(LinkTimelineKind.ERROR, "req non supportata: ${env.op?.wire}")
@@ -913,7 +1046,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onSessionEnded(code: HlkErrorCode, reason: String?) {
-            if (localCloseInFlight) {
+            if (client !== source) return
+            val sid = source.sessionId
+            if (localCloseInFlight && client === source) {
                 localCloseInFlight = false
                 applyEvent(LinkEvent.DisconnectRequested)
                 LinkService.stop(getApplication())
@@ -922,9 +1057,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             if (code == HlkErrorCode.CANCELLED && reason == "revoked") {
                 applyEvent(LinkEvent.Revoked(reason))
                 LinkService.stop(getApplication())
+                viewModelScope.launch { runCatching { repo.disconnect(sid) } }
                 return
             }
             applyEvent(LinkEvent.TransportFailed(code, reason))
+            viewModelScope.launch { runCatching { repo.disconnect(sid) } }
         }
     }
 
@@ -937,6 +1074,13 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             // Stato già coerente (es. TransportFailed dopo una revoca): nessuna
             // transizione inventata, al massimo un banner.
             if (event is LinkEvent.TransportFailed) banner("evento scartato (${event.code.wire}): ${event.reason}")
+        }
+        if (machine.state == LinkSessionState.IDLE ||
+            machine.state == LinkSessionState.ERROR ||
+            machine.state == LinkSessionState.REVOKED) {
+            activeTargetDeviceId = null
+            targetWatchJob?.cancel()
+            targetWatchJob = null
         }
         if (machine.state == LinkSessionState.REVOKED || machine.state == LinkSessionState.IDLE) {
             LinkVeil.cancel() // nessuna patina residua dopo la fine della sessione

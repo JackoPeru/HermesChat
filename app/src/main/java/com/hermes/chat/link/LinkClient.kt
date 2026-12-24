@@ -112,8 +112,9 @@ class LinkClient(
             .build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                this@LinkClient.dispatchUi { it.onOpen() }
+                sendHeartbeatNow()
                 startHeartbeat()
+                this@LinkClient.dispatchUi { it.onOpen() }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -154,11 +155,25 @@ class LinkClient(
                                 ts = epochSeconds(), seq = nextSeq(), ok = false,
                                 error = HlkError(HlkErrorCode.NOT_SUPPORTED, "op '${op.wire}' non eseguito dal telefono"),
                             ))
+                        } else if (op == HlkOp.DISCONNECT) {
+                            sendQuiet(HlkEnvelope(
+                                type = HlkType.RESP, sid = sid, cid = env.cid, did = didOf(env),
+                                ts = epochSeconds(), seq = nextSeq(), ok = true,
+                            ))
                         } else {
                             this@LinkClient.dispatchUi { it.onServerRequest(env) }
                         }
                     }
-                    HlkType.RESP, HlkType.ERR -> completePending(env)
+                    HlkType.RESP -> completePending(env)
+                    HlkType.ERR -> {
+                        val error = env.error
+                        if (error != null && (error.code == HlkErrorCode.SESSION_EXPIRED ||
+                            error.code == HlkErrorCode.NOT_AUTHORIZED)) {
+                            failSession(error.code, error.message)
+                        } else {
+                            completePending(env)
+                        }
+                    }
                     HlkType.ACK, HlkType.EVT -> this@LinkClient.dispatchUi { it.onServerFrame(env) }
                     HlkType.HB -> sendQuiet(HlkEnvelope(
                         type = HlkType.ACK, sid = env.sid, cid = env.cid, did = did,
@@ -245,20 +260,24 @@ class LinkClient(
         endSession(HlkErrorCode.CANCELLED, reason ?: "revoked")
     }
 
+    private fun sendHeartbeatNow() {
+        val current = ws ?: return
+        val hb = HlkEnvelope(
+            type = HlkType.HB, sid = sid, cid = newCid(),
+            did = boundDid, ts = epochSeconds(), seq = nextSeq(),
+        )
+        if (!current.send(Hlk.encode(hb))) {
+            failSession(HlkErrorCode.DEVICE_UNREACHABLE, "send hb rifiutata")
+        }
+    }
+
     private fun startHeartbeat() {
         hbJob?.cancel()
         hbJob = scope.launch {
             while (true) {
                 delay(HB_INTERVAL_MS)
-                val current = ws ?: return@launch
-                val hb = HlkEnvelope(
-                    type = HlkType.HB, sid = sid, cid = newCid(),
-                    did = boundDid, ts = epochSeconds(), seq = nextSeq(),
-                )
-                if (!current.send(Hlk.encode(hb))) {
-                    failSession(HlkErrorCode.DEVICE_UNREACHABLE, "send hb rifiutata")
-                    return@launch
-                }
+                if (ws == null) return@launch
+                sendHeartbeatNow()
             }
         }
     }
@@ -286,7 +305,21 @@ class LinkClient(
     }
 
     private fun sendQuiet(env: HlkEnvelope) {
-        runCatching { ws?.send(Hlk.encode(env)) }
+        val current = ws ?: return
+        try {
+            if (!current.send(Hlk.encode(env))) {
+                failSession(HlkErrorCode.DEVICE_UNREACHABLE, "send refused")
+            }
+        } catch (e: HlkException) {
+            val errorEnv = HlkEnvelope(
+                type = HlkType.ERR, sid = env.sid, cid = env.cid, did = env.did,
+                ts = epochSeconds(), ok = false,
+                error = HlkError(e.code, (e.message ?: "encode error").take(1000)),
+            )
+            runCatching { current.send(Hlk.encode(errorEnv)) }
+        } catch (e: Exception) {
+            failSession(HlkErrorCode.INTERNAL, e.message ?: "send failed")
+        }
     }
 
     private fun nextSeq(): Long = seq.incrementAndGet()

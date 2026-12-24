@@ -3,7 +3,8 @@ package com.hermes.chat.link
 /**
  * Macchina a stati del client Link (lato telefono). Pura, nessuna dipendenza
  * Android: è la fonte di verità consultata dal LinkViewModel e testata nel source
- * set unit test (transizioni valide/invalidi, revoked non riattivabile).
+ * set unit test. `revoked` è terminale per gli eventi di trasporto: una nuova
+ * sessione richiede ConnectRequested esplicito dell'utente, mai auto-reconnect.
  *
  * Stati (task §5): idle, pairing, active, revoked, error.
  * Regole dure:
@@ -38,7 +39,7 @@ class LinkStateMachine(initial: LinkSessionState = LinkSessionState.IDLE) {
     fun apply(event: LinkEvent): LinkSessionState {
         val next = when (event) {
             is LinkEvent.ConnectRequested -> when (current) {
-                LinkSessionState.IDLE, LinkSessionState.ERROR -> LinkSessionState.PAIRING
+                LinkSessionState.IDLE, LinkSessionState.ERROR, LinkSessionState.REVOKED -> LinkSessionState.PAIRING
                 else -> throw LinkTransitionException(current, event)
             }
             is LinkEvent.SessionEstablished -> when (current) {

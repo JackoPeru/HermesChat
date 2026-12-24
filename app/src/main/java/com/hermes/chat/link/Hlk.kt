@@ -185,6 +185,12 @@ object Hlk {
             if (b !is JsonPrimitive || b.isString) reject(HlkErrorCode.BAD_REQUEST, "ok deve essere un booleano")
             b.booleanOrNull ?: reject(HlkErrorCode.BAD_REQUEST, "ok deve essere un booleano")
         }
+        if (type == HlkType.RESP && ok != true) {
+            reject(HlkErrorCode.BAD_REQUEST, "resp richiede ok=true")
+        }
+        if (type == HlkType.ERR && ok == true) {
+            reject(HlkErrorCode.BAD_REQUEST, "err non può avere ok=true")
+        }
         val result = parsed.get("result")
         val error = parsed.get("error")?.let { e ->
             if (e !is JsonObject) reject(HlkErrorCode.BAD_REQUEST, "error deve essere un oggetto")
