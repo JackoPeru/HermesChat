@@ -1,11 +1,11 @@
 {
-  "versionCode": 195,
-  "versionName": "0.1.0-gh195",
-  "tagName": "hermeschat-195",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-195/HermesChat-195.apk",
+  "versionCode": 196,
+  "versionName": "0.1.0-gh196",
+  "tagName": "hermeschat-196",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-196/HermesChat-196.apk",
   "assetSize": 5492030,
-  "sha256": "f54d071bd40b528f90fbe478bcd205c03c5d3a40972afcf43187c59be0c8159b",
-  "signature": "MEQCID1C7usQQhIBy+Lpi9nywvNW0T+LaFhd+huGxfofzo6FAiB+iRyoKqtEc88qo9cvfKY/Xy6dTHQ/Y65M9jyjuLn70A==",
-  "publishedAt": "2026-12-25T00:03:50Z",
-  "notes": ["feat(link): report USB tether neighbors"]
+  "sha256": "d58cd34fe0c3a92a56bf6e01b841adb6223de14f7900320de9f79dc971372df5",
+  "signature": "MEYCIQDIZdJDDvF6oHZX5hN8ssIG3L3UIg1VBlxWnUDJBv40RgIhANh9DSgBNLZ1G5oNnRUoLBxSIOIs/ePa0iVp4CVqIB+K",
+  "publishedAt": "2026-12-25T00:45:41Z",
+  "notes": ["fix(link): report ARP read failure in usb_tethering", "fix(link): do not show JSON null as the target device"]
 }
