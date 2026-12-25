@@ -35,4 +35,13 @@ class LinkSessionEndTest {
         assertFalse(isSessionOver(LinkSessionState.PAIRING))
         assertFalse(isSessionOver(LinkSessionState.ACTIVE))
     }
+
+    @Test
+    fun `discarded transport failure is noise only on a closed session`() {
+        assertTrue(isDiscardedFailureNoise(LinkSessionState.REVOKED))
+        assertTrue(isDiscardedFailureNoise(LinkSessionState.ERROR))
+        assertFalse(isDiscardedFailureNoise(LinkSessionState.IDLE))
+        assertFalse(isDiscardedFailureNoise(LinkSessionState.PAIRING))
+        assertFalse(isDiscardedFailureNoise(LinkSessionState.ACTIVE))
+    }
 }

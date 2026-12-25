@@ -198,6 +198,14 @@ internal fun isSessionOver(state: LinkSessionState): Boolean =
         state == LinkSessionState.REVOKED
 
 /**
+ * Un TransportFailed scartato in REVOKED/ERROR è il secondo esito della stessa
+ * fine sessione (es. connect()/onOpen in volo quando l'utente preme EMERGENCY
+ * STOP): non è un nuovo errore e non deve diventare un banner "evento scartato".
+ */
+internal fun isDiscardedFailureNoise(state: LinkSessionState): Boolean =
+    state == LinkSessionState.REVOKED || state == LinkSessionState.ERROR
+
+/**
  * La lista che il gateway dichiara PENDING è la fonte di verità: un'approvazione
  * scaduta o risolta non deve restare in UI (prima l'unione con lo stato locale
  * la teneva viva per sempre). I metadati già noti (receivedAtMs) si conservano.
@@ -560,7 +568,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         val sid = sessionResult.getOrElse { e ->
             stopRelay()
             applyEvent(LinkEvent.TransportFailed(HlkErrorCode.BAD_REQUEST, e.message))
-            banner("creazione sessione: ${e.message}")
+            // Se nel frattempo l'utente ha premuto EMERGENCY STOP (REVOKED) il
+            // fallimento della create è solo il secondo esito della stessa fine.
+            if (machine.state != LinkSessionState.REVOKED) banner("creazione sessione: ${e.message}")
             return@launch
         }
         creationSid = sid
@@ -1063,12 +1073,15 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             val target = activeTargetDeviceId
             timeline(LinkTimelineKind.SESSION, "trasporto aperto, negoziazione capacità")
             viewModelScope.launch {
-                if (client !== source) return@launch
+                // Dopo EMERGENCY STOP (REVOKED) questo flusso è morto anche se
+                // `client` è ancora lo stesso oggetto: niente transizioni né banner.
+                fun stale() = client !== source || machine.state == LinkSessionState.REVOKED
+                if (stale()) return@launch
                 runCatching { repo.transition(sid, "NEGOTIATING_CAPABILITIES") }
-                    .onFailure { e -> banner("transizione negotiating: ${e.message}") }
-                if (client !== source) return@launch
+                    .onFailure { e -> if (!stale()) banner("transizione negotiating: ${e.message}") }
+                if (stale()) return@launch
                 val active = runCatching { repo.transition(sid, "ACTIVE") }
-                if (client !== source) return@launch
+                if (stale()) return@launch
                 if (active.isFailure) {
                     applyEvent(LinkEvent.TransportFailed(
                         HlkErrorCode.BAD_REQUEST, active.exceptionOrNull()?.message,
@@ -1080,7 +1093,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (shouldWaitForExecutor(autoTarget, target, deviceId)) {
                     val ready = waitForExecutor(sid)
-                    if (client !== source) return@launch
+                    if (stale()) return@launch
                     if (!ready) {
                         applyEvent(LinkEvent.TransportFailed(
                             HlkErrorCode.DEVICE_UNREACHABLE, "executor non connesso",
@@ -1096,7 +1109,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                         setActiveTarget(it)
                     }
                 }
-                if (client !== source) return@launch
+                if (stale()) return@launch
                 applyEvent(LinkEvent.SessionEstablished)
                 timeline(LinkTimelineKind.SESSION, "sessione attiva sid=$sid")
                 if (autoTarget || (target != null && target != deviceId)) {
@@ -1205,8 +1218,11 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             machine.apply(event)
         } catch (_: LinkTransitionException) {
             // Stato già coerente (es. TransportFailed dopo una revoca): nessuna
-            // transizione inventata, al massimo un banner.
-            if (event is LinkEvent.TransportFailed) banner("evento scartato (${event.code.wire}): ${event.reason}")
+            // transizione inventata, al massimo un banner — mai per un secondo
+            // esito di una sessione già chiusa da REVOKED/ERROR.
+            if (event is LinkEvent.TransportFailed && !isDiscardedFailureNoise(machine.state)) {
+                banner("evento scartato (${event.code.wire}): ${event.reason}")
+            }
         }
         if (machine.state == LinkSessionState.IDLE ||
             machine.state == LinkSessionState.ERROR ||
