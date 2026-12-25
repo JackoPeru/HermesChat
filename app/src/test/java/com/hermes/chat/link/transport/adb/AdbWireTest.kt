@@ -94,4 +94,12 @@ class AdbWireTest {
         assertEquals(0, back.payload.size)
         assertNotEquals(0, AdbWire.magic(AdbWire.OKAY))
     }
+
+    @Test
+    fun hostBannerDoesNotAdvertiseShellV2() {
+        // Il client legge i WRTE come stdout legacy: con shell_v2 annunciato
+        // adbd incapsula l'output nel shell protocol (header a 5 byte).
+        assertTrue(AdbUsbClient.HOST_BANNER.startsWith("host::"))
+        assertTrue(!AdbUsbClient.HOST_BANNER.contains("shell_v2"))
+    }
 }

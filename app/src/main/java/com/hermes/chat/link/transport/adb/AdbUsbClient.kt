@@ -123,7 +123,7 @@ class AdbUsbClient(private val context: Context) {
             handle,
             AdbMessage(
                 AdbWire.CNXN, AdbWire.ADB_VERSION, AdbWire.MAX_PAYLOAD_BYTES,
-                nul("host::features=shell_v2,stat_v2"),
+                nul(HOST_BANNER),
             ),
         )
         var sentPublicKey = false
@@ -298,5 +298,15 @@ class AdbUsbClient(private val context: Context) {
             HlkErrorCode.DEVICE_UNREACHABLE,
             "ADB USB: ${t.javaClass.simpleName}: ${t.message}",
         )
+    }
+
+    companion object {
+        /**
+         * Banner host SENZA shell_v2: il client legge i WRTE come stdout grezzo
+         * (framing legacy). Annunciando shell_v2 adbd (Android 7+) incapsula
+         * l'output nel shell protocol (header a 5 byte + pacchetto exit) e il
+         * testo del comando arriva corrotto.
+         */
+        const val HOST_BANNER = "host::"
     }
 }
