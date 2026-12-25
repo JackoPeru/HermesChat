@@ -1,11 +1,11 @@
 {
-  "versionCode": 204,
-  "versionName": "0.1.0-gh204",
-  "tagName": "hermeschat-204",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-204/HermesChat-204.apk",
+  "versionCode": 205,
+  "versionName": "0.1.0-gh205",
+  "tagName": "hermeschat-205",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-205/HermesChat-205.apk",
   "assetSize": 5492030,
-  "sha256": "185899c6b8d760470516606f414723879d4d3a418e8342bd3745967c68dcce2e",
-  "signature": "MEYCIQDKlYOL8nJgxkTZ+rsUn/XYj5428AMH14MQv5/NxMR6JgIhANAdTKwtDPRQ7B7oxv14MjyB4DQo2WznA+gFEEJsCQyY",
-  "publishedAt": "2026-12-25T05:46:38Z",
-  "notes": ["fix(link): clear the displayed target when the executor disappears; clear key draft on save"]
+  "sha256": "0bd7cecb37e8e87c4098a0936328e44977606adfd5a50eca4552bbf9bcf38fa5",
+  "signature": "MEUCIHmv1nl12/yVTKJ3wcr/u5066m0vMrjuabxICD/87KxgAiEA2LZTmh6y94uvJhTWmlUX5qYTeLmii/II4BzCscCLJug=",
+  "publishedAt": "2026-12-25T05:56:13Z",
+  "notes": ["fix(link): refresh() no longer banners 404 for capabilities/approvals without a session"]
 }
