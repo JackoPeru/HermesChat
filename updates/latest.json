@@ -1,11 +1,11 @@
 {
-  "versionCode": 194,
-  "versionName": "0.1.0-gh194",
-  "tagName": "hermeschat-194",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-194/HermesChat-194.apk",
+  "versionCode": 195,
+  "versionName": "0.1.0-gh195",
+  "tagName": "hermeschat-195",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-195/HermesChat-195.apk",
   "assetSize": 5492030,
-  "sha256": "d521b1b0aa07dd45bab0089e14d88628a29c8b0c7e6cce5a0e3ba85aa5a6d08b",
-  "signature": "MEYCIQD+2GUW2wXr7d7Ozf4iP5Jk5WVHClT8h/Pn/KuDrinbxQIhALm+aK3EvkHinmpj9yUBRHIzyGQxEFmaCL1lAVqrXC+m",
-  "publishedAt": "2026-12-24T23:50:28Z",
-  "notes": ["feat(link): report USB tethering interfaces"]
+  "sha256": "f54d071bd40b528f90fbe478bcd205c03c5d3a40972afcf43187c59be0c8159b",
+  "signature": "MEQCID1C7usQQhIBy+Lpi9nywvNW0T+LaFhd+huGxfofzo6FAiB+iRyoKqtEc88qo9cvfKY/Xy6dTHQ/Y65M9jyjuLn70A==",
+  "publishedAt": "2026-12-25T00:03:50Z",
+  "notes": ["feat(link): report USB tether neighbors"]
 }
