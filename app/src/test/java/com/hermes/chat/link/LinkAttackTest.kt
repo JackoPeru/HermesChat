@@ -40,6 +40,8 @@ class LinkAttackTest {
     fun `target validi per ciascun kind passano`() {
         assertNull(validateAttackRequest("scan_ports", "192.168.1.6", emptyMap()))
         assertNull(validateAttackRequest("scan_ports", "hermes.tail85940c.ts.net", mapOf("ports" to "22-80,443")))
+        // Il gateway accetta l'hyphen (attack_runs._TARGET_RE): l'app non deve divergere.
+        assertNull(validateAttackRequest("scan_ports", "my-host.local", emptyMap()))
         assertNull(validateAttackRequest("http_probe", "https://example.org/a?b=1", emptyMap()))
         assertNull(validateAttackRequest("decode", "eyJhbGci", mapOf("fmt" to "jwt")))
     }

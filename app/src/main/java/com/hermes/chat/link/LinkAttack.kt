@@ -67,7 +67,7 @@ val ATTACK_DECODE_FMTS: Set<String> = setOf("auto", "jwt", "base64", "hex", "rot
  * serve a non far partire run che il gateway respingerebbe con 400, non a
  * sostituire l'enforcement lato server.
  */
-internal val ATTACK_TARGET_RE = Regex("""^[A-Za-z0-9._\[\]:]+$""")
+internal val ATTACK_TARGET_RE = Regex("""^[A-Za-z0-9._\-\[\]:]+$""")
 internal val ATTACK_URL_RE = Regex("""^https?://[^/?#@:]+(:\d{1,5})?(/[^?#]*)?(\?[^#]*)?$""")
 internal val ATTACK_PORTS_RE = Regex("""^[0-9,\-]{1,64}$""")
 /** run_id conforme al pattern id HLK (Hlk.ID_RE). */
