@@ -241,7 +241,10 @@ fun LinkScreen(onBack: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     // keyDraft vuoto non cancella la chiave già salvata.
-                                    if (keyDraft.isNotBlank()) vm.saveKey(keyDraft)
+                                    if (keyDraft.isNotBlank()) {
+                                        vm.saveKey(keyDraft)
+                                        keyDraft = "" // la chiave non resta nel campo dopo il salvataggio
+                                    }
                                     val urlOk = vm.saveUrl(urlDraft)
                                     val targetOk = vm.saveTargetDeviceId(targetDraft)
                                     urlSaved = if (targetOk && urlOk) "Salvato." else null

@@ -1019,7 +1019,9 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 delay(2_000)
                 if (machine.state != LinkSessionState.ACTIVE || client !== watched) break
                 val status = executorStatus(sid)
-                status?.second?.takeIf { it.isNotBlank() }?.let { setActiveTarget(it) }
+                // Il target mostrato segue lo status del gateway: se l'executor
+                // sparisce (target_device_id null) non resta appeso l'id vecchio.
+                if (status != null) setActiveTarget(status.second?.takeIf { it.isNotBlank() })
                 if (status?.first == true) failures = 0 else failures++
                 if (failures >= 3) {
                     if (!failOnDisconnect) {
