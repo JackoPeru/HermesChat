@@ -188,10 +188,8 @@ class LinkClient(
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (webSocket !== ws) return // socket già sostituito: non toccare la sessione corrente
-                endSession(
-                    if (closedLocally) HlkErrorCode.CANCELLED else HlkErrorCode.DEVICE_UNREACHABLE,
-                    if (closedLocally) "chiusura locale" else "chiusura remota code=$code",
-                )
+                val (errCode, errReason) = closeEndFor(closedLocally, code)
+                endSession(errCode, errReason)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -338,4 +336,15 @@ class LinkClient(
         const val SESSION_LEASE_MS = 6_000L
         const val REQUEST_DEADLINE_MS = 10_000L
     }
+}
+
+/**
+ * Esito di una chiusura WS: il gateway chiude con 4401 quando revoca la
+ * sessione o la chiave device — è la revoca terminale, non un errore
+ * ritentabile. Il ViewModel riconosce `cancelled`+`revoked` e applica Revoked.
+ */
+internal fun closeEndFor(closedLocally: Boolean, code: Int): Pair<HlkErrorCode, String> = when {
+    closedLocally -> HlkErrorCode.CANCELLED to "chiusura locale"
+    code == 4401 -> HlkErrorCode.CANCELLED to "revoked"
+    else -> HlkErrorCode.DEVICE_UNREACHABLE to "chiusura remota code=$code"
 }
