@@ -1,11 +1,11 @@
 {
-  "versionCode": 196,
-  "versionName": "0.1.0-gh196",
-  "tagName": "hermeschat-196",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-196/HermesChat-196.apk",
+  "versionCode": 197,
+  "versionName": "0.1.0-gh197",
+  "tagName": "hermeschat-197",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-197/HermesChat-197.apk",
   "assetSize": 5492030,
-  "sha256": "d58cd34fe0c3a92a56bf6e01b841adb6223de14f7900320de9f79dc971372df5",
-  "signature": "MEYCIQDIZdJDDvF6oHZX5hN8ssIG3L3UIg1VBlxWnUDJBv40RgIhANh9DSgBNLZ1G5oNnRUoLBxSIOIs/ePa0iVp4CVqIB+K",
-  "publishedAt": "2026-12-25T00:45:41Z",
-  "notes": ["fix(link): report ARP read failure in usb_tethering", "fix(link): do not show JSON null as the target device"]
+  "sha256": "3b07349b580fc70abb49f5486eefb7487f9efbcbb4c93f4c6ee95e9d1efac00e",
+  "signature": "MEUCIQDW4xj/L4mQDkxpXRBJHEvNasQRlwMdsWE29SJXCi4+sAIgF1BGwOE0J/uRDnmYVSfozpPbDlWnCPKQjUme/Klhgdk=",
+  "publishedAt": "2026-12-25T01:02:51Z",
+  "notes": ["fix(link): accept hyphenated hostnames in scan_ports target"]
 }
