@@ -1,11 +1,11 @@
 {
-  "versionCode": 205,
-  "versionName": "0.1.0-gh205",
-  "tagName": "hermeschat-205",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-205/HermesChat-205.apk",
+  "versionCode": 206,
+  "versionName": "0.1.0-gh206",
+  "tagName": "hermeschat-206",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-206/HermesChat-206.apk",
   "assetSize": 5492030,
-  "sha256": "0bd7cecb37e8e87c4098a0936328e44977606adfd5a50eca4552bbf9bcf38fa5",
-  "signature": "MEUCIHmv1nl12/yVTKJ3wcr/u5066m0vMrjuabxICD/87KxgAiEA2LZTmh6y94uvJhTWmlUX5qYTeLmii/II4BzCscCLJug=",
-  "publishedAt": "2026-12-25T05:56:13Z",
-  "notes": ["fix(link): refresh() no longer banners 404 for capabilities/approvals without a session"]
+  "sha256": "e50a6aaa8079273fbec23389e46770f804bb1be3452737c6410ee5a3b129c9ba",
+  "signature": "MEYCIQDZEOhqJ95uLQ/VpzV375EdZDNWEBBAJOv/AuxBVj7ZMwIhAL4DChMyGPXuXwdoaoQXoC0/VUZwpMG/pXcqXa4fXrNl",
+  "publishedAt": "2026-12-25T06:09:27Z",
+  "notes": ["fix(link): no spurious banners when EMERGENCY STOP lands mid-connect"]
 }
