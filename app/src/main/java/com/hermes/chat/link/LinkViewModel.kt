@@ -519,7 +519,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
         publish()
         targetWatchJob?.cancel()
         targetWatchJob = null
-        val previousSid = client?.sessionId
+        val previousSid = client?.sessionId ?: creationSid
         client?.revoke("new session")
         client = null
         localCloseInFlight = false
