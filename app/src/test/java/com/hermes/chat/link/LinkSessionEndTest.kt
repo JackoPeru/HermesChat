@@ -26,4 +26,13 @@ class LinkSessionEndTest {
         assertFalse(isLocalCloseAlreadyHandled(LinkSessionState.REVOKED, HlkErrorCode.DEVICE_UNREACHABLE))
         assertFalse(isLocalCloseAlreadyHandled(LinkSessionState.ERROR, HlkErrorCode.INTERNAL))
     }
+
+    @Test
+    fun `session over includes error so the foreground service is stopped`() {
+        assertTrue(isSessionOver(LinkSessionState.IDLE))
+        assertTrue(isSessionOver(LinkSessionState.ERROR))
+        assertTrue(isSessionOver(LinkSessionState.REVOKED))
+        assertFalse(isSessionOver(LinkSessionState.PAIRING))
+        assertFalse(isSessionOver(LinkSessionState.ACTIVE))
+    }
 }

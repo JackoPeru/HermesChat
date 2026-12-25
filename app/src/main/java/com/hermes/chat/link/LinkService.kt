@@ -82,9 +82,10 @@ class LinkService : Service() {
         }
 
         fun stop(ctx: Context) {
-            runCatching {
-                ctx.startForegroundService(Intent(ctx, LinkService::class.java).setAction(ACTION_STOP))
-            }
+            // stopService non chiede il permesso di avvio FGS: da background
+            // (Android 12+) startForegroundService(ACTION_STOP) può essere
+            // rifiutato e la notifica "Hermes Link attivo" resterebbe appesa.
+            runCatching { ctx.stopService(Intent(ctx, LinkService::class.java)) }
         }
     }
 }

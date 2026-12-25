@@ -188,6 +188,16 @@ internal fun isLocalCloseAlreadyHandled(state: LinkSessionState, code: HlkErrorC
         (state == LinkSessionState.REVOKED || state == LinkSessionState.ERROR)
 
 /**
+ * Stati in cui la sessione è finita per il client: patina, foreground service
+ * e run in volo vanno chiusi (ERROR compreso: da lì si esce solo con un nuovo
+ * ConnectRequested, quindi il servizio non deve restare acceso a dichiarare
+ * una sessione che non c'è più).
+ */
+internal fun isSessionOver(state: LinkSessionState): Boolean =
+    state == LinkSessionState.IDLE || state == LinkSessionState.ERROR ||
+        state == LinkSessionState.REVOKED
+
+/**
  * La lista che il gateway dichiara PENDING è la fonte di verità: un'approvazione
  * scaduta o risolta non deve restare in UI (prima l'unione con lo stato locale
  * la teneva viva per sempre). I metadati già noti (receivedAtMs) si conservano.
@@ -1192,7 +1202,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
             targetWatchJob = null
             stopRelay()
         }
-        if (machine.state == LinkSessionState.REVOKED || machine.state == LinkSessionState.IDLE) {
+        if (isSessionOver(machine.state)) {
             LinkVeil.cancel() // nessuna patina residua dopo la fine della sessione
             LinkService.stop(getApplication())
             // nessuna vita residua dichiarata dopo la fine della sessione: le run
