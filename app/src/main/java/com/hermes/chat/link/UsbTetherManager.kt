@@ -25,6 +25,25 @@ internal fun parseArpEntry(line: String): JsonObject? {
     ))
 }
 
+/**
+ * Blocco `usb_tethering` del device_info. Se la lettura di /proc/net/arp
+ * fallisce (Android 12 nega il file alle app: EACCES) lo si DICE con
+ * `neighbors_error`: un array vuoto da solo sarebbe indistinguibile da
+ * "nessun client collegato".
+ */
+internal fun buildTetherInspection(
+    interfaces: JsonArray,
+    neighbors: List<JsonObject>,
+    neighborsError: String? = null,
+): JsonObject {
+    val map = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
+        "interfaces" to interfaces,
+        "neighbors" to JsonArray(neighbors),
+    )
+    if (neighborsError != null) map["neighbors_error"] = JsonPrimitive(neighborsError)
+    return JsonObject(map)
+}
+
 /** 18 = duplicate request: il tethering è già attivo, non è un errore. */
 internal fun tetheringFailure(error: Int): String? = if (error == 18) null else "codice $error"
 
@@ -82,15 +101,18 @@ class UsbTetherManager(private val context: Context) {
                 "addresses" to JsonArray(addresses.map { JsonPrimitive(it) }),
             ))
         }
-        val neighbors = runCatching {
+        val arp = runCatching {
             File("/proc/net/arp").useLines { lines ->
                 lines.drop(1).mapNotNull(::parseArpEntry).toList()
             }
-        }.getOrDefault(emptyList())
-        return JsonObject(mapOf(
-            "interfaces" to JsonArray(entries),
-            "neighbors" to JsonArray(neighbors),
-        ))
+        }
+        return buildTetherInspection(
+            interfaces = JsonArray(entries),
+            neighbors = arp.getOrDefault(emptyList()),
+            neighborsError = arp.exceptionOrNull()?.let {
+                it.javaClass.simpleName + ": " + (it.message ?: "unreadable")
+            },
+        )
     }
 
     /** Builder è hidden API: la richiesta USB viene creata senza dipendere dal SDK compilato. */

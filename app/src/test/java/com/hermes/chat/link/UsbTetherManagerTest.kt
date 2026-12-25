@@ -1,5 +1,7 @@
 package com.hermes.chat.link
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,5 +35,20 @@ class UsbTetherManagerTest {
         assertEquals("02:00:00:00:00:01", entry["mac"]?.toString()?.trim('"'))
         assertNull(parseArpEntry("10.26.58.218 0x1 0x0 00:00:00:00:00:00 00 rndis0"))
         assertNull(parseArpEntry("192.168.1.2 0x1 0x2 02:00:00:00:00:02 00 wlan0"))
+    }
+
+    @Test
+    fun arpReadFailureIsReportedInsteadOfSilentEmpty() {
+        val ok = buildTetherInspection(JsonArray(emptyList()), emptyList())
+        assertNull(ok["neighbors_error"])
+        assertEquals("[]", ok["neighbors"].toString())
+        val denied = buildTetherInspection(
+            JsonArray(emptyList()), emptyList(),
+            "FileNotFoundException: /proc/net/arp: open failed: EACCES (Permission denied)",
+        )
+        assertEquals(
+            "FileNotFoundException: /proc/net/arp: open failed: EACCES (Permission denied)",
+            (denied["neighbors_error"] as? JsonPrimitive)?.content,
+        )
     }
 }
