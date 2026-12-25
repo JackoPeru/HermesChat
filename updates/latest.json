@@ -1,11 +1,11 @@
 {
-  "versionCode": 200,
-  "versionName": "0.1.0-gh200",
-  "tagName": "hermeschat-200",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-200/HermesChat-200.apk",
+  "versionCode": 201,
+  "versionName": "0.1.0-gh201",
+  "tagName": "hermeschat-201",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-201/HermesChat-201.apk",
   "assetSize": 5492030,
-  "sha256": "64f03a71169368d117eb3e61625ad386e4d38bb304aaa08934109162de5fce23",
-  "signature": "MEYCIQCgOTD08R8Ont2t+movsbTyC+b5CKc+Vth9mi4h++HhPAIhAPZSPXTaIQGrveO4Q6/eJMI54ypaxS5mH6AcJi0wnamG",
-  "publishedAt": "2026-12-25T04:05:00Z",
-  "notes": ["fix(link): release the not-yet-attached session before a reconnect"]
+  "sha256": "a45fac585a4c3040406cec1a0626b615fdfbd1f3be73fa46786e129b245310da",
+  "signature": "MEUCIQCvKGo39VBocaxS7npRVGN2Ve9E6LHL8PWI2CSZea32ywIgfoSLwUxYIekIV4NsN+GNBRHzDAxXZKKWtja7DgXb3K4=",
+  "publishedAt": "2026-12-25T05:11:28Z",
+  "notes": ["fix(link): stop the foreground service on ERROR and via stopService"]
 }
