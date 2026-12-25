@@ -101,6 +101,12 @@ fun LinkScreen(onBack: () -> Unit) {
     val vm: LinkViewModel = viewModel()
     val state by vm.ui.collectAsState()
     var urlDraft by remember { mutableStateOf(state.gatewayUrl) }
+    // La configurazione automatica arriva DOPO la prima composizione (il
+    // provisioning parte con la ViewModel): senza questo sync il campo resta
+    // vuoto e un tap su Salva cancellerebbe l'URL appena provisionato.
+    LaunchedEffect(state.gatewayUrl) {
+        if (urlDraft.isBlank()) urlDraft = state.gatewayUrl
+    }
     // La chiave salvata non viene mai rimessa nel campo: si inserisce solo.
     var keyDraft by remember { mutableStateOf("") }
     var targetDraft by remember { mutableStateOf(vm.targetDeviceId) }

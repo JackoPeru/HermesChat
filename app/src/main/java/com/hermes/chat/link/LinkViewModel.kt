@@ -731,7 +731,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     @Suppress("UNUSED_PARAMETER")
     fun setUnlockAllowed(allowed: Boolean) {
         if (allowed && !LinkPinStore.hasPin(getApplication())) {
-            banner("serva prima salvare il PIN")
+            banner("serve prima salvare il PIN")
             return
         }
         LinkPinStore.setUnlockAllowed(getApplication(), allowed)
@@ -762,7 +762,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     fun startAttack() = viewModelScope.launch {
         val sid = client?.sessionId
         if (sid == null || machine.state != LinkSessionState.ACTIVE) {
-            banner("serva una sessione Link attiva prima di avviare l'attacco")
+            banner("serve una sessione Link attiva prima di avviare l'attacco")
             return@launch
         }
         LinkAutoGrant.clearConsentRequired(getApplication())
@@ -915,7 +915,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun runAttack(kind: String, target: String, args: Map<String, String>) {
         val sid = client?.sessionId
         if (sid == null || machine.state != LinkSessionState.ACTIVE) {
-            banner("serva una sessione Link attiva per eseguire un attacco")
+            banner("serve una sessione Link attiva per eseguire un attacco")
             return
         }
         if (_ui.value.liveAttackProfiles().isEmpty()) {
