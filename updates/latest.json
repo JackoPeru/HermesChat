@@ -1,11 +1,11 @@
 {
-  "versionCode": 207,
-  "versionName": "0.1.0-gh207",
-  "tagName": "hermeschat-207",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-207/HermesChat-207.apk",
-  "assetSize": 5492030,
-  "sha256": "2e8d7a2860dbbbe21048a0ae5ca90b82e1a04db5ecb3664f74cc356c3a6fc17c",
-  "signature": "MEQCIGcSKdmLODHNsyY8ur1fBWexLQ3Fsdp6r2QwOSkY7XrcAiAHs1SiwK34I6byxRvX1ie2tczy6LKcNGbE64y2WzYx9A==",
-  "publishedAt": "2026-12-25T11:10:25Z",
-  "notes": ["feat(link): force active entry to PC"]
+  "versionCode": 208,
+  "versionName": "0.1.0-gh208",
+  "tagName": "hermeschat-208",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-208/HermesChat-208.apk",
+  "assetSize": 5492066,
+  "sha256": "033f1cdb9b97e73d31295ff38d9c6118072ae7ac5737b799958c467a42fbaa57",
+  "signature": "MEUCIGbO6vzR1Zl91gY9rufrBpF1mTyGabambR6aLxO9wZxoAiEAmwTwMyRwcHS5LLjTrK4JjW9QVaXS2hlSl0ZM23wSl+c=",
+  "publishedAt": "2026-12-25T16:45:18Z",
+  "notes": ["fix(link): require WRITE_SETTINGS for USB tethering and link to settings"]
 }
