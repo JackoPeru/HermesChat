@@ -1,11 +1,11 @@
 {
-  "versionCode": 199,
-  "versionName": "0.1.0-gh199",
-  "tagName": "hermeschat-199",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-199/HermesChat-199.apk",
+  "versionCode": 200,
+  "versionName": "0.1.0-gh200",
+  "tagName": "hermeschat-200",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-200/HermesChat-200.apk",
   "assetSize": 5492030,
-  "sha256": "c795f3a6b8eba8bd6690b65246e949827a061ef8b04a858b97281520c0b7a254",
-  "signature": "MEUCIHM4Qt9PjfzhOF9VtLZC0xX2n1g2eLgEcNjgHooIMEA+AiEAjkwrzFANK0X65eijWrrzr5mROcVef8mnMUwbQXL4mS0=",
-  "publishedAt": "2026-12-25T03:45:54Z",
-  "notes": ["fix(link): pending approvals list is the source of truth on refresh", "fix(link): local close after emergency stop no longer shows a spurious banner"]
+  "sha256": "64f03a71169368d117eb3e61625ad386e4d38bb304aaa08934109162de5fce23",
+  "signature": "MEYCIQCgOTD08R8Ont2t+movsbTyC+b5CKc+Vth9mi4h++HhPAIhAPZSPXTaIQGrveO4Q6/eJMI54ypaxS5mH6AcJi0wnamG",
+  "publishedAt": "2026-12-25T04:05:00Z",
+  "notes": ["fix(link): release the not-yet-attached session before a reconnect"]
 }
