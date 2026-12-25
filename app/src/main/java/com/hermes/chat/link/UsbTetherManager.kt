@@ -3,6 +3,7 @@ package com.hermes.chat.link
 import android.content.Context
 import android.net.TetheringManager
 import android.os.Build
+import java.io.File
 import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
@@ -13,6 +14,16 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal fun isUsbTetherInterfaceName(name: String): Boolean =
     Regex("^(rndis|usb|eth)", RegexOption.IGNORE_CASE).containsMatchIn(name)
+
+internal fun parseArpEntry(line: String): JsonObject? {
+    val columns = line.trim().split(Regex("\\s+"))
+    if (columns.size < 6 || columns[2] != "0x2" || !isUsbTetherInterfaceName(columns[5])) return null
+    return JsonObject(mapOf(
+        "ip" to JsonPrimitive(columns[0]),
+        "mac" to JsonPrimitive(columns[3]),
+        "interface" to JsonPrimitive(columns[5]),
+    ))
+}
 
 /** 18 = duplicate request: il tethering è già attivo, non è un errore. */
 internal fun tetheringFailure(error: Int): String? = if (error == 18) null else "codice $error"
@@ -71,7 +82,15 @@ class UsbTetherManager(private val context: Context) {
                 "addresses" to JsonArray(addresses.map { JsonPrimitive(it) }),
             ))
         }
-        return JsonObject(mapOf("interfaces" to JsonArray(entries)))
+        val neighbors = runCatching {
+            File("/proc/net/arp").useLines { lines ->
+                lines.drop(1).mapNotNull(::parseArpEntry).toList()
+            }
+        }.getOrDefault(emptyList())
+        return JsonObject(mapOf(
+            "interfaces" to JsonArray(entries),
+            "neighbors" to JsonArray(neighbors),
+        ))
     }
 
     /** Builder è hidden API: la richiesta USB viene creata senza dipendere dal SDK compilato. */

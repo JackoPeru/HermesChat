@@ -25,4 +25,13 @@ class UsbTetherManagerTest {
         assertFalse(isUsbTetherInterfaceName("wlan0"))
         assertFalse(isUsbTetherInterfaceName("lo"))
     }
+
+    @Test
+    fun arpParserKeepsOnlyCompleteUsbNeighbors() {
+        val entry = parseArpEntry("10.26.58.217 0x1 0x2 02:00:00:00:00:01 00 rndis0")!!
+        assertEquals("10.26.58.217", entry["ip"]?.toString()?.trim('"'))
+        assertEquals("02:00:00:00:00:01", entry["mac"]?.toString()?.trim('"'))
+        assertNull(parseArpEntry("10.26.58.218 0x1 0x0 00:00:00:00:00:00 00 rndis0"))
+        assertNull(parseArpEntry("192.168.1.2 0x1 0x2 02:00:00:00:00:02 00 wlan0"))
+    }
 }
