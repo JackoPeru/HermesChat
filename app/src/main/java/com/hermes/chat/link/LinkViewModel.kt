@@ -685,12 +685,24 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e -> banner("status: ${e.message}") }
             capabilities.await()
                 .onSuccess { value -> _ui.update { s -> s.copy(capabilities = value) } }
-                .onFailure { e -> banner("capabilities: ${e.message}") }
+                .onFailure { e ->
+                    // 404 = nessuna sessione per questa conversazione: non è un
+                    // errore da banner (in IDLE "aggiorna stato" è normale).
+                    if ((e as? LinkRepository.LinkApiException)?.httpCode != 404) {
+                        banner("capabilities: ${e.message}")
+                    }
+                }
             approvals.await()
                 .onSuccess { pending ->
                     _ui.update { s -> s.copy(approvals = mergePendingApprovals(s.approvals, pending, System.currentTimeMillis())) }
                 }
-                .onFailure { e -> banner("approvals: ${e.message}") }
+                .onFailure { e ->
+                    if ((e as? LinkRepository.LinkApiException)?.httpCode == 404) {
+                        _ui.update { s -> s.copy(approvals = emptyList()) }
+                    } else {
+                        banner("approvals: ${e.message}")
+                    }
+                }
         }
         // profili attack: mai vita locale inventata — se il sid non c'è più, vuoti.
         val sid = client?.sessionId
