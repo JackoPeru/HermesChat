@@ -1,11 +1,11 @@
 {
-  "versionCode": 202,
-  "versionName": "0.1.0-gh202",
-  "tagName": "hermeschat-202",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-202/HermesChat-202.apk",
+  "versionCode": 203,
+  "versionName": "0.1.0-gh203",
+  "tagName": "hermeschat-203",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-203/HermesChat-203.apk",
   "assetSize": 5492030,
-  "sha256": "a820b6d726e17999ee3a574173c7d08fdb7a07a5c187ef82e1c957c22c85ce0d",
-  "signature": "MEUCIQCkCr0E2uKMgoLZNauQzhb2dPejr2SHzhspddM1M9dpCAIgdXlPv5qJwSAMJ93U89EdOR5IvLtVHJy2ZB59tp3opJo=",
-  "publishedAt": "2026-12-25T05:18:51Z",
-  "notes": ["fix(link): host banner without shell_v2 (client parses legacy shell framing)"]
+  "sha256": "bc5362838dfeeba27e9a91ac746f4268e364fe4113baf8032b650fad96d5c9fb",
+  "signature": "MEYCIQDt5Jc7b9HNDJRhEhmAFwSRMiBHZ40BEISv+aGFCI7tMwIhAP5l+WcNeF8hh9v3fBjneXCcakb9DEkIbMzzKEbe0E5e",
+  "publishedAt": "2026-12-25T05:28:41Z",
+  "notes": ["fix(link): sync the URL draft after auto-provisioning; banner typo"]
 }
