@@ -1,11 +1,11 @@
 {
-  "versionCode": 203,
-  "versionName": "0.1.0-gh203",
-  "tagName": "hermeschat-203",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-203/HermesChat-203.apk",
+  "versionCode": 204,
+  "versionName": "0.1.0-gh204",
+  "tagName": "hermeschat-204",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-204/HermesChat-204.apk",
   "assetSize": 5492030,
-  "sha256": "bc5362838dfeeba27e9a91ac746f4268e364fe4113baf8032b650fad96d5c9fb",
-  "signature": "MEYCIQDt5Jc7b9HNDJRhEhmAFwSRMiBHZ40BEISv+aGFCI7tMwIhAP5l+WcNeF8hh9v3fBjneXCcakb9DEkIbMzzKEbe0E5e",
-  "publishedAt": "2026-12-25T05:28:41Z",
-  "notes": ["fix(link): sync the URL draft after auto-provisioning; banner typo"]
+  "sha256": "185899c6b8d760470516606f414723879d4d3a418e8342bd3745967c68dcce2e",
+  "signature": "MEYCIQDKlYOL8nJgxkTZ+rsUn/XYj5428AMH14MQv5/NxMR6JgIhANAdTKwtDPRQ7B7oxv14MjyB4DQo2WznA+gFEEJsCQyY",
+  "publishedAt": "2026-12-25T05:46:38Z",
+  "notes": ["fix(link): clear the displayed target when the executor disappears; clear key draft on save"]
 }
