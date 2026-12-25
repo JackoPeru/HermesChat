@@ -161,6 +161,22 @@ internal fun displayLinkTarget(
     configuredTarget
 }
 
+/**
+ * Legge da `/v1/link/status` il flag `executor_connected` e il `target_device_id`
+ * della sessione [sid]. Il target può essere JSON `null` finché il gateway non
+ * assegna l'executor: JsonNull È un JsonPrimitive con content "null", quindi va
+ * letto solo se è una stringa (altrimenti la UI mostrerebbe "Target id: null").
+ */
+internal fun executorStatusFrom(status: JsonObject, sid: String): Pair<Boolean, String?>? {
+    val sessions = status["sessions"] as? JsonArray ?: return null
+    val row = sessions.firstOrNull { element ->
+        val obj = element as? JsonObject
+        (obj?.get("sid") as? JsonPrimitive)?.let { it.isString && it.content == sid } == true
+    } as? JsonObject ?: return null
+    val connected = (row["executor_connected"] as? JsonPrimitive)?.booleanOrNull ?: return null
+    return connected to row.fieldOrNull("target_device_id")
+}
+
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
@@ -952,16 +968,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
     // -------------------------------------------------- transport handler --
 
     private suspend fun executorStatus(sid: String): Pair<Boolean, String?>? = runCatching {
-        val status = repo.status()
-        val sessions = status["sessions"] as? JsonArray ?: return@runCatching null
-        val row = sessions.firstOrNull { element ->
-            val obj = element as? JsonObject
-            (obj?.get("sid") as? JsonPrimitive)?.content == sid
-        } as? JsonObject ?: return@runCatching null
-        val connected = (row["executor_connected"] as? JsonPrimitive)?.booleanOrNull
-            ?: return@runCatching null
-        val target = (row["target_device_id"] as? JsonPrimitive)?.content
-        connected to target
+        executorStatusFrom(repo.status(), sid)
     }.getOrNull()
 
     private suspend fun executorConnected(sid: String): Boolean? = executorStatus(sid)?.first
