@@ -187,6 +187,21 @@ internal fun isLocalCloseAlreadyHandled(state: LinkSessionState, code: HlkErrorC
     code == HlkErrorCode.CANCELLED &&
         (state == LinkSessionState.REVOKED || state == LinkSessionState.ERROR)
 
+/**
+ * La lista che il gateway dichiara PENDING è la fonte di verità: un'approvazione
+ * scaduta o risolta non deve restare in UI (prima l'unione con lo stato locale
+ * la teneva viva per sempre). I metadati già noti (receivedAtMs) si conservano.
+ */
+internal fun mergePendingApprovals(
+    existing: List<LinkApproval>,
+    pending: List<LinkRepository.LinkApprovalDto>,
+    nowMs: Long,
+): List<LinkApproval> {
+    val known = existing.associateBy { it.id }
+    return pending.map { p -> known[p.id] ?: LinkApproval(p.id, p.op, p.argsHash, p.expiresAt, nowMs) }
+        .sortedBy { it.receivedAtMs }
+}
+
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
@@ -663,14 +678,7 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e -> banner("capabilities: ${e.message}") }
             approvals.await()
                 .onSuccess { pending ->
-                    val now = System.currentTimeMillis()
-                    _ui.update { s ->
-                        val known = s.approvals.associateBy { it.id }
-                        s.copy(approvals = (pending.map { p ->
-                            known[p.id] ?: LinkApproval(p.id, p.op, p.argsHash, p.expiresAt, now)
-                        } + s.approvals.filter { a -> pending.none { it.id == a.id } })
-                            .sortedBy { it.receivedAtMs })
-                    }
+                    _ui.update { s -> s.copy(approvals = mergePendingApprovals(s.approvals, pending, System.currentTimeMillis())) }
                 }
                 .onFailure { e -> banner("approvals: ${e.message}") }
         }
