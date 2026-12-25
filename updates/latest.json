@@ -1,11 +1,11 @@
 {
-  "versionCode": 206,
-  "versionName": "0.1.0-gh206",
-  "tagName": "hermeschat-206",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-206/HermesChat-206.apk",
+  "versionCode": 207,
+  "versionName": "0.1.0-gh207",
+  "tagName": "hermeschat-207",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-207/HermesChat-207.apk",
   "assetSize": 5492030,
-  "sha256": "e50a6aaa8079273fbec23389e46770f804bb1be3452737c6410ee5a3b129c9ba",
-  "signature": "MEYCIQDZEOhqJ95uLQ/VpzV375EdZDNWEBBAJOv/AuxBVj7ZMwIhAL4DChMyGPXuXwdoaoQXoC0/VUZwpMG/pXcqXa4fXrNl",
-  "publishedAt": "2026-12-25T06:09:27Z",
-  "notes": ["fix(link): no spurious banners when EMERGENCY STOP lands mid-connect"]
+  "sha256": "2e8d7a2860dbbbe21048a0ae5ca90b82e1a04db5ecb3664f74cc356c3a6fc17c",
+  "signature": "MEQCIGcSKdmLODHNsyY8ur1fBWexLQ3Fsdp6r2QwOSkY7XrcAiAHs1SiwK34I6byxRvX1ie2tczy6LKcNGbE64y2WzYx9A==",
+  "publishedAt": "2026-12-25T11:10:25Z",
+  "notes": ["feat(link): force active entry to PC"]
 }
