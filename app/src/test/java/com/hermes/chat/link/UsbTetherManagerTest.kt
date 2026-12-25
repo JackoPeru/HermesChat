@@ -38,6 +38,13 @@ class UsbTetherManagerTest {
     }
 
     @Test
+    fun tetheringNeedsAndroid12AndWriteSettings() {
+        assertTrue(tetheringPreconditionError(30, true)!!.contains("Android 12"))
+        assertTrue(tetheringPreconditionError(31, false)!!.contains("Modifica impostazioni"))
+        assertNull(tetheringPreconditionError(31, true))
+    }
+
+    @Test
     fun arpReadFailureIsReportedInsteadOfSilentEmpty() {
         val ok = buildTetherInspection(JsonArray(emptyList()), emptyList())
         assertNull(ok["neighbors_error"])

@@ -3,6 +3,7 @@ package com.hermes.chat.link
 import android.content.Context
 import android.net.TetheringManager
 import android.os.Build
+import android.provider.Settings
 import java.io.File
 import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
@@ -48,6 +49,17 @@ internal fun buildTetherInspection(
 internal fun tetheringFailure(error: Int): String? = if (error == 18) null else "codice $error"
 
 /**
+ * Precondizioni per startTethering: API 31+ e WRITE_SETTINGS concesso
+ * dall'utente (TETHER_PRIVILEGED e' signature|privileged, non basta dichiararlo).
+ */
+internal fun tetheringPreconditionError(sdkInt: Int, canWriteSettings: Boolean): String? = when {
+    sdkInt < 31 -> "tethering USB richiede Android 12+"
+    !canWriteSettings ->
+        "manca il permesso Modifica impostazioni di sistema per il tethering USB"
+    else -> null
+}
+
+/**
  * Avvia il tethering USB quando l'utente preme Connetti.
  * Restituisce null se il tethering è attivo, oppure un errore leggibile:
  * il trasporto WebSocket existente resta utilizzabile come fallback.
@@ -55,7 +67,8 @@ internal fun tetheringFailure(error: Int): String? = if (error == 18) null else 
 class UsbTetherManager(private val context: Context) {
 
     fun start(timeoutMs: Long = 5_000): String? {
-        if (Build.VERSION.SDK_INT < 31) return "tethering USB richiede Android 12+"
+        tetheringPreconditionError(Build.VERSION.SDK_INT, Settings.System.canWrite(context))
+            ?.let { return it }
         return try {
             val manager = context.getSystemService(TetheringManager::class.java)
                 ?: return "TetheringManager non disponibile"

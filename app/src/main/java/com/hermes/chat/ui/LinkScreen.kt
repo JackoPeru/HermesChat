@@ -99,6 +99,7 @@ import java.util.Locale
 fun LinkScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val vm: LinkViewModel = viewModel()
+    val ctx = LocalContext.current
     val state by vm.ui.collectAsState()
     var urlDraft by remember { mutableStateOf(state.gatewayUrl) }
     // La configurazione automatica arriva DOPO la prima composizione (il
@@ -194,6 +195,24 @@ fun LinkScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp),
                         )
+                        if (state.linkConfigured) {
+                            OutlinedButton(
+                                onClick = {
+                                    // Senza WRITE_SETTINGS il sistema rifiuta startTethering
+                                    // da un'app normale: prima il permesso, poi il pannello.
+                                    val intent = if (Settings.System.canWrite(ctx)) {
+                                        Intent("android.settings.TETHER_SETTINGS")
+                                    } else {
+                                        Intent(
+                                            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                            ("package:" + ctx.packageName).toUri(),
+                                        )
+                                    }
+                                    runCatching { ctx.startActivity(intent) }
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) { Text("Tethering USB (impostazioni)") }
+                        }
                         OutlinedButton(
                             onClick = { showConnectionSettings = !showConnectionSettings },
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
