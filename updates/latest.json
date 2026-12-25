@@ -1,11 +1,11 @@
 {
-  "versionCode": 201,
-  "versionName": "0.1.0-gh201",
-  "tagName": "hermeschat-201",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-201/HermesChat-201.apk",
+  "versionCode": 202,
+  "versionName": "0.1.0-gh202",
+  "tagName": "hermeschat-202",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-202/HermesChat-202.apk",
   "assetSize": 5492030,
-  "sha256": "a45fac585a4c3040406cec1a0626b615fdfbd1f3be73fa46786e129b245310da",
-  "signature": "MEUCIQCvKGo39VBocaxS7npRVGN2Ve9E6LHL8PWI2CSZea32ywIgfoSLwUxYIekIV4NsN+GNBRHzDAxXZKKWtja7DgXb3K4=",
-  "publishedAt": "2026-12-25T05:11:28Z",
-  "notes": ["fix(link): stop the foreground service on ERROR and via stopService"]
+  "sha256": "a820b6d726e17999ee3a574173c7d08fdb7a07a5c187ef82e1c957c22c85ce0d",
+  "signature": "MEUCIQCkCr0E2uKMgoLZNauQzhb2dPejr2SHzhspddM1M9dpCAIgdXlPv5qJwSAMJ93U89EdOR5IvLtVHJy2ZB59tp3opJo=",
+  "publishedAt": "2026-12-25T05:18:51Z",
+  "notes": ["fix(link): host banner without shell_v2 (client parses legacy shell framing)"]
 }
