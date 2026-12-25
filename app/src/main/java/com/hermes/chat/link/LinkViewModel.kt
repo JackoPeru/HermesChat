@@ -177,6 +177,16 @@ internal fun executorStatusFrom(status: JsonObject, sid: String): Pair<Boolean, 
     return connected to row.fieldOrNull("target_device_id")
 }
 
+/**
+ * Vero quando la fine del transport è una chiusura LOCALE su una sessione già
+ * terminale: dopo emergency stop (REVOKED) o dopo un errore già applicato dal
+ * chiamante (ERROR). L'evento di chiusura non è un secondo errore e non deve
+ * diventare un banner "evento scartato".
+ */
+internal fun isLocalCloseAlreadyHandled(state: LinkSessionState, code: HlkErrorCode): Boolean =
+    code == HlkErrorCode.CANCELLED &&
+        (state == LinkSessionState.REVOKED || state == LinkSessionState.ERROR)
+
 class LinkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo: LinkRepository = LinkRepository(app) { repo.linkKey() }
@@ -1147,6 +1157,10 @@ class LinkViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch { runCatching { repo.disconnect(sid) } }
                 return
             }
+            // Chiusura locale già gestita dal chiamante (emergency stop o
+            // TransportFailed applicato prima del revoke): non è un secondo
+            // errore e non deve produrre il banner "evento scartato".
+            if (isLocalCloseAlreadyHandled(machine.state, code)) return
             applyEvent(LinkEvent.TransportFailed(code, reason))
             viewModelScope.launch { runCatching { repo.disconnect(sid) } }
         }
