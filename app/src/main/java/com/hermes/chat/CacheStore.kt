@@ -26,10 +26,16 @@ class CacheStore(private val root: File) {
     @Serializable
     private data class CachedReadMarks(val savedAt: Long, val rows: Map<String, ReadMark>)
 
+    // Chip follow-up dell'ultimo turno per sessione (sopravvivono a riavvio app e
+    // cambio chat; si cancellano al send o alla selezione di un chip).
+    @Serializable
+    private data class CachedFollowups(val savedAt: Long, val rows: Map<String, FollowupAnchor>)
+
     private fun cacheDir() = File(root, "cache")
     private fun sessionsFile() = File(cacheDir(), "sessions.json")
     private fun modelSelsFile() = File(cacheDir(), "modelsels.json")
     private fun readMarksFile() = File(cacheDir(), "assistant_reads.json")
+    private fun followupsFile() = File(cacheDir(), "followups.json")
     private fun messagesFile(sessionId: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(sessionId.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(24)
@@ -163,6 +169,31 @@ class CacheStore(private val root: File) {
 
     /** Nessun watermark = mai letto: ReadMark vuoto (tutto ciò che si legge è nuovo). */
     fun loadReadMark(sessionId: String): ReadMark = loadReadMarks()[sessionId] ?: ReadMark()
+
+    /** Chip follow-up salvati per la sessione (null = nessuno: chat con utente in coda o risposta nuova). */
+    fun loadFollowup(sessionId: String): FollowupAnchor? = loadFollowups()[sessionId]
+
+    private fun loadFollowups(): Map<String, FollowupAnchor> = runCatching {
+        ApiJson.json.decodeFromString(CachedFollowups.serializer(), followupsFile().readText()).rows
+    }.getOrDefault(emptyMap())
+
+    fun saveFollowup(sessionId: String, anchor: FollowupAnchor) = runCatching {
+        writeAtomic(followupsFile(),
+            ApiJson.json.encodeToString(CachedFollowups.serializer(),
+                CachedFollowups(System.currentTimeMillis(), loadFollowups() + (sessionId to anchor)))
+        )
+        Unit
+    }
+
+    fun clearFollowup(sessionId: String) = runCatching {
+        val rows = loadFollowups()
+        if (rows.containsKey(sessionId)) {
+            writeAtomic(followupsFile(),
+                ApiJson.json.encodeToString(CachedFollowups.serializer(),
+                    CachedFollowups(System.currentTimeMillis(), rows - sessionId)))
+        }
+        Unit
+    }
 
     fun saveReadMark(sessionId: String, mark: ReadMark) = runCatching {
         val rows = loadReadMarks().toMutableMap()

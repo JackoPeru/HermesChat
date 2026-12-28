@@ -542,7 +542,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (ev.type == "run.started") publishActivity()
-                if (_ui.value.sessionId != run.sid) return@collect
+                if (_ui.value.sessionId != run.sid) {
+                    if (ev.type == "run.completed") storeRunFollowups(run, ev.runId ?: run.chat.runId)
+                    return@collect
+                }
                 _ui.update { it.copy(chat = run.chat) }
                 if (ev.type == "run.completed" || ev.type == "run.failed" || ev.type == "run.cancelled") {
                     telemetryJob?.cancel()
@@ -919,27 +922,64 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun attachRunDecorations(run: LiveRun, runId: String?, sources: List<SourceRef>) = viewModelScope.launch {
         delay(600)
-        fun decorate(update: (UiMsg) -> UiMsg) {
-            if (_ui.value.sessionId != run.sid) return
+        fun decorate(update: (UiMsg) -> UiMsg): Boolean {
+            if (_ui.value.sessionId != run.sid) return false
+            var applied = false
             _ui.update { st ->
                 if (st.chat.running) return@update st
                 val idx = st.chat.items.indexOfLast { it.role == "assistant" && it.state != "streaming" }
                 if (idx < 0) st else {
+                    applied = true
                     val updated = st.chat.items.toMutableList()
                     updated[idx] = update(updated[idx])
                     st.copy(chat = st.chat.copy(items = updated))
                 }
             }
+            return applied
         }
         if (sources.isNotEmpty()) decorate { m -> if (m.sources.isEmpty()) m.copy(sources = sources) else m }
         val rid = runId ?: return@launch
         val c = client() ?: return@launch
         try {
             val list = c.runFollowups(rid)
-            if (list.isNotEmpty()) decorate { m -> m.copy(followups = list) }
+            if (list.isNotEmpty() && decorate { m -> m.copy(followups = list) }) {
+                // Persistiti per sessione: chiusura app e cambio chat non li perdono
+                // più; si cancellano al prossimo prompt/chip (send()).
+                val text = _ui.value.chat.items
+                    .lastOrNull { it.role == "assistant" && it.state != "streaming" }?.text.orEmpty()
+                if (text.isNotBlank()) withContext(Dispatchers.IO) {
+                    hermesApp.cacheStore.saveFollowup(
+                        run.sid, FollowupAnchor(Reducer.followupAnchorText(text), list),
+                    )
+                }
+            }
         } catch (_: Exception) {
             // Hub senza route followups (gateway vecchio): niente chip, resto intatto.
         }
+    }
+
+    /** Followup di una run chiusa in background (chat non aperta): salvati lo stesso,
+     *  così tornando nella chat i chip dell'ultima risposta ci sono. */
+    private fun storeRunFollowups(run: LiveRun, runId: String?) {
+        if (runId.isNullOrBlank()) return
+        viewModelScope.launch {
+            val list = runCatching { run.client.runFollowups(runId) }.getOrDefault(emptyList())
+            if (list.isEmpty()) return@launch
+            val text = run.chat.items
+                .lastOrNull { it.role == "assistant" && it.state != "streaming" && it.text.isNotBlank() }
+                ?.text ?: return@launch
+            withContext(Dispatchers.IO) {
+                hermesApp.cacheStore.saveFollowup(
+                    run.sid, FollowupAnchor(Reducer.followupAnchorText(text), list),
+                )
+            }
+        }
+    }
+
+    /** Il prompt inviato (o il chip scelto) consuma i followup del turno precedente. */
+    private fun clearStoredFollowups(sid: String?) {
+        val s = sid ?: return
+        viewModelScope.launch { withContext(Dispatchers.IO) { hermesApp.cacheStore.clearFollowup(s) } }
     }
 
     private fun client(): GatewayClient? = hermesApp.runtime.value?.client
@@ -1249,8 +1289,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Cache letta su IO (file potenzialmente grandi): prima paint, poi rete.
             val cached = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadMessages(id) }
+            // Chip follow-up dell'ultimo turno salvati su disco: si riattaccano alla
+            // risposta dell'agente se è ancora l'ultimo messaggio della chat.
+            val anchor = withContext(Dispatchers.IO) { hermesApp.cacheStore.loadFollowup(id) }
             if (cached != null) {
-                _ui.update { if (it.sessionId == id && it.chat.items.isEmpty() && live[id] == null) it.copy(chat = Reducer.seeded(cached)) else it }
+                _ui.update { if (it.sessionId == id && it.chat.items.isEmpty() && live[id] == null) it.copy(chat = Reducer.applyStoredFollowups(Reducer.seeded(cached), anchor)) else it }
             }
             runCatching { c.listMessages(id) }
                 .onSuccess { rows ->
@@ -1258,7 +1301,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update {
                         if (it.sessionId == id) {
                             it.copy(
-                                chat = if (it.chat.running || live[id] != null) it.chat else Reducer.seeded(rows),
+                                chat = if (it.chat.running || live[id] != null) it.chat
+                                       else Reducer.applyStoredFollowups(Reducer.seeded(rows), anchor),
                                 loading = false,
                             )
                         } else it
@@ -1313,6 +1357,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     // futuro potrebbe riusare quel file).
                     withContext(Dispatchers.IO) {
                         hermesApp.cacheStore.clearMessages(id)
+                        hermesApp.cacheStore.clearFollowup(id)
                         hermesApp.cacheStore.saveSessions(_sessions.value)
                     }
                 }
@@ -1725,6 +1770,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 currentRun.chat = Reducer.appendUser(currentRun.chat, queuedText, emptyList())
+                clearStoredFollowups(sid)
                 if (_ui.value.sessionId == sid) _ui.update { it.copy(chat = currentRun.chat, banner = null) }
                 queuedRuns.getOrPut(sid!!) { java.util.ArrayDeque() }.addLast(QueuedRun(queuedRun.getOrThrow(), c))
                 return@launch
@@ -1734,6 +1780,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 effectiveText,
                 imageAttachments.map { it.url },
             )
+            clearStoredFollowups(sid)
             if (_ui.value.sessionId == sid) {
                 _ui.update { it.copy(chat = updatedChat, banner = null) }
             }

@@ -1,6 +1,7 @@
 package com.hermes.chat
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
 
 /**
  * Riduttore puro dello stato di chat (JVM, testabile): alimenta la UI a partire
@@ -76,6 +77,15 @@ data class ChatUiState(
     // riga ogni giro.
     val subagentEvicted: Set<String> = emptySet(),
 )
+
+/**
+ * Chip follow-up dell'ultimo turno persistiti su disco (CacheStore): sopravvivono
+ * a riavvio dell'app e cambio chat. `text` = prefisso della risposta dell'agente
+ * a cui appartengono; alla riapertura si riattaccano solo se l'ultimo messaggio
+ * della chat è ancora quella risposta.
+ */
+@Serializable
+data class FollowupAnchor(val text: String = "", val followups: List<String> = emptyList())
 
 /**
  * Una riga del pannello deleghe. `key` è la chiave stabile del figlio:
@@ -257,9 +267,41 @@ object Reducer {
     private fun hasDecorations(m: UiMsg) =
         m.gen != null || m.sources.isNotEmpty() || m.followups.isNotEmpty() || m.docs.isNotEmpty()
 
+    // ------------------------------------------------ followup persistiti --
+    /** Lunghezza del prefisso di risposta salvato come ancora dei chip. */
+    const val FOLLOWUP_ANCHOR_CHARS = 1000
+
+    fun followupAnchorText(text: String): String = text.trim().take(FOLLOWUP_ANCHOR_CHARS)
+
+    /**
+     * Riattacca i chip salvati su disco alla chat riaperta (riavvio app, cambio
+     * chat): SOLO se l'ultimo messaggio della chat è dell'agente ed è la stessa
+     * risposta per cui erano stati generati (prefisso uguale). Con un messaggio
+     * utente o una notice dopo la risposta, o con un'altra risposta, i chip
+     * restano fuori.
+     */
+    fun applyStoredFollowups(state: ChatUiState, anchor: FollowupAnchor?): ChatUiState {
+        val list = anchor?.followups.orEmpty()
+        if (list.isEmpty() || anchor == null) return state
+        val idx = state.items.indexOfLast {
+            it.role == "user" || it.role == "assistant" || it.role == "notice"
+        }
+        if (idx < 0) return state
+        val last = state.items[idx]
+        if (last.role != "assistant" || last.followups.isNotEmpty()) return state
+        val a = anchor.text.trim()
+        val b = last.text.trim()
+        if (a.isEmpty() || b.isEmpty() || !b.startsWith(a)) return state
+        val updated = state.items.toMutableList()
+        updated[idx] = last.copy(followups = list)
+        return state.copy(items = updated)
+    }
+
     fun appendUser(state: ChatUiState, text: String, attachments: List<String> = emptyList()): ChatUiState =
         state.copy(
-            items = state.items + UiMsg(
+            // Un nuovo prompt dell'utente invalida i chip del turno precedente: via
+            // subito dagli item (la copia persistita la pulisce il ViewModel al send).
+            items = state.items.map { if (it.followups.isEmpty()) it else it.copy(followups = emptyList()) } + UiMsg(
                 id = "local-user-${state.items.size}", role = "user", text = text, attachments = attachments,
             ),
             error = null, running = true, runEnded = false, approval = null,
