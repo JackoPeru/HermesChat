@@ -1,11 +1,11 @@
 {
-  "versionCode": 208,
-  "versionName": "0.1.0-gh208",
-  "tagName": "hermeschat-208",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-208/HermesChat-208.apk",
-  "assetSize": 5492066,
-  "sha256": "033f1cdb9b97e73d31295ff38d9c6118072ae7ac5737b799958c467a42fbaa57",
-  "signature": "MEUCIGbO6vzR1Zl91gY9rufrBpF1mTyGabambR6aLxO9wZxoAiEAmwTwMyRwcHS5LLjTrK4JjW9QVaXS2hlSl0ZM23wSl+c=",
-  "publishedAt": "2026-12-25T16:45:18Z",
-  "notes": ["fix(link): require WRITE_SETTINGS for USB tethering and link to settings"]
+  "versionCode": 209,
+  "versionName": "0.1.0-gh209",
+  "tagName": "hermeschat-209",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-209/HermesChat-209.apk",
+  "assetSize": 5508450,
+  "sha256": "1553b0a8243658d6d4cf6bb9e96483d2d563a7142b27e4f98762809aa2c1da35",
+  "signature": "MEUCIAR9dOXt4Ip9ypS7AtUOOMDzxr3nqxXhlZDRRHZpjzfTAiEAzkW1QSmU9JGlqwH+KOsq6eVzVDZJpAgdQhKLvctWT18=",
+  "publishedAt": "2026-12-28T14:57:19Z",
+  "notes": ["fix(chat): persist followup chips across reopen and chat switch"]
 }
