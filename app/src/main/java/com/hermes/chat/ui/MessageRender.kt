@@ -407,6 +407,23 @@ private fun ToolChip(msg: UiMsg, onImage: (String) -> Unit = {}) {
             .clickable { expanded.value = !expanded.value },
     ) {
         Column {
+            // Espansa: l'immagine che il tool sta guardando va SOPRA, col prompt sotto
+            // (la riga di testo che c'è già). Chiusa resta la strip di miniature.
+            if (msg.attachments.isNotEmpty() && expanded.value) {
+                Column(
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    msg.attachments.forEachIndexed { i, url ->
+                        ToolImage(
+                            url = url,
+                            description = "immagine in analisi ${i + 1}",
+                            onClick = { onImage(url) },
+                            modifier = Modifier.fillMaxWidth().height(200.dp),
+                        )
+                    }
+                }
+            }
             Row(
                 Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -442,37 +459,59 @@ private fun ToolChip(msg: UiMsg, onImage: (String) -> Unit = {}) {
             // L'immagine che il tool ha sotto gli occhi (evento gateway "images"): si vede
             // SENZA espandere la card — è la risposta a "cosa sta guardando l'agente ora".
             // Tap → FullImageViewer stesso canale dei bubble (onImage → viewerImage).
-            if (msg.attachments.isNotEmpty()) {
+            if (msg.attachments.isNotEmpty() && !expanded.value) {
                 Row(
                     Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     msg.attachments.forEachIndexed { i, url ->
-                        coil.compose.AsyncImage(
-                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                                // mediaUrl ri-àncora l'host del /v1/media/ alla base attuale
-                                // (rete LAN/Tailscale cambiano); data:/http passano.
-                                .data(attachmentImageModel(gateway?.mediaUrl(url) ?: url))
-                                .apply {
-                                    gateway?.let {
-                                        headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue()))
-                                    }
-                                }
-                                .build(),
-                            contentDescription = "immagine in analisi ${i + 1}",
-                            modifier = Modifier
-                                .size(width = 120.dp, height = 90.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x22FFFFFF))
-                                .clickable { onImage(url) },
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        ToolImage(
+                            url = url,
+                            description = "immagine in analisi ${i + 1}",
+                            onClick = { onImage(url) },
+                            modifier = Modifier.size(width = 120.dp, height = 90.dp),
+                            crop = true,
                         )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Immagine di un tool (evento gateway "images": vision_analyze, I2I, delegate).
+ * Stesso canale dei bubble: tap → FullImageViewer.
+ */
+@Composable
+private fun ToolImage(
+    url: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    crop: Boolean = false,
+) {
+    val gateway = LocalGatewayClient.current
+    coil.compose.AsyncImage(
+        model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+            // mediaUrl ri-àncora l'host del /v1/media/ alla base attuale
+            // (rete LAN/Tailscale cambiano); data:/http passano.
+            .data(attachmentImageModel(gateway?.mediaUrl(url) ?: url))
+            .apply {
+                gateway?.let {
+                    headers(okhttp3.Headers.headersOf("Authorization", it.authHeaderValue()))
+                }
+            }
+            .build(),
+        contentDescription = description,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x22FFFFFF))
+            .clickable { onClick() },
+        contentScale = if (crop) androidx.compose.ui.layout.ContentScale.Crop
+                      else androidx.compose.ui.layout.ContentScale.Fit,
+    )
 }
 
 @Composable
