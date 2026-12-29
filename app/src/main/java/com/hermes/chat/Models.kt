@@ -85,7 +85,16 @@ fun sessionProfileFor(
  * `hideBotChatSession`: non è una chat della lista, ha una voce sua nel drawer.
  */
 fun SessionRow.visibleInHistory(): Boolean =
-    pinned || (source != "cron" && message_count > 0)
+    !isFollowupHelperSession() && (pinned || (source != "cron" && message_count > 0))
+
+/**
+ * Sessioni "helper" create dal gateway per i chip di follow-up (GET
+ * /v1/runs/<id>/followups chiama /v1/chat/completions e apre una sessione API
+ * col prompt "You suggest follow-up messages. Given this…"). Non sono chat
+ * dell'utente: la cronologia non le mostra mai, nemmeno se pinned.
+ */
+fun SessionRow.isFollowupHelperSession(): Boolean =
+    (title ?: "").trimStart().startsWith("You suggest follow-up", ignoreCase = true)
 
 /**
  * La chat continua del bot NON è una chat della lista: dal release 167 ha una

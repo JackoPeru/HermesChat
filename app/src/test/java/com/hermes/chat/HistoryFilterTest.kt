@@ -37,6 +37,14 @@ class HistoryFilterTest {
     }
 
     @Test
+    fun `followup helper session is never in history, even pinned`() {
+        val helper = SessionRow(id = "f1", title = "You suggest follow-up messages. Given this… #12",
+            source = "api_server", message_count = 3)
+        assertFalse(helper.visibleInHistory())
+        assertFalse(helper.copy(pinned = true).visibleInHistory())
+    }
+
+    @Test
     fun `null source does not crash and follows the message count`() {
         assertTrue(SessionRow(id = "s5", message_count = 3).visibleInHistory())
         assertFalse(SessionRow(id = "s6", message_count = 0).visibleInHistory())
