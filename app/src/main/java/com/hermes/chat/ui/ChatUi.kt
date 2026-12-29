@@ -414,17 +414,56 @@ private fun DrawerContent(
             // Navigazione in ALTO del drawer: lista verticale stile sidebar ChatGPT.
             // Righe piene su fondo trasparente: nessuna tile riempita, nessuna
             // cornice. L'aria la dà la riga (44dp), non un contenitore.
-            NavRow(Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
-            Spacer(Modifier.height(2.dp))
-            NavRow(Icons.Default.History, "Attività", 0, onActivity)
-            Spacer(Modifier.height(2.dp))
-            NavRow(Icons.Default.FolderOpen, "Workspace", 0, onWorkspace)
-            Spacer(Modifier.height(2.dp))
-            NavRow(Icons.Default.Settings, "Capabilities", 0, onCapabilities)
-            Spacer(Modifier.height(2.dp))
-            NavRow(Icons.Default.Group, "Gruppi", 0, onGroups)
-            Spacer(Modifier.height(2.dp))
-            NavRow(Icons.Default.Usb, "Link", 0, onLink)
+            // Sezioni (Inbox/Attività/Workspace/Capabilities/Gruppi/Link) chiuse
+            // dietro un toggle: da aperte mangiano 6 righe e spingono giù le chat.
+            // Stato in rememberSaveable, così resta com'è tra un avvio e l'altro.
+            var navOpen by rememberSaveable { mutableStateOf(false) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { navOpen = !navOpen }
+                    .padding(horizontal = 10.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Menu, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Sezioni", style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (!navOpen && jobAlerts > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("$jobAlerts", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onError)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    if (navOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (navOpen) "Chiudi sezioni" else "Apri sezioni",
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (navOpen) {
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.Notifications, "Inbox", jobAlerts, onInbox)
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.History, "Attività", 0, onActivity)
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.FolderOpen, "Workspace", 0, onWorkspace)
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.Settings, "Capabilities", 0, onCapabilities)
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.Group, "Gruppi", 0, onGroups)
+                Spacer(Modifier.height(2.dp))
+                NavRow(Icons.Default.Usb, "Link", 0, onLink)
+            }
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
