@@ -1,11 +1,11 @@
 {
-  "versionCode": 210,
-  "versionName": "0.1.0-gh210",
-  "tagName": "hermeschat-210",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-210/HermesChat-210.apk",
+  "versionCode": 211,
+  "versionName": "0.1.0-gh211",
+  "tagName": "hermeschat-211",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-211/HermesChat-211.apk",
   "assetSize": 5508450,
-  "sha256": "6445254ab1035189fde6397d26bff578854c6fcb725062030d9b1cc08a201f22",
-  "signature": "MEUCIQDLiBFWDakoKcvZl6AFvzn5CWVjDDsepzUv/YOxi1zn0AIgNVr+iA9HNYG5wYDgbpuu97KlY9HSR90WlCjPTr5531g=",
-  "publishedAt": "2026-12-28T15:13:39Z",
-  "notes": ["fix(tool): bigger image above the prompt when expanding the tool card"]
+  "sha256": "10ca06bccdfe98d78722632d826e1bb538583214ff6b68b69ed484d45c4a0233",
+  "signature": "MEYCIQChlRYN7l1nPTwn92o2g3Cew5klbe6kwfIT1A+pRF3ABgIhAM02/7XgvpIFSbfviw3wR/but+QSF/rxtEyNua3HAc95",
+  "publishedAt": "2026-12-29T12:21:19Z",
+  "notes": ["feat(drawer): sezioni nav (Inbox/Attività/Workspace/Capabilities/Gruppi/Link) dietro toggle 'Sezioni', chiuso di default"]
 }
