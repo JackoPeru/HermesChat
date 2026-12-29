@@ -1,11 +1,11 @@
 {
-  "versionCode": 211,
-  "versionName": "0.1.0-gh211",
-  "tagName": "hermeschat-211",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-211/HermesChat-211.apk",
-  "assetSize": 5508450,
-  "sha256": "10ca06bccdfe98d78722632d826e1bb538583214ff6b68b69ed484d45c4a0233",
-  "signature": "MEYCIQChlRYN7l1nPTwn92o2g3Cew5klbe6kwfIT1A+pRF3ABgIhAM02/7XgvpIFSbfviw3wR/but+QSF/rxtEyNua3HAc95",
-  "publishedAt": "2026-12-29T12:21:19Z",
-  "notes": ["feat(drawer): sezioni nav (Inbox/Attività/Workspace/Capabilities/Gruppi/Link) dietro toggle 'Sezioni', chiuso di default"]
+  "versionCode": 212,
+  "versionName": "0.1.0-gh212",
+  "tagName": "hermeschat-212",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-212/HermesChat-212.apk",
+  "assetSize": 5508454,
+  "sha256": "3db11d802d93244daa47061a76192440df8d2e25f86d7ffa9a762c9e3764696c",
+  "signature": "MEQCIG3hHP/5TR/+Iz1WQ37sFfk47gxDRw4DHb4qbWuSlVfmAiBPiL1GFrlNBMOEmJbHyEQRnD0MM60P3MZmGx8IP+/uzA==",
+  "publishedAt": "2026-12-29T13:02:43Z",
+  "notes": ["fix(history): le sessioni helper dei follow-up ('You suggest follow-up…') non compaiono più nella cronologia"]
 }
