@@ -1,11 +1,11 @@
 {
-  "versionCode": 214,
-  "versionName": "0.1.0-gh214",
-  "tagName": "hermeschat-214",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-214/HermesChat-214.apk",
+  "versionCode": 215,
+  "versionName": "0.1.0-gh215",
+  "tagName": "hermeschat-215",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-215/HermesChat-215.apk",
   "assetSize": 5557602,
-  "sha256": "8afd16ad0d1a2c6291ffdcafa9d4891aa901392e5da581c0b4551faad092ddfe",
-  "signature": "MEQCIGC1zpT/7cXkEIZQ7/o6xGZ82Qku78xJVYSE49vqA9IbAiBDiiqwXy7yZmZB7YSE6nv4ia4GIWnGCs3mln1CsbYUKA==",
-  "publishedAt": "2026-12-31T15:07:46Z",
-  "notes": ["fix(chat): testo leggibile, selezione e tool paralleli"]
+  "sha256": "501f9dd45fbc2c4955472e9ba2c7e5627b4c92d167966d2b87fcd37a2f97e3f6",
+  "signature": "MEUCIQC7KXznuoYZPvje0BccWuErZek6xt+kDznZS04/3Vr+tgIgFy2H4FvWOAojS7EsSnV1F2Yq4HIhlcF8rRicgqW7cWk=",
+  "publishedAt": "2026-12-31T17:22:36Z",
+  "notes": ["fix(chat): card downloadabile per URL media testuali"]
 }
