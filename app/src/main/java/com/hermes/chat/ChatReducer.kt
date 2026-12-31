@@ -33,6 +33,8 @@ data class UiMsg(
     // Documenti dichiarati dal turno (report di "Ricerca profonda"): card AGGIUNTA al
     // testo del messaggio, mai in sostituzione.
     val docs: List<DocRef> = emptyList(),
+    /** tool_call_id del gateway: distingue tool paralleli con lo stesso nome. */
+    val toolCallId: String? = null,
 )
 
 data class ChatUiState(
@@ -440,6 +442,7 @@ object Reducer {
                 // L'immagine che il tool ha sotto gli occhi (evento gateway "images"):
                 // riusa il canale attachments dei bubble, la card tool la disegna.
                 attachments = ev.images,
+                toolCallId = ev.toolCallId,
             ),
         )
 
@@ -447,7 +450,7 @@ object Reducer {
         // ignorato: la status line sarebbe rimasta appesa al nome del tool).
         "tool.completed" -> state.copy(
             activeTool = null,
-            items = closeOpenToolRow(state.items, "done", ev.toolName, ev.images),
+            items = closeOpenToolRow(state.items, "done", ev.toolName, ev.images, ev.toolCallId),
         )
 
         "tool.progress" -> {
@@ -477,7 +480,7 @@ object Reducer {
 
         "tool.failed" -> state.copy(
             activeTool = null,
-            items = closeOpenToolRow(state.items, "failed", ev.toolName, ev.images),
+            items = closeOpenToolRow(state.items, "failed", ev.toolName, ev.images, ev.toolCallId),
         )
 
         // ------------------------------------------------------- subagent.* --
@@ -645,14 +648,23 @@ object Reducer {
         newState: String,
         toolName: String? = null,
         images: List<String> = emptyList(),
+        toolCallId: String? = null,
     ): List<UiMsg> {
-        // Con tool paralleli (call multiple, delegate) "l'ultima streaming" può
-        // essere di UN ALTRO tool: prima match per nome (la riga è creata con
-        // "nome · preview"), poi fallback all'ultima aperta.
-        var idx = if (!toolName.isNullOrBlank())
-            items.indexOfLast { it.role == "tool" && it.state == "streaming" && it.text.startsWith(toolName) }
+        // Con tool paralleli (call multiple, delegate) il tool_call_id è la chiave
+        // principale; nome e ultima riga aperta sono fallback per i gateway legacy.
+        var idx = if (!toolCallId.isNullOrBlank())
+            items.indexOfLast {
+                it.role == "tool" && it.state == "streaming" && it.toolCallId == toolCallId
+            }
         else -1
-        if (idx < 0) idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
+        if (idx < 0) {
+            if (!toolName.isNullOrBlank()) {
+                idx = items.indexOfLast {
+                    it.role == "tool" && it.state == "streaming" && it.text.startsWith(toolName)
+                }
+            }
+            if (idx < 0) idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
+        }
         if (idx < 0) return items
         val updated = items.toMutableList()
         val current = updated[idx]

@@ -119,7 +119,11 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                     .widthIn(max = 520.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(pal.userBubble)
-                    .combinedClickable(onClick = {}, onLongClick = { onMenu(msg) })
+                    .combinedClickable(
+                        enabled = msg.text.isBlank(),
+                        onClick = {},
+                        onLongClick = { onMenu(msg) },
+                    )
                     .padding(horizontal = if (msg.attachments.isEmpty()) 16.dp else 8.dp, vertical = 11.dp),
             ) {
                 // Le immagini allegate restano visibili nel bubble inviato.
@@ -150,8 +154,23 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                     }
                 }
                 if (msg.text.isNotBlank()) {
-                    Text(msg.text, style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(horizontal = 8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f, fill = false)) {
+                            SelectionContainer {
+                                Text(
+                                    msg.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                )
+                            }
+                        }
+                        Icon(
+                            Icons.Default.MoreVert,
+                            "azioni",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp).clickable { onMenu(msg) },
+                        )
+                    }
                 }
             }
         }
@@ -238,19 +257,19 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                             )
                         }
                         if (exp.value) {
-                            Text(
-                                msg.reasoning,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
+                            SelectionContainer {
+                                Text(
+                                    msg.reasoning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
-                SelectionContainer {
-                    MessageBlocks(blocks, onImage, onSend)
-                }
+                MessageBlocks(blocks, onImage, onSend)
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -517,40 +536,52 @@ private fun ToolImage(
     )
 }
 
+// SelectionContainer va intorno a un singolo blocco di testo: avvolto l'intero
+// MessageBlocks, la versione Compose in uso disegna una seconda copia del testo.
 @Composable
 private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onSend: (String) -> Unit = {}) {
     val client = LocalGatewayClient.current
     val uriHandler = LocalUriHandler.current
     for (block in blocks) when (block) {
-        is Blk.Heading -> Text(
-            spansToAnnotated(block.spans),
-            style = when (block.level) {
-                1 -> MaterialTheme.typography.titleLarge
-                2 -> MaterialTheme.typography.titleMedium
-                else -> MaterialTheme.typography.titleSmall
-            },
-            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-        )
+        is Blk.Heading -> SelectionContainer {
+            Text(
+                spansToAnnotated(block.spans),
+                style = when (block.level) {
+                    1 -> MaterialTheme.typography.titleLarge
+                    2 -> MaterialTheme.typography.titleMedium
+                    else -> MaterialTheme.typography.titleSmall
+                },
+                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+            )
+        }
 
-        is Blk.Paragraph -> Text(
-            spansToAnnotated(block.spans),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
+        is Blk.Paragraph -> SelectionContainer {
+            Text(
+                spansToAnnotated(block.spans),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
 
         is Blk.Bullet -> Row(Modifier.padding(start = (8 + block.depth * 16).dp).padding(vertical = 2.dp)) {
             Text("• ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+            SelectionContainer {
+                Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+            }
         }
         is Blk.OrderedBullet -> Row(Modifier.padding(start = (8 + block.depth * 16).dp).padding(vertical = 2.dp)) {
             Text("${block.number}. ", style = MaterialTheme.typography.bodyLarge)
-            Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+            SelectionContainer {
+                Text(spansToAnnotated(block.spans), style = MaterialTheme.typography.bodyLarge)
+            }
         }
-        is Blk.Quote -> Text(
-            spansToAnnotated(block.spans),
-            style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
-            modifier = Modifier.padding(start = 12.dp).padding(vertical = 4.dp),
-        )
+        is Blk.Quote -> SelectionContainer {
+            Text(
+                spansToAnnotated(block.spans),
+                style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
+                modifier = Modifier.padding(start = 12.dp).padding(vertical = 4.dp),
+            )
+        }
 
         is Blk.CodeBlock -> when {
             // Generative UI: il fence chiuso diventa widget/diagramma interattivo;
@@ -785,18 +816,22 @@ private fun CodeBlockView(block: Blk.CodeBlock) {
             )
         }
         if (collapsed.value) {
-            Text(
-                lines.take(12).joinToString("\n"),
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
-                modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
-            )
-        } else {
-            Box(Modifier.horizontalScroll(scrollState)) {
+            SelectionContainer {
                 Text(
-                    block.body,
+                    lines.take(12).joinToString("\n"),
                     style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
                     modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
                 )
+            }
+        } else {
+            Box(Modifier.horizontalScroll(scrollState)) {
+                SelectionContainer {
+                    Text(
+                        block.body,
+                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+                        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+                    )
+                }
             }
         }
     }
@@ -816,7 +851,7 @@ private fun DocCard(doc: com.hermes.chat.DocRef) {
     val pal = chatPalette()
     val uriHandler = LocalUriHandler.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val url = client.mediaUrlWithToken(doc.mediaUrl)
+    val url = runCatching { client.mediaUrlWithToken(doc.mediaUrl) }.getOrElse { doc.mediaUrl }
     Column(
         Modifier
             .fillMaxWidth()
@@ -890,14 +925,14 @@ private fun downloadMedia(
     val name = filename.substringAfterLast('/')
         .replace(Regex("[^A-Za-z0-9._-]"), "_")
         .ifBlank { "file" }
-    val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
-        .setTitle(name)
-        .setDescription("Download da HermesChat")
-        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
-        .setAllowedOverMetered(true)
-        .setAllowedOverRoaming(true)
     val result = runCatching {
+        val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
+            .setTitle(name)
+            .setDescription("Download da HermesChat")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
         ctx.getSystemService(android.app.DownloadManager::class.java).enqueue(request)
     }
     if (result.isSuccess) {
@@ -969,7 +1004,7 @@ private fun MediaCard(
                 .clickable { onImage(rawPath) },
         )
     } else {
-        val openUrl = client.mediaUrlWithToken(rawPath)
+        val openUrl = runCatching { client.mediaUrlWithToken(rawPath) }.getOrElse { rawPath }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1038,7 +1073,9 @@ private fun MediaCard(
 @Composable
 private fun VideoCard(rawPath: String, client: GatewayClient) {
     val name = rawPath.substringAfterLast('/')
-    val url = remember(rawPath) { client.mediaUrlWithToken(rawPath) }
+    val url = remember(rawPath) {
+        runCatching { client.mediaUrlWithToken(rawPath) }.getOrElse { rawPath }
+    }
     var playing by remember(rawPath) { mutableStateOf(false) }
     var ratio by remember(rawPath) { mutableFloatStateOf(9f / 16f) }
     var player by remember(rawPath) { mutableStateOf<android.widget.VideoView?>(null) }

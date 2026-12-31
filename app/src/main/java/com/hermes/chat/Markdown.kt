@@ -96,16 +96,15 @@ private fun mediaFileBlock(lines: List<String>, start: Int): Pair<Blk.MediaRef, 
         val obj = runCatching {
             ApiJson.json.parseToJsonElement(candidate.toString()) as? JsonObject
         }.getOrNull() ?: continue
-        if ((obj["type"] as? JsonPrimitive)?.content != "media_file") return null
-        val path = (obj["media_url"] as? JsonPrimitive)?.content
-            ?.takeIf { it.isNotBlank() } ?: return null
-        fun text(key: String): String = (obj[key] as? JsonPrimitive)?.content.orEmpty()
+        fun text(key: String): String? = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (text("type") != "media_file") return null
+        val path = text("media_url")?.takeIf { it.isNotBlank() } ?: return null
         return Blk.MediaRef(
             path = path,
-            filename = text("filename"),
-            mimeType = text("mime_type"),
+            filename = text("filename").orEmpty(),
+            mimeType = text("mime_type").orEmpty(),
             sizeBytes = (obj["size_bytes"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
-            caption = text("caption").ifBlank { text("alt") },
+            caption = text("caption")?.takeIf { it.isNotBlank() } ?: text("alt").orEmpty(),
         ) to end
     }
     return null

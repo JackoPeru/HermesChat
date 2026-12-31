@@ -54,6 +54,22 @@ Dopo""")
     }
 
     @Test
+    fun `media file null metadata does not become literal text`() {
+        val blocks = parseMarkdown("""{
+          "type": "media_file",
+          "media_url": "/v1/media/report.json",
+          "filename": null,
+          "caption": null,
+          "alt": "Report alternativo"
+        }""")
+        val media = blocks.filterIsInstance<Blk.MediaRef>().single()
+        assertEquals("", media.filename)
+        assertEquals("Report alternativo", media.caption)
+        val withoutUrl = parseMarkdown("""{"type":"media_file","media_url":null}""")
+        assertTrue(withoutUrl.filterIsInstance<Blk.MediaRef>().isEmpty())
+    }
+
+    @Test
     fun `standalone image line becomes Image block`() {
         val blocks = parseMarkdown("![alt](https://example.org/a.png)")
         val img = blocks.filterIsInstance<Blk.Image>().single()

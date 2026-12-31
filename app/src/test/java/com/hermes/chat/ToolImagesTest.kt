@@ -75,4 +75,21 @@ class ToolImagesTest {
         assertEquals(listOf("/v1/media/x.png"), state.items.last().attachments)
         assertEquals("done", state.items.last().state)
     }
+
+    @Test
+    fun `parallel calls with the same tool name close by call id`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, ev("""{"event":"tool.started","tool_name":"vision_analyze","tool_call_id":"call-a","run_id":"r1","seq":1,"images":["/v1/media/a.png"]}"""))
+        state = Reducer.apply(state, ev("""{"event":"tool.started","tool_name":"vision_analyze","tool_call_id":"call-b","run_id":"r1","seq":2,"images":["/v1/media/b.png"]}"""))
+        state = Reducer.apply(state, ev("""{"event":"tool.completed","tool_name":"vision_analyze","tool_call_id":"call-a","run_id":"r1","seq":3}"""))
+        var rows = state.items.filter { it.role == "tool" }
+        assertEquals("done", rows[0].state)
+        assertEquals("streaming", rows[1].state)
+        assertEquals(listOf("/v1/media/a.png"), rows[0].attachments)
+        assertEquals(listOf("/v1/media/b.png"), rows[1].attachments)
+        state = Reducer.apply(state, ev("""{"event":"tool.completed","tool_name":"vision_analyze","tool_call_id":"call-b","run_id":"r1","seq":4}"""))
+        rows = state.items.filter { it.role == "tool" }
+        assertEquals("done", rows[1].state)
+        assertEquals(listOf("/v1/media/b.png"), rows[1].attachments)
+    }
 }
