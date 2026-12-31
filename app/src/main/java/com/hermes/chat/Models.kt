@@ -275,11 +275,12 @@ fun textOf(el: JsonElement?): String = when (el) {
     is JsonArray -> el.mapNotNull { part ->
         when {
             part is JsonPrimitive && part.isString -> part.content
+            part is JsonObject && primText(part["type"]) == "media_file" -> part.toString()
             part is JsonObject -> primText(part["text"])
             else -> null
         }
     }.joinToString("\n")
-    is JsonObject -> primText(el["text"]) ?: ""
+    is JsonObject -> if (primText(el["type"]) == "media_file") el.toString() else primText(el["text"]) ?: ""
     else -> ""
 }
 
@@ -334,6 +335,33 @@ fun imagesOf(el: JsonElement?): List<String> = when (el) {
         }
     }
     else -> emptyList()
+}
+
+/**
+ * Immagini dei tool, con fallback sui argomenti quando il gateway non ha ancora
+ * il resolver `images`: il client sa già trasformare un path assoluto in un URL
+ * del media proxy. Il campo dichiarato dal server ha la precedenza, così non
+ * duplicazione tra URL risolto e path grezzo.
+ */
+fun toolImagesOf(obj: JsonObject): List<String> {
+    fun clean(values: List<String>): List<String> = values
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(4)
+    val declared = clean((obj["images"] as? JsonArray)?.mapNotNull { primText(it) }.orEmpty())
+    if (declared.isNotEmpty()) return declared
+    val args = obj["args"] as? JsonObject ?: obj["arguments"] as? JsonObject ?: return emptyList()
+    val refs = mutableListOf<String>()
+    for (key in listOf("image_url", "image_path")) {
+        primText(args[key])?.let(refs::add)
+    }
+    (args["images"] as? JsonArray)?.forEach { primText(it)?.let(refs::add) }
+    val tasks = args["tasks"] as? JsonArray
+    if (tasks != null) {
+        for (task in tasks) {
+            val taskObj = task as? JsonObject ?: continue
+            (taskObj["images"] as? JsonArray)?.forEach { primText(it)?.let(refs::add) }
+        }
+    }
+    return clean(refs)
 }
 
 /**
@@ -489,8 +517,7 @@ fun parseSseData(raw: String): StreamEvent? {
         runId = str("run_id") ?: str("request_id")?.takeIf { it != "None" },
         toolName = str("tool_name") ?: str("name"),
         preview = str("preview") ?: str("detail") ?: str("status"),
-        images = (obj["images"] as? JsonArray)?.mapNotNull { primText(it) }
-            ?.filter { it.isNotBlank() }?.take(4).orEmpty(),
+        images = toolImagesOf(obj),
         interrupted = (obj["interrupted"] as? JsonPrimitive)?.booleanOrNull == true,
         seq = (obj["seq"] as? JsonPrimitive)?.content?.toLongOrNull(),
         phase = str("phase"),

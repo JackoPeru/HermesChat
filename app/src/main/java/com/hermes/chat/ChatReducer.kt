@@ -447,7 +447,7 @@ object Reducer {
         // ignorato: la status line sarebbe rimasta appesa al nome del tool).
         "tool.completed" -> state.copy(
             activeTool = null,
-            items = closeOpenToolRow(state.items, "done", ev.toolName),
+            items = closeOpenToolRow(state.items, "done", ev.toolName, ev.images),
         )
 
         "tool.progress" -> {
@@ -475,7 +475,10 @@ object Reducer {
             }
         }
 
-        "tool.failed" -> state.copy(activeTool = null, items = closeOpenToolRow(state.items, "failed", ev.toolName))
+        "tool.failed" -> state.copy(
+            activeTool = null,
+            items = closeOpenToolRow(state.items, "failed", ev.toolName, ev.images),
+        )
 
         // ------------------------------------------------------- subagent.* --
         // Ciclo di vita dei figli di delegate_task (gateway ≥ subagent-spawn-forward
@@ -637,7 +640,12 @@ object Reducer {
     /** Chiude la riga tool ancora aperta (l'ultima con state=streaming), non
      *  "l'ultimo item in assoluto": dopo tool.started il modello può riprendere a
      *  emettere testo e l'evento di fine tool arriverebbe su una riga assistant. */
-    private fun closeOpenToolRow(items: List<UiMsg>, newState: String, toolName: String? = null): List<UiMsg> {
+    private fun closeOpenToolRow(
+        items: List<UiMsg>,
+        newState: String,
+        toolName: String? = null,
+        images: List<String> = emptyList(),
+    ): List<UiMsg> {
         // Con tool paralleli (call multiple, delegate) "l'ultima streaming" può
         // essere di UN ALTRO tool: prima match per nome (la riga è creata con
         // "nome · preview"), poi fallback all'ultima aperta.
@@ -647,7 +655,11 @@ object Reducer {
         if (idx < 0) idx = items.indexOfLast { it.role == "tool" && it.state == "streaming" }
         if (idx < 0) return items
         val updated = items.toMutableList()
-        updated[idx] = updated[idx].copy(state = newState)
+        val current = updated[idx]
+        updated[idx] = current.copy(
+            state = newState,
+            attachments = (current.attachments + images).distinct(),
+        )
         return updated
     }
 

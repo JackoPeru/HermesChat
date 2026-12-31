@@ -58,4 +58,21 @@ class ToolImagesTest {
         assertEquals(first, state.items.size)
         assertEquals(1, state.items.count { it.role == "tool" })
     }
+
+    @Test
+    fun `image path in tool args is a fallback when gateway images are absent`() {
+        val e = ev("""{"event":"tool.started","tool_name":"vision_analyze",
+            "args":{"image_url":"/home/matteo/.hermes/cache/scratch/shot.png","prompt":"che c'è?"}}""")
+        assertEquals(listOf("/home/matteo/.hermes/cache/scratch/shot.png"), e.images)
+    }
+
+    @Test
+    fun `images arriving only on tool completion are kept on the card`() {
+        var state = ChatUiState()
+        state = Reducer.apply(state, ev("""{"event":"tool.started","tool_name":"vision_analyze","run_id":"r1","seq":1}"""))
+        state = Reducer.apply(state, ev("""{"event":"tool.completed","tool_name":"vision_analyze","run_id":"r1","seq":2,
+            "images":["/v1/media/x.png"]}"""))
+        assertEquals(listOf("/v1/media/x.png"), state.items.last().attachments)
+        assertEquals("done", state.items.last().state)
+    }
 }

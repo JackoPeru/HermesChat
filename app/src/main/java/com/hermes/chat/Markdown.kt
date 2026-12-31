@@ -1,5 +1,8 @@
 package com.hermes.chat
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 /**
  * Parser markdown minimale, puro JVM (testabile): basta a heading, grassetto,
  * corsivo, code inline, code fence, elenchi puntati, tabelle GFM, link,
@@ -20,7 +23,13 @@ sealed interface Blk {
     data class Quote(val spans: List<Span>) : Blk
     data class CodeBlock(val lang: String?, val body: String, val closed: Boolean = true) : Blk
     data class Image(val url: String, val alt: String) : Blk
-    data class MediaRef(val path: String) : Blk
+    data class MediaRef(
+        val path: String,
+        val filename: String = "",
+        val mimeType: String = "",
+        val sizeBytes: Long = 0L,
+        val caption: String = "",
+    ) : Blk
     data class Table(
         val header: List<List<Span>>,
         val rows: List<List<List<Span>>>,
@@ -68,6 +77,40 @@ private fun tableSeparator(line: String): List<Align>? {
 
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
 private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
+
+/**
+ * Il gateway può consegnare un artifact non-immagine come blocco JSON `media_file`
+ * dentro il testo della risposta. Lo riconosciamo solo come oggetto completo e
+ * standalone: il JSON dentro un fence resta codice e un oggetto incompleto durante
+ * lo streaming resta testo fino al prossimo parse.
+ */
+private fun mediaFileBlock(lines: List<String>, start: Int): Pair<Blk.MediaRef, Int>? {
+    if (start !in lines.indices || !lines[start].trimStart().startsWith("{")) return null
+    val candidate = StringBuilder()
+    var end = start
+    while (end < lines.size && end < start + 40) {
+        if (candidate.isNotEmpty()) candidate.append('\n')
+        candidate.append(lines[end])
+        end++
+        if (!candidate.contains("\"media_file\"")) continue
+        val obj = runCatching {
+            ApiJson.json.parseToJsonElement(candidate.toString()) as? JsonObject
+        }.getOrNull() ?: continue
+        if ((obj["type"] as? JsonPrimitive)?.content != "media_file") return null
+        val path = (obj["media_url"] as? JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() } ?: return null
+        fun text(key: String): String = (obj[key] as? JsonPrimitive)?.content.orEmpty()
+        return Blk.MediaRef(
+            path = path,
+            filename = text("filename"),
+            mimeType = text("mime_type"),
+            sizeBytes = (obj["size_bytes"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+            caption = text("caption").ifBlank { text("alt") },
+        ) to end
+    }
+    return null
+}
+
 /**
  * Link "[testo](url "titolo")" con parentesi bilanciate. Il vecchio regex si
  * fermava alla prima ")" e spezzava gli URL tipo .../A_(discography) — che
@@ -201,6 +244,13 @@ fun parseMarkdown(src: String): List<Blk> {
             continue
         }
 
+        val artifact = if (line.trimStart().startsWith("{")) mediaFileBlock(lines, li - 1) else null
+        if (artifact != null) {
+            flushPara()
+            blocks.add(artifact.first)
+            li = artifact.second
+            continue
+        }
         if (MEDIA_LINE_RE.find(line)?.let { m ->
                 flushPara()
                 blocks.add(Blk.MediaRef(m.groupValues[1].trim()))

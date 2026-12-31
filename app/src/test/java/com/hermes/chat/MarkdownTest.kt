@@ -28,6 +28,32 @@ class MarkdownTest {
     }
 
     @Test
+    fun `media file json becomes a downloadable artifact`() {
+        val blocks = parseMarkdown("""Prima
+
+{
+  "type": "media_file",
+  "media_url": "/v1/media/report.json",
+  "media_kind": "document",
+  "mime_type": "application/json",
+  "filename": "report.json",
+  "size_bytes": 646091,
+  "caption": "Report JSON"
+}
+
+Dopo""")
+        val media = blocks.filterIsInstance<Blk.MediaRef>().single()
+        assertEquals("/v1/media/report.json", media.path)
+        assertEquals("report.json", media.filename)
+        assertEquals("application/json", media.mimeType)
+        assertEquals(646091L, media.sizeBytes)
+        assertEquals("Report JSON", media.caption)
+        assertTrue(blocks.filterIsInstance<Blk.Paragraph>().none { p ->
+            p.spans.any { it.text.contains("\"type\"") }
+        })
+    }
+
+    @Test
     fun `standalone image line becomes Image block`() {
         val blocks = parseMarkdown("![alt](https://example.org/a.png)")
         val img = blocks.filterIsInstance<Blk.Image>().single()

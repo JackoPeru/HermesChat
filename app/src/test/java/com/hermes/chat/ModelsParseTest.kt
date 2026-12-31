@@ -28,6 +28,18 @@ class ModelsParseTest {
     }
 
     @Test
+    fun `media file content parts stay visible to the markdown parser`() {
+        val content = ApiJson.json.parseToJsonElement("""[
+            {"type":"text","text":"File pronto"},
+            {"type":"media_file","media_url":"/v1/media/report.json","filename":"report.json"}
+        ]""")
+        val blocks = parseMarkdown(textOf(content))
+        val media = blocks.filterIsInstance<Blk.MediaRef>().single()
+        assertEquals("/v1/media/report.json", media.path)
+        assertEquals("report.json", media.filename)
+    }
+
+    @Test
     fun `create session response envelope parses`() {
         val raw = """{"object":"hermes.session","session":{"id":"api_1_x","title":"t","message_count":0,"started_at":1.0}}"""
         val resp = ApiJson.json.decodeFromString(SessionCreateResponse.serializer(), raw)

@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -247,7 +248,9 @@ fun MessageView(msg: UiMsg, ttsActive: String? = null, onSpeak: (UiMsg) -> Unit 
                         }
                     }
                 }
-                MessageBlocks(blocks, onImage, onSend)
+                SelectionContainer {
+                    MessageBlocks(blocks, onImage, onSend)
+                }
                 if (msg.state == "streaming") {
                     Text("▍", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -576,7 +579,14 @@ private fun MessageBlocks(blocks: List<Blk>, onImage: (String) -> Unit = {}, onS
                 .clickable { onImage(block.url) },
         )
 
-        is Blk.MediaRef -> MediaCard(rawPath = block.path, onImage = onImage)
+        is Blk.MediaRef -> MediaCard(
+            rawPath = block.path,
+            filename = block.filename,
+            mimeType = block.mimeType,
+            sizeBytes = block.sizeBytes,
+            caption = block.caption,
+            onImage = onImage,
+        )
 
         is Blk.Table -> TableView(block)
     }
@@ -833,6 +843,14 @@ private fun DocCard(doc: com.hermes.chat.DocRef) {
         }
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
+                "scarica",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable { downloadMedia(ctx, uriHandler, url, doc.filename) }
+                    .padding(8.dp),
+            )
+            Text(
                 "apri",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
@@ -861,13 +879,49 @@ private fun fmtSize(n: Long): String = when {
     else -> "$n B"
 }
 
+/** Download nativo verso Downloads; se il vecchio Android richiede un permesso
+ *  che non abbiamo richiesto, fallback all'apertura nel browser invece di un tap muto. */
+private fun downloadMedia(
+    ctx: android.content.Context,
+    uriHandler: androidx.compose.ui.platform.UriHandler,
+    url: String,
+    filename: String,
+) {
+    val name = filename.substringAfterLast('/')
+        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        .ifBlank { "file" }
+    val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
+        .setTitle(name)
+        .setDescription("Download da HermesChat")
+        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
+        .setAllowedOverMetered(true)
+        .setAllowedOverRoaming(true)
+    val result = runCatching {
+        ctx.getSystemService(android.app.DownloadManager::class.java).enqueue(request)
+    }
+    if (result.isSuccess) {
+        android.widget.Toast.makeText(ctx, "Download avviato: $name", android.widget.Toast.LENGTH_SHORT).show()
+    } else {
+        runCatching { uriHandler.openUri(url) }
+    }
+}
+
 @Composable
-private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
+private fun MediaCard(
+    rawPath: String,
+    filename: String = "",
+    mimeType: String = "",
+    sizeBytes: Long = 0L,
+    caption: String = "",
+    onImage: (String) -> Unit = {},
+) {
     val client = LocalGatewayClient.current ?: return
     val pal = chatPalette()
     val uriHandler = LocalUriHandler.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val url = client.mediaUrl(rawPath)
-    val name = rawPath.substringAfterLast('/')
+    val name = filename.ifBlank { rawPath.substringAfterLast('/') }
     val ext = name.substringAfterLast('.', "").lowercase()
     if (ext in VIDEO_EXT) {
         VideoCard(rawPath, client)
@@ -915,26 +969,59 @@ private fun MediaCard(rawPath: String, onImage: (String) -> Unit = {}) {
                 .clickable { onImage(rawPath) },
         )
     } else {
-        Row(
+        val openUrl = client.mediaUrlWithToken(rawPath)
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(pal.userBubble)
                 .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                "apri",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                // Token in query: il browser non ha il Bearer header, e il
-                // gateway risponde 401 all'URL plain (verificato 2026-12-13).
-                modifier = Modifier.clickable { runCatching { uriHandler.openUri(client.mediaUrlWithToken(rawPath)) } }.padding(8.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Description, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (caption.isNotBlank()) {
+                        Text(
+                            caption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    val details = buildList {
+                        if (sizeBytes > 0) add(fmtSize(sizeBytes))
+                        if (mimeType.isNotBlank()) add(mimeType)
+                    }
+                    if (details.isNotEmpty()) {
+                        Text(
+                            details.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "scarica",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        downloadMedia(ctx, uriHandler, openUrl, name)
+                    }.padding(8.dp),
+                )
+                Text(
+                    "apri",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    // Token in query: il browser non ha il Bearer header.
+                    modifier = Modifier.clickable { runCatching { uriHandler.openUri(openUrl) } }.padding(8.dp),
+                )
+            }
         }
     }
 }
