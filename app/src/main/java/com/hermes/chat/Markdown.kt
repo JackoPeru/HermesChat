@@ -77,6 +77,7 @@ private fun tableSeparator(line: String): List<Align>? {
 
 private val IMAGE_RE = Regex("^!\\[([^\\]]*)]\\(([^)]+)\\)\\s*$")
 private val MEDIA_LINE_RE = Regex("^MEDIA:\\s*(.+)$")
+private val MEDIA_URL_RE = Regex("^/v1/media/\\S+$")
 
 /**
  * Il gateway può consegnare un artifact non-immagine come blocco JSON `media_file`
@@ -256,6 +257,12 @@ fun parseMarkdown(src: String): List<Blk> {
                 true
             } == true
         ) {
+            continue
+        }
+        val mediaUrl = line.trim()
+        if (MEDIA_URL_RE.matches(mediaUrl)) {
+            flushPara()
+            blocks.add(Blk.MediaRef(mediaUrl, filename = mediaUrl.substringAfterLast('/')))
             continue
         }
         if (IMAGE_RE.find(line)?.let { m ->

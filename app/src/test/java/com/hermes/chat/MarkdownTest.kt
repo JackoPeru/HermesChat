@@ -28,6 +28,14 @@ class MarkdownTest {
     }
 
     @Test
+    fun `plain media url becomes a downloadable artifact`() {
+        val blocks = parseMarkdown("Scarica qui:\n\n/v1/media/ciao_test_20261231.txt")
+        val media = blocks.filterIsInstance<Blk.MediaRef>().single()
+        assertEquals("/v1/media/ciao_test_20261231.txt", media.path)
+        assertEquals("ciao_test_20261231.txt", media.filename)
+    }
+
+    @Test
     fun `media file json becomes a downloadable artifact`() {
         val blocks = parseMarkdown("""Prima
 
