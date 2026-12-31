@@ -1,11 +1,11 @@
 {
-  "versionCode": 212,
-  "versionName": "0.1.0-gh212",
-  "tagName": "hermeschat-212",
-  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-212/HermesChat-212.apk",
-  "assetSize": 5508454,
-  "sha256": "3db11d802d93244daa47061a76192440df8d2e25f86d7ffa9a762c9e3764696c",
-  "signature": "MEQCIG3hHP/5TR/+Iz1WQ37sFfk47gxDRw4DHb4qbWuSlVfmAiBPiL1GFrlNBMOEmJbHyEQRnD0MM60P3MZmGx8IP+/uzA==",
-  "publishedAt": "2026-12-29T13:02:43Z",
-  "notes": ["fix(history): le sessioni helper dei follow-up ('You suggest follow-up…') non compaiono più nella cronologia"]
+  "versionCode": 213,
+  "versionName": "0.1.0-gh213",
+  "tagName": "hermeschat-213",
+  "apkUrl": "https://github.com/JackoPeru/HermesChat/releases/download/hermeschat-213/HermesChat-213.apk",
+  "assetSize": 5557602,
+  "sha256": "777eacf846fcd9c23e6e0323f43e64e0b2919ea1ede7021050851985bd35e693",
+  "signature": "MEUCIDjV3/FtYw9GypRwX5Vt4cDIvysjzsQxsz8N/wY+hV4MAiEA68Jupo6a1+DFjrilbvi4HsizoqtdEgP44enCTYpJfuQ=",
+  "publishedAt": "2026-12-31T13:46:40Z",
+  "notes": ["feat(chat): selezione testo, artifact scaricabili e immagini tool"]
 }
